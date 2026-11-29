@@ -112,16 +112,14 @@
     </div>
 
     {{-- Berita Acara + Daftar Hadir — SATU modal per sesi/entri (gabungan; guru centang mapel
-         yg dicakup, lalu cek/koreksi daftar hadir, satu tombol Simpan utk semuanya). Sesi
-         terjadwal & entri yg ditambah manual TAMPIL SERAGAM (satu daftar terurut jam, tanpa
-         kategori "ad-hoc" terpisah) — guru tetap bisa tambah manual + isi jam sendiri lewat
-         tombol di bawah, cuma tak dibedakan gaya visual/label lagi. --}}
+         yg dicakup, lalu cek/koreksi daftar hadir, satu tombol Simpan utk semuanya). Daftar BA
+         otomatis mengikuti sesi terjadwal (mapel yg diujikan). Tombol "Tambah Berita Acara"
+         manual DIHAPUS (permintaan FL 27-11-2026) — tiap BA manual dulu membuat sesi tanpa
+         jadwal yg muncul jadi baris "Tanpa Jadwal" di ruangan lain. Entri manual LAMA tetap
+         tampil & bisa diedit/dicetak (data historis). --}}
     <div class="space-y-4" x-data="{ modalTerbuka: null }">
         <div class="flex items-center justify-between px-1 flex-wrap gap-2">
             <h2 class="font-bold text-slate-800 dark:text-slate-100">Berita Acara &amp; Daftar Hadir</h2>
-            <button type="button" @click="modalTerbuka = 'adhoc-new'" class="btn-primary px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1">
-                <i data-lucide="plus" class="w-4 h-4"></i> Tambah Berita Acara
-            </button>
         </div>
 
         <div class="grid gap-3">
@@ -295,12 +293,8 @@
         </template>
         @endforeach
 
-        {{-- Modal Ad-hoc Baru & Edit --}}
-        @php
-            // Gabungkan baAdhocList dengan satu entitas kosong untuk modal "Baru"
-            $adhocModals = $baAdhocList->concat([new \App\Models\UjianBeritaAcara()]);
-        @endphp
-        @foreach($adhocModals as $baAdhocModal)
+        {{-- Modal edit entri manual LAMA (tak ada lagi modal "Baru" — pembuatan BA manual dihapus) --}}
+        @foreach($baAdhocList as $baAdhocModal)
         @php $modalId = $baAdhocModal->exists ? $baAdhocModal->uuid : 'new'; @endphp
         <template x-teleport="body">
             <div x-show="modalTerbuka === 'adhoc-{{ $modalId }}'" x-cloak
@@ -320,20 +314,18 @@
                     <form method="POST" action="{{ route('ujian.ruangan.beritaAcara.adhoc', [$ruangan, $baAdhocModal->exists ? $baAdhocModal : null]) }}" class="p-5 space-y-5 max-h-[75vh] overflow-y-auto">
                         @csrf
 
+                        {{-- Cukup SATU mapel (permintaan FL 27-11-2026): dropdown satu baris per mapel, hanya
+                             mapel yg diujikan ke kelas peserta ruangan ini — lihat pilihanMapelRuangan().
+                             Sengaja tanpa atribut `required` (field di dalam modal x-show) — server yg validasi. --}}
+                        @php $mapelTerpilih = $baAdhocModal->ujianList->pluck('id_pelajaran')->filter()->first(); @endphp
                         <div>
-                            <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-2">Mata Pelajaran (Bisa Pilih >1)</label>
-                            <div class="grid gap-2 max-h-40 overflow-y-auto p-2 border border-slate-100 dark:border-slate-700 rounded-lg">
-                                @forelse($allUjianList as $uj)
-                                <label class="flex items-center gap-2 text-sm cursor-pointer">
-                                    <input type="checkbox" name="id_ujian[]" value="{{ $uj->uuid }}"
-                                           @checked($baAdhocModal->exists && $baAdhocModal->ujianList->contains('uuid', $uj->uuid))
-                                           class="rounded text-primary focus:ring-primary">
-                                    {{ $uj->pelajaran?->nama ?? $uj->judul }}
-                                </label>
-                                @empty
-                                <p class="text-xs text-slate-400">Tidak ada mapel di paket ujian ini.</p>
-                                @endforelse
-                            </div>
+                            <label class="block text-xs font-medium text-slate-500 mb-1">Mata Pelajaran</label>
+                            <select name="id_pelajaran" class="form-select">
+                                <option value="" @selected(! $mapelTerpilih)>— pilih mata pelajaran —</option>
+                                @foreach($pilihanMapel as $idPelajaran => $namaPelajaran)
+                                <option value="{{ $idPelajaran }}" @selected($mapelTerpilih === $idPelajaran)>{{ $namaPelajaran }}</option>
+                                @endforeach
+                            </select>
                         </div>
 
                         <div>

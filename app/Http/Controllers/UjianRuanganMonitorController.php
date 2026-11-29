@@ -243,14 +243,14 @@ class UjianRuanganMonitorController extends Controller
     {
         return $this->retryOnDbBusy(function () use ($ruangan) {
             $this->authorize('awasi', $ruangan);
-            // 'paket.ujian' ikut di-eager-load supaya $allUjianList di bawah tak lazy-load query terpisah.
-            $ruangan->load(['paket.ujian', 'peserta.siswa.kelas']);
+            // 'paket.ujian.pelajaran' ikut di-eager-load supaya $pilihanMapel di bawah tak lazy-load per baris.
+            $ruangan->load(['paket.ujian.pelajaran', 'peserta.siswa.kelas']);
 
             $sesiHariIni = $this->sesiHariIni($ruangan);
             $adaJadwalHariIni = $sesiHariIni->isNotEmpty();
             $guruList = \Illuminate\Support\Facades\Cache::remember('guru_list_ordered', 300, fn () => Guru::orderBy('nama')->get());
             $baAdhocList = $this->baAdhocHariIni($ruangan);
-            $allUjianList = $ruangan->paket->ujian ?? collect();
+            $pilihanMapel = $baAdhocList->isNotEmpty() ? $this->pilihanMapelRuangan($ruangan, $baAdhocList) : collect();
             $tokenHariIni = $this->tokenHariIni($ruangan);
 
             // Satu daftar gabungan terurut jam — tampilan TAK BOLEH bedakan "sesi terjadwal" vs
@@ -262,8 +262,52 @@ class UjianRuanganMonitorController extends Controller
                 'tipe' => 'manual', 'sesi' => $ba->sesi, 'ba' => $ba, 'jamMulai' => $ba->sesi?->jam_mulai ?? $ba->jam_mulai_aktual ?? '99:99',
             ]))->sortBy('jamMulai')->values();
 
-            return view('ujian.ruangan.monitor', compact('ruangan', 'sesiHariIni', 'adaJadwalHariIni', 'guruList', 'baAdhocList', 'allUjianList', 'tokenHariIni', 'agendaGabungan'));
+            return view('ujian.ruangan.monitor', compact('ruangan', 'sesiHariIni', 'adaJadwalHariIni', 'guruList', 'baAdhocList', 'pilihanMapel', 'tokenHariIni', 'agendaGabungan'));
         });
+    }
+
+    /** id_kelas semua peserta ruangan (pakai relasi yg sudah di-load kalau ada). */
+    private function idKelasRuangan(UjianRuangan $ruangan): \Illuminate\Support\Collection
+    {
+        $peserta = $ruangan->relationLoaded('peserta') ? $ruangan->peserta : $ruangan->peserta()->with('siswa')->get();
+
+        return $peserta->pluck('siswa.id_kelas')->filter()->unique()->values();
+    }
+
+    /**
+     * Pilihan dropdown "Mata Pelajaran" di modal edit BA manual lama: SATU baris per mapel
+     * (bukan per ujian — dulu "Koding" muncul 2x, "Budaya Melayu" 3x krn tiap tingkat punya
+     * ujian sendiri), hanya mapel yg diujikan ke kelas peserta ruangan ini. Mapel yg sedang
+     * tersimpan di BA tetap ikut walau di luar itu, supaya pilihan lama tak hilang diam-diam.
+     * Permintaan FL 27-11-2026: cukup 1 mapel. Hasil: [id_pelajaran => nama], urut nama.
+     */
+    private function pilihanMapelRuangan(UjianRuangan $ruangan, \Illuminate\Support\Collection $baList): \Illuminate\Support\Collection
+    {
+        $ujianPaket = $ruangan->paket->ujian ?? collect();
+        $idUjianRelevan = UjianKelas::whereIn('id_ujian', $ujianPaket->pluck('uuid'))
+            ->whereIn('id_kelas', $this->idKelasRuangan($ruangan))
+            ->pluck('id_ujian');
+
+        return $ujianPaket->filter(fn ($uj) => $idUjianRelevan->contains($uj->uuid))
+            ->concat($baList->flatMap(fn ($ba) => $ba->ujianList))
+            ->filter(fn ($uj) => $uj->id_pelajaran && $uj->pelajaran)
+            ->mapWithKeys(fn ($uj) => [$uj->id_pelajaran => $uj->pelajaran->nama])
+            ->sort();
+    }
+
+    /**
+     * SATU mapel terpilih → semua ujian paket mapel itu yg diikuti kelas peserta ruangan ini
+     * (ruang campuran 7A+8A → ujian Koding kelas 7 DAN 8, supaya "peserta seharusnya" &
+     * daftar hadir tetap benar). Kalau tak ada yg cocok kelasnya, pakai semua ujian mapel itu.
+     */
+    private function ujianMapelDiRuangan(UjianRuangan $ruangan, string $idPelajaran): array
+    {
+        $ujianMapel = $ruangan->paket->ujian()->where('id_pelajaran', $idPelajaran)->pluck('uuid');
+        $relevan = UjianKelas::whereIn('id_ujian', $ujianMapel)
+            ->whereIn('id_kelas', $this->idKelasRuangan($ruangan))
+            ->pluck('id_ujian')->unique()->values();
+
+        return ($relevan->isNotEmpty() ? $relevan : $ujianMapel)->all();
     }
 
     /**
@@ -647,11 +691,20 @@ class UjianRuanganMonitorController extends Controller
     {
         $this->authorize('awasi', $ruangan);
 
-        $idUjianValid = $ruangan->paket->ujian()->pluck('uuid')->all();
+        // Membuat BA manual BARU sudah tidak diizinkan (permintaan FL 27-11-2026): BA mengikuti
+        // sesi terjadwal. Tiap BA manual dulu membuat UjianSesi tanpa jadwal utk SELURUH paket →
+        // muncul jadi baris "Tanpa Jadwal" di ruangan lain. Tab lama yg masih terbuka ditolak di
+        // sini. Mengedit entri manual LAMA (sudah ada $beritaAcara) tetap boleh.
+        if (! $beritaAcara || ! $beritaAcara->exists) {
+            return back()->with('error', 'Berita Acara sekarang otomatis mengikuti sesi ujian terjadwal. Isi lewat tombol "Berita Acara & Daftar Hadir" pada sesi yang sesuai.');
+        }
+        abort_unless($beritaAcara->id_ruangan === $ruangan->uuid, 404);
+
+        // Cukup SATU mapel (permintaan FL 27-11-2026) — dipetakan ke ujian2 mapel itu di ruangan ini.
+        $idPelajaranValid = $ruangan->paket->ujian()->pluck('id_pelajaran')->filter()->unique()->all();
 
         $data = $request->validate([
-            'id_ujian'            => ['required', 'array', 'min:1'],
-            'id_ujian.*'          => [\Illuminate\Validation\Rule::in($idUjianValid)],
+            'id_pelajaran'        => ['required', 'string', \Illuminate\Validation\Rule::in($idPelajaranValid)],
             'jam_mulai_aktual'    => 'nullable|date_format:H:i',
             'jam_selesai_aktual'  => 'nullable|date_format:H:i',
             'jumlah_hadir'        => 'nullable|integer|min:0',
@@ -662,39 +715,25 @@ class UjianRuanganMonitorController extends Controller
             'hadir.*.id_siswa'    => 'required|uuid',
             'hadir.*.status'      => 'required|in:hadir,izin,sakit,alpa',
             'hadir.*.keterangan'  => 'nullable|string|max:255',
-        ], [], ['id_ujian' => 'mata pelajaran']);
+        ], [], ['id_pelajaran' => 'mata pelajaran']);
 
-        $idUjianTerpilih = $data['id_ujian'];
+        $idUjianTerpilih = $this->ujianMapelDiRuangan($ruangan, $data['id_pelajaran']);
         $hadirData = $data['hadir'] ?? [];
-        unset($data['id_ujian'], $data['hadir']);
+        unset($data['id_pelajaran'], $data['hadir']);
 
         $data['tanggal'] = $request->input('tanggal') ?? now()->toDateString();
         $data['diisi_oleh'] = $request->user()->uuid;
         $data['diisi_pada'] = now();
 
         DB::transaction(function () use ($ruangan, $beritaAcara, $data, $idUjianTerpilih, $hadirData, $request) {
-            if (!$beritaAcara || !$beritaAcara->exists) {
-                // Buat UjianSesi ad-hoc (tanpa UjianJadwal, tidak akan muncul di admin/Jadwal)
-                $sesi = UjianSesi::create([
-                    'id_ujian_paket' => $ruangan->id_ujian_paket,
-                    'tanggal' => $data['tanggal'],
-                    'jam_mulai' => $data['jam_mulai_aktual'] ?? '00:00',
-                    'jam_selesai' => $data['jam_selesai_aktual'] ?? '23:59',
-                    'label' => 'Ad-hoc',
+            $sesi = $beritaAcara->sesi;
+            if ($sesi) {
+                $sesi->update([
+                    'jam_mulai' => $data['jam_mulai_aktual'] ?? $sesi->jam_mulai,
+                    'jam_selesai' => $data['jam_selesai_aktual'] ?? $sesi->jam_selesai,
                 ]);
-                $data['id_ruangan'] = $ruangan->uuid;
-                $data['id_sesi'] = $sesi->uuid;
-                $beritaAcara = UjianBeritaAcara::create($data);
-            } else {
-                $sesi = $beritaAcara->sesi;
-                if ($sesi) {
-                    $sesi->update([
-                        'jam_mulai' => $data['jam_mulai_aktual'] ?? $sesi->jam_mulai,
-                        'jam_selesai' => $data['jam_selesai_aktual'] ?? $sesi->jam_selesai,
-                    ]);
-                }
-                $beritaAcara->update($data);
             }
+            $beritaAcara->update($data);
 
             $beritaAcara->ujianList()->sync($idUjianTerpilih);
 
@@ -716,12 +755,12 @@ class UjianRuanganMonitorController extends Controller
             }
         });
 
-        return back()->with('success', 'Berita acara ad-hoc tersimpan.');
+        return back()->with('success', 'Berita acara tersimpan.');
     }
 
     private function baAdhocHariIni(UjianRuangan $ruangan)
     {
-        $baList = UjianBeritaAcara::with(['pengawas', 'ujianList', 'sesi'])
+        $baList = UjianBeritaAcara::with(['pengawas', 'ujianList.pelajaran', 'sesi'])
             ->where('id_ruangan', $ruangan->uuid)
             ->whereDate('tanggal', now()->toDateString())
             ->whereHas('sesi', function ($query) {
@@ -796,7 +835,11 @@ class UjianRuanganMonitorController extends Controller
             'paket'            => $paket,
             'beritaAcara'      => $beritaAcara,
             'sesi'             => $sesi,
-            'jumlahSeharusnya' => $sesi ? $this->jumlahPesertaSeharusnya($ruangan, $sesi) : 0,
+            // Sesi tanpa jadwal (entri manual lama) → hitung dari mapel yg dicentang di BA,
+            // sama spt angka di kartu monitor. Dulu jatuh ke jadwal kosong → selalu "0 siswa".
+            'jumlahSeharusnya' => $sesi && $sesi->jadwal->isNotEmpty()
+                ? $this->jumlahPesertaSeharusnya($ruangan, $sesi)
+                : $this->jumlahPesertaSeharusnyaAdhoc($ruangan, $beritaAcara),
         ] + $this->kopData())
             ->setPaper('a4', 'portrait')
             ->stream('Berita Acara - ' . $ruangan->nama . ' - ' . $beritaAcara->tanggal->toDateString() . '.pdf');

@@ -89,7 +89,7 @@
                                         <td class="px-5 py-4 align-top border-r border-slate-200 dark:border-slate-700">
                                             @if($agenda['tipe'] === 'adhoc')
                                                 <span class="font-medium text-slate-700 dark:text-slate-200">
-                                                    {{ $ba ? $ba->ujianList->pluck('pelajaran.nama')->filter()->implode(', ') : 'Tanpa Jadwal' }}
+                                                    {{ $ba ? $ba->mapelNama() : 'Tanpa Jadwal' }}
                                                 </span>
                                             @else
                                                 <div class="font-medium text-slate-700 dark:text-slate-200">

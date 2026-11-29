@@ -40,7 +40,7 @@
         <table class="fields">
             <tr><td class="lbl">Sekolah/Madrasah</td><td class="colon">:</td><td>{{ $namaSekolah }}</td></tr>
             <tr><td class="lbl">Mata Pelajaran</td><td class="colon">:</td><td>{{ $beritaAcara->mapelNama() ?: '—' }}</td></tr>
-            <tr><td class="lbl">Sesi / Ruangan</td><td class="colon">:</td><td>{{ $ruangan->nama }}{{ $sesi?->label ? ' — Sesi ' . $sesi->label : '' }}</td></tr>
+            <tr><td class="lbl">Sesi / Ruangan</td><td class="colon">:</td><td>{{ $ruangan->nama }}{{ $sesi?->labelTampil() ? ' — Sesi ' . $sesi->labelTampil() : '' }}</td></tr>
             <tr><td class="lbl">Jumlah Peserta Seharusnya</td><td class="colon">:</td><td>{{ $jumlahSeharusnya }} siswa</td></tr>
             <tr><td class="lbl">Jumlah Hadir (Ikut Ujian)</td><td class="colon">:</td><td>{{ $beritaAcara->jumlah_hadir ?? '—' }} siswa</td></tr>
             <tr><td class="lbl">Jumlah Tidak Hadir</td><td class="colon">:</td><td>{{ $beritaAcara->jumlah_tidak_hadir ?? '—' }} siswa</td></tr>

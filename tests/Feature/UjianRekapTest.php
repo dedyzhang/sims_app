@@ -72,11 +72,10 @@ class UjianRekapTest extends TestCase
         $res->assertSee('5');
     }
 
-    public function test_sesi_yatim_yang_sudah_py_daftar_hadir_tetap_tampil(): void
+    public function test_sesi_tanpa_jadwal_tanpa_ba_tidak_tampil_walau_ada_daftar_hadir(): void
     {
-        // Sesi ini SENGAJA tanpa BA (cuma daftar hadir) — tipe='adhoc' krn jadwal kosong,
-        // view tak render $sesi->label utk tipe adhoc, jadi assert lewat absennya empty-state
-        // + munculnya baris "Tanpa Jadwal" (bukan collapse ke "Tidak ada sesi...").
+        // Permintaan FL 27-11-2026: baris "Tanpa Jadwal" (sesi tanpa jadwal + BA tak diisi di
+        // ruangan itu) dihapus dari Rekap BA — isinya selalu kosong. Data daftar hadir TIDAK dihapus.
         $sesi = UjianSesi::create([
             'id_ujian_paket' => $this->paket->uuid, 'tanggal' => now()->toDateString(),
             'jam_mulai' => '08:00', 'jam_selesai' => '10:00',
@@ -92,8 +91,36 @@ class UjianRekapTest extends TestCase
 
         $res = $this->actingAs($this->admin)->get(route('ujian.rekap.index', ['tanggal' => now()->toDateString()]));
         $res->assertOk();
-        $res->assertDontSee('Tidak ada sesi di ruangan ini pada tanggal terpilih.');
-        $res->assertSee('Tanpa Jadwal');
+        $res->assertDontSee('Tanpa Jadwal');
+        $res->assertSee('Tidak ada sesi di ruangan ini pada tanggal terpilih.');
+        $this->assertDatabaseHas('ujian_daftar_hadir', ['id_sesi' => $sesi->uuid, 'id_siswa' => $siswa->uuid]);
+    }
+
+    public function test_sesi_tanpa_jadwal_hanya_tampil_di_ruangan_yang_ba_nya_diisi(): void
+    {
+        // Kasus di layar FL: sesi tanpa jadwal, BA diisi di Ruang 1 saja → Ruang 1 tampil
+        // (mapel dari BA, hadir 12/12), Ruang 2 TIDAK dapat baris "Tanpa Jadwal".
+        $ruang2 = UjianRuangan::create(['id_ujian_paket' => $this->paket->uuid, 'nama' => 'Ruang Rekap 2']);
+        $sesi = UjianSesi::create([
+            'id_ujian_paket' => $this->paket->uuid, 'tanggal' => now()->toDateString(),
+            'jam_mulai' => '08:00', 'jam_selesai' => '09:15',
+        ]);
+        UjianBeritaAcara::create([
+            'id_ruangan' => $this->ruangan->uuid, 'id_sesi' => $sesi->uuid,
+            'tanggal' => now()->toDateString(), 'jam_mulai_aktual' => '08:00', 'jam_selesai_aktual' => '09:15',
+            'jumlah_hadir' => 12, 'jumlah_tidak_hadir' => 0,
+        ]);
+
+        $res = $this->actingAs($this->admin)->get(route('ujian.rekap.index', ['tanggal' => now()->toDateString()]));
+        $res->assertOk();
+        $res->assertDontSee('Tanpa Jadwal');
+        // Ruang 1 tetap py barisnya (12 / 12), Ruang 2 jatuh ke empty-state.
+        $res->assertSeeInOrder(['Ruang Rekap 1', '08:00 - 09:15', '12', 'Ruang Rekap 2', 'Tidak ada sesi di ruangan ini pada tanggal terpilih.']);
+
+        $this->actingAs($this->admin)
+            ->get(route('ujian.rekap.cetak', ['tanggal' => now()->toDateString()]))
+            ->assertOk()
+            ->assertHeader('content-type', 'application/pdf');
     }
 
     public function test_sesi_terjadwal_normal_tetap_tampil_walau_belum_py_ba(): void

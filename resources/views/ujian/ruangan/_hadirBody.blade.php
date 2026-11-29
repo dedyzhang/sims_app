@@ -21,7 +21,7 @@
         </div>
 
         <table class="info">
-            <tr><td class="lbl">Ruangan</td><td class="colon">:</td><td>{{ $ruangan->nama }}{{ $sesi?->label ? ' — Sesi ' . $sesi->label : '' }}</td></tr>
+            <tr><td class="lbl">Ruangan</td><td class="colon">:</td><td>{{ $ruangan->nama }}{{ $sesi?->labelTampil() ? ' — Sesi ' . $sesi->labelTampil() : '' }}</td></tr>
             <tr><td class="lbl">Tanggal</td><td class="colon">:</td><td>{{ \App\Support\TanggalIndo::panjangDenganHari(\Carbon\Carbon::parse($tanggal)) }}</td></tr>
             <tr><td class="lbl">Jumlah Peserta</td><td class="colon">:</td><td>{{ $ruangan->peserta->count() }} siswa</td></tr>
         </table>

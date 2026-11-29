@@ -330,7 +330,7 @@ class UjianRuanganMonitorTest extends TestCase
         $res->assertSee('Guru Pengawas Tercatat');
         // Hidden input wajib ada (bug guard: tanpa ini, submit ulang bakal mengosongkan pengawas
         // yg sudah tercatat — dropdown edit-bebas sengaja tak dicek negatif di sini krn modal
-        // "Tambah Berita Acara" yg kosong/terpisah tetap sah py dropdown-nya sendiri).
+        // edit entri manual lama tetap sah py dropdown-nya sendiri).
         $res->assertSee('<input type="hidden" name="id_guru_pengawas" value="' . $guruPengawas->uuid . '">', false);
 
         // Submit ULANG tanpa field id_guru_pengawas (spt form read-only yg cuma kirim hidden input) — DB TAK BOLEH berubah.
@@ -375,23 +375,264 @@ class UjianRuanganMonitorTest extends TestCase
         $res->assertViewHas('sesiHariIni', fn ($list) => $list->first()->jumlahHadirDefault === 0);
     }
 
-    /** Bug report FL: tak mau ada konsep "ad-hoc" lagi — sesi terjadwal & Berita Acara yg ditambah manual harus tampil SATU daftar seragam, tanpa badge/label pembeda. */
-    public function test_sesi_terjadwal_dan_ba_manual_tampil_seragam_tanpa_label_ad_hoc(): void
+    /** Entri BA manual LAMA (dibuat sebelum tombolnya dihapus): sesi tanpa jadwal + BA di ruangan ini. */
+    private function buatBaManualLama(?UjianRuangan $ruangan = null): UjianBeritaAcara
     {
-        $this->actingAs($this->guruBebas)->post(route('ujian.ruangan.beritaAcara.adhoc', $this->ruangan), [
-            'id_ujian' => [$this->ujian->uuid], 'jam_mulai_aktual' => '13:00', 'jam_selesai_aktual' => '14:00',
-            'catatan_kejadian' => 'Ditambah manual.', 'hadir' => [],
-        ])->assertRedirect();
+        $sesiManual = UjianSesi::create([
+            'id_ujian_paket' => $this->paket->uuid, 'tanggal' => now()->toDateString(),
+            'jam_mulai' => '13:00', 'jam_selesai' => '14:00', 'label' => 'Ad-hoc',
+        ]);
+        $ba = UjianBeritaAcara::create([
+            'id_ruangan' => ($ruangan ?? $this->ruangan)->uuid, 'id_sesi' => $sesiManual->uuid,
+            'tanggal' => now()->toDateString(), 'jam_mulai_aktual' => '13:00', 'jam_selesai_aktual' => '14:00',
+            'catatan_kejadian' => 'Ditambah manual.',
+        ]);
+        $ba->ujianList()->sync([$this->ujian->uuid]);
+
+        return $ba;
+    }
+
+    /**
+     * Permintaan FL 27-11-2026: tombol "Tambah Berita Acara" dihapus — BA otomatis mengikuti
+     * sesi terjadwal. Entri manual LAMA tetap tampil seragam (tanpa label ad-hoc) & bisa diedit.
+     */
+    public function test_tombol_tambah_berita_acara_dihapus_entri_manual_lama_tetap_tampil(): void
+    {
+        $this->buatBaManualLama();
 
         $res = $this->actingAs($this->guruBebas)->get(route('ujian.ruangan.monitor', $this->ruangan));
         $res->assertOk();
-        $res->assertSee('Tambah Berita Acara');
-        $res->assertDontSee('Tambah Berita Acara (Tanpa Sesi)');
+        $res->assertDontSee('Tambah Berita Acara');
+        $res->assertDontSee("modalTerbuka = 'adhoc-new'", false);
+        $res->assertDontSee('Berita Acara Baru');
         $res->assertDontSee('Ad-hoc');
         $res->assertDontSee('AD-HOC');
-        $res->assertDontSee('Tanpa Sesi');
-        // Mapel yg sama muncul dua kali (sesi terjadwal + entri manual) — cukup pastikan tampil.
+        // Mapel yg sama muncul dua kali (sesi terjadwal + entri manual lama) — keduanya bisa diedit.
         $res->assertSee('Matematika');
+        $res->assertSee('Edit Berita Acara');
+    }
+
+    public function test_membuat_berita_acara_manual_baru_ditolak_tanpa_membuat_sesi(): void
+    {
+        $jumlahSesi = UjianSesi::count();
+
+        // Tab lama yg masih menampilkan modal "Berita Acara Baru" lalu submit.
+        $this->actingAs($this->guruBebas)
+            ->from(route('ujian.ruangan.monitor', $this->ruangan))
+            ->post(route('ujian.ruangan.beritaAcara.adhoc', $this->ruangan), [
+                'id_ujian' => [$this->ujian->uuid], 'jam_mulai_aktual' => '13:00', 'jam_selesai_aktual' => '14:00',
+                'catatan_kejadian' => 'Coba tambah manual.', 'hadir' => [],
+            ])
+            ->assertRedirect(route('ujian.ruangan.monitor', $this->ruangan))
+            ->assertSessionHas('error');
+
+        $this->assertSame($jumlahSesi, UjianSesi::count(), 'Tak boleh ada sesi tanpa jadwal baru (sumber baris "Tanpa Jadwal" di Rekap).');
+        $this->assertDatabaseMissing('ujian_berita_acara', ['catatan_kejadian' => 'Coba tambah manual.']);
+    }
+
+    public function test_entri_manual_lama_tetap_bisa_diedit_tapi_tidak_dari_ruangan_lain(): void
+    {
+        $ba = $this->buatBaManualLama();
+
+        $this->actingAs($this->guruBebas)->post(route('ujian.ruangan.beritaAcara.adhoc', [$this->ruangan, $ba]), [
+            'id_pelajaran' => $this->ujian->id_pelajaran, 'jam_mulai_aktual' => '13:00', 'jam_selesai_aktual' => '14:30',
+            'catatan_kejadian' => 'Sudah dikoreksi.', 'hadir' => [],
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('ujian_berita_acara', ['uuid' => $ba->uuid, 'catatan_kejadian' => 'Sudah dikoreksi.']);
+
+        // BA milik ruangan lain tak boleh diedit lewat URL ruangan ini.
+        $ruangLain = UjianRuangan::create(['id_ujian_paket' => $this->paket->uuid, 'nama' => 'Ruang Lain']);
+        $baLain = $this->buatBaManualLama($ruangLain);
+        $this->actingAs($this->guruBebas)->post(route('ujian.ruangan.beritaAcara.adhoc', [$this->ruangan, $baLain]), [
+            'id_pelajaran' => $this->ujian->id_pelajaran, 'catatan_kejadian' => 'Diubah dari ruangan salah.', 'hadir' => [],
+        ])->assertNotFound();
+        $this->assertDatabaseHas('ujian_berita_acara', ['uuid' => $baLain->uuid, 'catatan_kejadian' => 'Ditambah manual.']);
+    }
+
+    /** Ujian tambahan di paket yg sama (tiap tingkat = ujian sendiri walau mapelnya sama). */
+    private function buatUjianLain(string $namaMapel, array $kelasList): Ujian
+    {
+        $pelajaran = Pelajaran::firstOrCreate(['nama' => $namaMapel], ['kkm' => 75]);
+        $ujian = Ujian::create([
+            'id_pelajaran' => $pelajaran->uuid, 'created_by' => $this->admin->uuid, 'id_ujian_paket' => $this->paket->uuid,
+            'judul' => 'PAS ' . $namaMapel . ' ' . $kelasList[0]->tingkat, 'jenis' => 'pas', 'target_nilai' => 'pas',
+            'durasi_menit' => 60, 'status' => 'published',
+        ]);
+        foreach ($kelasList as $kelas) {
+            UjianKelas::create(['id_ujian' => $ujian->uuid, 'id_kelas' => $kelas->uuid, 'token_masuk' => strtoupper(\Illuminate\Support\Str::random(8))]);
+        }
+
+        return $ujian;
+    }
+
+    /**
+     * Permintaan FL 27-11-2026: di modal Edit Berita Acara mapelnya "cukup 1" — dulu daftar
+     * centang semua ujian paket ("Budaya Melayu" 3x, "Koding" 2x, bisa pilih >1).
+     */
+    public function test_modal_edit_ba_manual_lama_pilih_satu_mapel_tanpa_nama_dobel(): void
+    {
+        $kelas7A = Kelas::where('tingkat', 7)->where('kelas', 'A')->firstOrFail();
+        $kelas8A = Kelas::create(['tingkat' => 8, 'kelas' => 'A']);
+        $kelas9A = Kelas::create(['tingkat' => 9, 'kelas' => 'A']);
+        $this->buatUjianLain('Matematika', [$kelas8A]);        // mapel sama, ujian kelas 8
+        $this->buatUjianLain('Budaya Melayu', [$kelas7A]);
+        $this->buatUjianLain('Budaya Melayu', [$kelas8A]);
+        $this->buatUjianLain('Fisika Khusus Sembilan', [$kelas9A]); // tak diikuti kelas peserta ruangan ini
+        $this->buatBaManualLama();
+
+        $res = $this->actingAs($this->guruBebas)->get(route('ujian.ruangan.monitor', $this->ruangan));
+        $res->assertOk();
+        $res->assertDontSee('Bisa Pilih');
+        $res->assertSee('name="id_pelajaran"', false);
+        $html = $res->getContent();
+        $this->assertSame(1, substr_count($html, '>Matematika</option>'));
+        $this->assertSame(1, substr_count($html, '>Budaya Melayu</option>'));
+        $res->assertDontSee('Fisika Khusus Sembilan');
+        // Mapel yg tersimpan di BA sudah terpilih.
+        $this->assertMatchesRegularExpression('/<option value="' . preg_quote($this->ujian->id_pelajaran, '/') . '"\s+selected/', $html);
+    }
+
+    public function test_simpan_satu_mapel_dipetakan_ke_ujian_mapel_itu_sesuai_kelas_peserta_ruangan(): void
+    {
+        $kelas8A = Kelas::create(['tingkat' => 8, 'kelas' => 'A']);
+        $ujianMtk8 = $this->buatUjianLain('Matematika', [$kelas8A]);
+        $ba = $this->buatBaManualLama();
+        $ba->ujianList()->sync([$this->ujian->uuid, $ujianMtk8->uuid]); // data lama: 2 ujian Matematika tercentang
+
+        $kirim = fn () => $this->actingAs($this->guruBebas)->post(route('ujian.ruangan.beritaAcara.adhoc', [$this->ruangan, $ba]), [
+            'id_pelajaran' => $this->ujian->id_pelajaran, 'jam_mulai_aktual' => '13:00', 'jam_selesai_aktual' => '14:00',
+            'jumlah_hadir' => 1, 'jumlah_tidak_hadir' => 0, 'hadir' => [],
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        // Ruang 1 cuma berisi siswa 7A → hanya ujian Matematika kelas 7 yg tersimpan.
+        $kirim();
+        $this->assertEqualsCanonicalizing([$this->ujian->uuid], $ba->fresh()->ujianList->pluck('uuid')->all());
+
+        // Ruang campuran 7A + 8A → ujian Matematika kelas 7 & 8 ikut, tapi mapelnya tetap satu.
+        $user8 = User::create(['username' => 'siswa_ruang_campuran', 'password' => Hash::make('rahasia123'), 'access' => 'siswa']);
+        $siswa8 = Siswa::create(['id_login' => $user8->uuid, 'id_kelas' => $kelas8A->uuid, 'nama' => 'Siswa Kelas 8', 'nis' => '8301', 'jk' => 'P', 'face_descriptor' => [0.1, 0.2]]);
+        $this->ruangan->peserta()->create(['id_siswa' => $siswa8->uuid]);
+        $kirim();
+        $baBaru = $ba->fresh()->load('ujianList.pelajaran');
+        $this->assertEqualsCanonicalizing([$this->ujian->uuid, $ujianMtk8->uuid], $baBaru->ujianList->pluck('uuid')->all());
+        $this->assertSame('Matematika', $baBaru->mapelNama());
+    }
+
+    public function test_simpan_ba_manual_lama_tolak_mapel_di_luar_paket_atau_kosong(): void
+    {
+        $ba = $this->buatBaManualLama();
+        $mapelLuar = Pelajaran::create(['nama' => 'Mapel Luar Paket', 'kkm' => 75]);
+
+        $this->actingAs($this->guruBebas)->post(route('ujian.ruangan.beritaAcara.adhoc', [$this->ruangan, $ba]), [
+            'id_pelajaran' => $mapelLuar->uuid, 'catatan_kejadian' => 'Mapel salah.', 'hadir' => [],
+        ])->assertSessionHasErrors('id_pelajaran');
+
+        // Form lama (centang id_ujian[]) dari tab yg belum di-refresh.
+        $this->actingAs($this->guruBebas)->post(route('ujian.ruangan.beritaAcara.adhoc', [$this->ruangan, $ba]), [
+            'id_ujian' => [$this->ujian->uuid], 'catatan_kejadian' => 'Form lama.', 'hadir' => [],
+        ])->assertSessionHasErrors('id_pelajaran');
+
+        $this->assertDatabaseHas('ujian_berita_acara', ['uuid' => $ba->uuid, 'catatan_kejadian' => 'Ditambah manual.']);
+        $this->assertEqualsCanonicalizing([$this->ujian->uuid], $ba->fresh()->ujianList->pluck('uuid')->all());
+    }
+
+    public function test_rekap_tidak_tampilkan_nama_mapel_dobel(): void
+    {
+        $kelas8A = Kelas::create(['tingkat' => 8, 'kelas' => 'A']);
+        $ujianMtk8 = $this->buatUjianLain('Matematika', [$kelas8A]);
+        $ba = $this->buatBaManualLama();
+        $ba->ujianList()->sync([$this->ujian->uuid, $ujianMtk8->uuid]);
+
+        $res = $this->actingAs($this->admin)->get(route('ujian.rekap.index', ['tanggal' => now()->toDateString(), 'paket_id' => $this->paket->uuid]));
+        $res->assertOk();
+        $res->assertSee('Matematika');
+        $res->assertDontSee('Matematika, Matematika');
+    }
+
+    /**
+     * Teks PDF tak bisa di-assert langsung — tangkap data yg dikirim ke partial cetak lewat
+     * view composer, lalu partial-nya dirender ulang sbg HTML biasa utk dicek isinya.
+     */
+    private function tangkapPartial(string $view): \ArrayObject
+    {
+        $tangkapan = new \ArrayObject();
+        \Illuminate\Support\Facades\View::composer($view, function ($v) use ($tangkapan) {
+            $tangkapan->append($v->getData());
+        });
+
+        return $tangkapan;
+    }
+
+    /**
+     * Laporan FL 27-11-2026: cetak BA entri manual lama tertulis "Ruang 1 — Sesi Ad-hoc" &
+     * "Jumlah Peserta Seharusnya: 0 siswa" (padahal 12 hadir). Sesi manual tak py jadwal →
+     * hitungan lama jatuh ke jadwal kosong. Harus dari mapel yg dicentang di BA.
+     */
+    public function test_cetak_ba_entri_manual_lama_tanpa_label_ad_hoc_dan_peserta_seharusnya_dari_mapel_ba(): void
+    {
+        $ba = $this->buatBaManualLama();
+        $tangkapan = $this->tangkapPartial('ujian.ruangan._beritaAcaraBody');
+
+        $this->actingAs($this->guruBebas)->get(route('ujian.ruangan.beritaAcara.cetak', [$this->ruangan, $ba]))->assertOk();
+
+        $this->assertCount(1, $tangkapan);
+        $data = $tangkapan[0];
+        // Ruang 1 = 1 peserta kelas 7A; mapel BA (PAS Matematika) diujikan ke 7A → 1, bukan 0.
+        $this->assertSame(1, $data['jumlahSeharusnya']);
+        $html = view('ujian.ruangan._beritaAcaraBody', $data)->render();
+        $this->assertStringNotContainsString('Ad-hoc', $html);
+        $this->assertStringContainsString('Ruang 1', $html);
+        $this->assertStringContainsString('1 siswa', $html);
+    }
+
+    public function test_cetak_ba_sesi_terjadwal_tetap_tampilkan_label_dan_hitungan_dari_jadwal(): void
+    {
+        $this->sesi->update(['label' => '1']);
+        $this->actingAs($this->guruBebas)->post(route('ujian.ruangan.sesi.simpan', [$this->ruangan, $this->sesi]), [
+            'id_ujian' => [$this->ujian->uuid], 'jumlah_hadir' => 1, 'jumlah_tidak_hadir' => 0, 'hadir' => [],
+        ]);
+        $ba = UjianBeritaAcara::where('id_ruangan', $this->ruangan->uuid)->where('id_sesi', $this->sesi->uuid)->firstOrFail();
+        $tangkapan = $this->tangkapPartial('ujian.ruangan._beritaAcaraBody');
+
+        $this->actingAs($this->guruBebas)->get(route('ujian.ruangan.beritaAcara.cetak', [$this->ruangan, $ba]))->assertOk();
+
+        $this->assertSame(1, $tangkapan[0]['jumlahSeharusnya']);
+        $this->assertStringContainsString('Ruang 1 — Sesi 1', view('ujian.ruangan._beritaAcaraBody', $tangkapan[0])->render());
+    }
+
+    public function test_cetak_daftar_hadir_entri_manual_lama_tanpa_label_ad_hoc(): void
+    {
+        $ba = $this->buatBaManualLama();
+        $tangkapan = $this->tangkapPartial('ujian.ruangan._hadirBody');
+
+        $this->actingAs($this->guruBebas)->get(route('ujian.ruangan.beritaAcara.hadir.cetak', [$this->ruangan, $ba]))->assertOk();
+
+        $this->assertCount(1, $tangkapan);
+        $html = view('ujian.ruangan._hadirBody', $tangkapan[0])->render();
+        $this->assertStringNotContainsString('Ad-hoc', $html);
+        $this->assertStringContainsString('Ruang 1', $html);
+    }
+
+    public function test_cetak_bulk_ba_rekap_entri_manual_lama_peserta_seharusnya_dari_mapel_ba(): void
+    {
+        $this->buatBaManualLama();
+        $tangkapan = $this->tangkapPartial('ujian.ruangan._beritaAcaraBody');
+
+        $this->actingAs($this->admin)->get(route('ujian.rekap.cetakBulkBa', [
+            'tanggal' => now()->toDateString(), 'paket_id' => $this->paket->uuid,
+        ]))->assertOk();
+
+        $this->assertCount(1, $tangkapan);
+        $this->assertSame(1, $tangkapan[0]['jumlahSeharusnya']);
+        $this->assertStringNotContainsString('Ad-hoc', view('ujian.ruangan._beritaAcaraBody', $tangkapan[0])->render());
+    }
+
+    public function test_label_tampil_sembunyikan_ad_hoc_saja(): void
+    {
+        foreach (['Ad-hoc' => null, 'AD-HOC' => null, 'adhoc' => null, 'Ad hoc' => null, '' => null, '1' => '1', '2' => '2', 'Pagi' => 'Pagi'] as $label => $harapan) {
+            $this->assertSame($harapan, (new UjianSesi(['label' => (string) $label]))->labelTampil(), "label '{$label}'");
+        }
+        $this->assertNull((new UjianSesi())->labelTampil());
     }
 
     public function test_daftar_ruangan_saya_tampilkan_tombol_scan_walau_cuma_satu_ruangan(): void

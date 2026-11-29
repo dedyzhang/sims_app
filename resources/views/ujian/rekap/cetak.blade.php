@@ -83,7 +83,7 @@
                                 
                                 <td>
                                     @if($agenda['tipe'] === 'adhoc')
-                                        {{ $ba ? $ba->ujianList->pluck('pelajaran.nama')->filter()->implode(', ') : 'Tanpa Jadwal' }}
+                                        {{ $ba ? $ba->mapelNama() : 'Tanpa Jadwal' }}
                                     @else
                                         {{ $sesi->mapelNama() ?: 'Agenda tanpa mapel' }}
                                         <div style="font-size:8pt; color:#666">Sesi {{ $sesi->label }}</div>

@@ -43,6 +43,17 @@ class UjianRekapController extends Controller implements HasMiddleware
         return $sesi->jadwal->isNotEmpty() || $sesi->beritaAcara->isNotEmpty() || $sesi->daftarHadir->isNotEmpty();
     }
 
+    /**
+     * Baris "Tanpa Jadwal" di Rekap BA = sesi yg jadwalnya sudah dihapus DAN BA-nya tak diisi
+     * di ruangan ini. Isinya selalu kosong (pengawas "Belum ada data", BA ✗, hadir "-"), jadi
+     * tak ditampilkan (permintaan FL 27-11-2026). Sesi tanpa jadwal yg BA-nya SUDAH diisi di
+     * ruangan ini tetap tampil (nama mapel diambil dari BA). Datanya tidak dihapus.
+     */
+    private function barisTanpaJadwalKosong(UjianSesi $sesi, ?UjianBeritaAcara $ba): bool
+    {
+        return $sesi->jadwal->isEmpty() && $ba === null;
+    }
+
     public function index(Request $request)
     {
         $tanggal = $request->input('tanggal') ? Carbon::parse($request->input('tanggal')) : now();
@@ -96,6 +107,9 @@ class UjianRekapController extends Controller implements HasMiddleware
             // Loop semua sesi yang seharusnya ada untuk ruangan ini
             foreach ($sesiUntukRuangan as $sesi) {
                 $ba = $baUntukRuangan->where('id_sesi', $sesi->uuid)->first();
+                if ($this->barisTanpaJadwalKosong($sesi, $ba)) {
+                    continue;
+                }
                 $agendas[] = [
                     'tipe' => $sesi->jadwal->isEmpty() ? 'adhoc' : 'terjadwal',
                     'sesi' => $sesi,
@@ -170,6 +184,9 @@ class UjianRekapController extends Controller implements HasMiddleware
 
             foreach ($sesiUntukRuangan as $sesi) {
                 $ba = $baUntukRuangan->where('id_sesi', $sesi->uuid)->first();
+                if ($this->barisTanpaJadwalKosong($sesi, $ba)) {
+                    continue;
+                }
                 $agendas[] = [
                     'tipe' => $sesi->jadwal->isEmpty() ? 'adhoc' : 'terjadwal',
                     'sesi' => $sesi,
@@ -292,7 +309,10 @@ class UjianRekapController extends Controller implements HasMiddleware
                 'paket' => $paketAktif ?? $ba->ruangan->paket,
                 'beritaAcara' => $ba,
                 'sesi' => $ba->sesi,
-                'jumlahSeharusnya' => $ba->sesi ? $this->jumlahPesertaSeharusnya($ba->ruangan, $ba->sesi) : $this->jumlahPesertaSeharusnyaAdhoc($ba->ruangan, $ba),
+                // Sesi tanpa jadwal (entri manual lama) → dari mapel yg dicentang di BA (bukan jadwal kosong → 0).
+                'jumlahSeharusnya' => $ba->sesi && $ba->sesi->jadwal->isNotEmpty()
+                    ? $this->jumlahPesertaSeharusnya($ba->ruangan, $ba->sesi)
+                    : $this->jumlahPesertaSeharusnyaAdhoc($ba->ruangan, $ba),
             ];
         }
 

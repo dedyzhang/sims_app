@@ -50,6 +50,21 @@ class UjianSesi extends Model
         return $this->hasMany(UjianDaftarHadir::class, 'id_sesi', 'uuid');
     }
 
+    /**
+     * Label sesi utk ditampilkan di cetakan ("— Sesi 1"). Sesi bikinan tombol "Tambah Berita
+     * Acara" lama berlabel "Ad-hoc" — istilah internal yg tak boleh muncul di BA/Daftar Hadir
+     * resmi (permintaan FL 27-11-2026), jadi dikembalikan null. Data label di DB tak diubah.
+     */
+    public function labelTampil(): ?string
+    {
+        $label = trim((string) $this->label);
+        if ($label === '' || preg_replace('/[^a-z]/', '', strtolower($label)) === 'adhoc') {
+            return null;
+        }
+
+        return $label;
+    }
+
     /** Nama mapel gabungan (koma-separated) — dipakai di kartu monitor & PDF cetak. */
     public function mapelNama(): string
     {
