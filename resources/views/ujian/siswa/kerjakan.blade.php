@@ -383,8 +383,12 @@ function ujianKerjakan(cfg) {
             this.tickCountdown();
             this._timerHandle = setInterval(() => this.tickCountdown(), 1000);
 
-            // Timer sinkron batch berkala setiap 25-30 detik (dengan random jitter agar ratusan siswa tidak serentak)
-            const syncIntervalMs = 25000 + Math.floor(Math.random() * 5000);
+            // Timer sinkron batch berkala tiap 90–120 dtk (acak agar ratusan siswa tak serentak).
+            // Dulu 25–30 dtk: Hostinger membatasi 20 koneksi MySQL BARU per detik per akun, dan
+            // tiap sinkron = 1 koneksi baru → 600 siswa saja sudah ±20/dtk (log 30-11-2026).
+            // Jawaban tetap aman: tersimpan di perangkat seketika & dikirim lengkap saat Kumpulkan,
+            // pindah tab/tutup halaman, dan di 60 dtk terakhir.
+            const syncIntervalMs = 90000 + Math.floor(Math.random() * 30000);
             this._syncTimer = setInterval(() => {
                 if (Object.keys(this._dirtyQueue).length > 0) {
                     this.flushPendingAnswers();
@@ -571,14 +575,15 @@ function ujianKerjakan(cfg) {
                 this.simpanError = false;
             }
 
-            // 3. Debounce sync: jika siswa diam selama 15 detik setelah menjawab, sinkronkan ke
-            //    server (dulu 5 dtk). Jawaban SUDAH aman di penyimpanan HP sejak langkah 1, dan
-            //    tetap dikirim saat kumpul / pindah tab / tutup halaman — jeda lebih panjang ini
-            //    memangkas jumlah request sinkron ±3x saat ratusan siswa mengerjakan bersamaan.
+            // 3. Debounce sync: jika siswa diam selama 60 detik setelah menjawab, sinkronkan ke
+            //    server (dulu 15 dtk, sebelumnya 5 dtk). Siswa yg terus menjawab tersinkron lewat
+            //    timer berkala 90–120 dtk. Jawaban SUDAH aman di penyimpanan HP sejak langkah 1, dan
+            //    tetap dikirim saat kumpul / pindah tab / tutup halaman — jeda panjang ini memangkas
+            //    koneksi DB baru per detik (batas hosting 20/dtk) saat ratusan siswa bersamaan.
             //    Di 60 detik terakhir jedanya dipendekkan jadi 2 dtk supaya jawaban terakhir sempat
             //    terkirim sebelum batas waktu (setelah itu server menolak sinkron).
             if (this._debounceTimer) clearTimeout(this._debounceTimer);
-            const tundaSinkron = (this.sisaDetik > 0 && this.sisaDetik <= 60) ? 2000 : 15000;
+            const tundaSinkron = (this.sisaDetik > 0 && this.sisaDetik <= 60) ? 2000 : 60000;
             this._debounceTimer = setTimeout(() => {
                 this.flushPendingAnswers();
             }, tundaSinkron);

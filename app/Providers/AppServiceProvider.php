@@ -12,7 +12,9 @@ use App\Policies\AiTeacherAudioAssetPolicy;
 use App\Policies\MissionPolicy;
 use App\Policies\MissionProgressPolicy;
 use App\Policies\UjianPolicy;
+use App\Support\KoneksiPersisten;
 use Illuminate\Auth\Events\Login;
+use Illuminate\Database\Events\ConnectionEstablished;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Event;
@@ -45,6 +47,9 @@ class AppServiceProvider extends ServiceProvider
         // selalu 403 walau siswa berhak — Gate tak menemukan policy sama sekali.
         Gate::policy(UjianKelas::class, UjianPolicy::class);
         Gate::policy(UjianAttempt::class, UjianPolicy::class);
+
+        // DB_PERSISTENT=true: bersihkan sisa transaksi di sambungan pakai-ulang sebelum dipakai.
+        Event::listen(ConnectionEstablished::class, fn (ConnectionEstablished $e) => KoneksiPersisten::pasangPembersih($e->connection));
 
         // Rate limiter login: cegah brute force password/PIN pada SATU akun.
         // Sengaja HANYA di-key per (kredensial + IP), TANPA batas per-IP terpisah —

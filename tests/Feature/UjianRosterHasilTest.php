@@ -194,4 +194,71 @@ class UjianRosterHasilTest extends TestCase
             ->get(route('ujian.hasil.detail', [$this->ujian, $siswa]))
             ->assertForbidden();
     }
+
+    // ===== Penilaian tertunda (Mode Ujian) di halaman Hasil — permintaan FL 30-11-2026 =====
+
+    /** Attempt TERKUMPUL tapi BELUM dinilai (spt kumpul saat Mode Ujian aktif) + 1 jawaban benar. */
+    private function buatAttemptTerkumpulBelumDinilai(string $username, Kelas $kelas, UjianKelas $ujianKelas): UjianAttempt
+    {
+        $user = $this->buatSiswa($username, $kelas);
+        $attempt = UjianAttempt::create([
+            'id_ujian_kelas' => $ujianKelas->uuid, 'id_siswa' => $user->uuid,
+            'urutan_soal' => [], 'urutan_opsi' => [], 'status' => UjianAttempt::STATUS_SUBMITTED,
+        ]);
+        $soal = UjianSoal::where('id_ujian', $this->ujian->uuid)->with('opsi')->firstOrFail();
+        \App\Models\UjianJawaban::create([
+            'id_attempt' => $attempt->uuid, 'id_soal' => $soal->uuid,
+            'id_opsi_dipilih' => $soal->opsi->firstWhere('is_benar', true)->uuid,
+        ]);
+
+        return $attempt;
+    }
+
+    public function test_buka_hasil_satu_kelas_hanya_menghitung_nilai_kelas_itu(): void
+    {
+        $attemptA = $this->buatAttemptTerkumpulBelumDinilai('siswa_dinilai_a', $this->kelasA, $this->ujianKelasA);
+        $attemptB = $this->buatAttemptTerkumpulBelumDinilai('siswa_dinilai_b', $this->kelasB, $this->ujianKelasB);
+
+        $this->actingAs($this->admin)->get(route('ujian.hasil.index', $this->ujian) . '?kelas=' . $this->kelasA->uuid)
+            ->assertOk()->assertDontSee('Nilai kelas ini sedang dihitung');
+
+        $this->assertEquals(10, $attemptA->fresh()->skor_objektif, 'kelas yg dibuka dinilai');
+        $this->assertNull($attemptB->fresh()->skor_objektif, 'kelas lain TIDAK ikut dihitung');
+    }
+
+    public function test_kelas_yang_sedang_dihitung_proses_lain_tidak_dihitung_ulang(): void
+    {
+        $attemptA = $this->buatAttemptTerkumpulBelumDinilai('siswa_dikunci_a', $this->kelasA, $this->ujianKelasA);
+
+        // Proses lain (mis. guru lain yg membuka Hasil) sedang menghitung kelas A.
+        $kunci = \Illuminate\Support\Facades\Cache::lock('ujian_finalisasi_kelas_' . $this->ujianKelasA->uuid, 300);
+        $this->assertTrue($kunci->get());
+
+        $this->actingAs($this->admin)->get(route('ujian.hasil.index', $this->ujian) . '?kelas=' . $this->kelasA->uuid)
+            ->assertOk()
+            ->assertSee('Nilai kelas ini sedang dihitung')
+            ->assertSee('Siswa_dikunci_a');
+        $this->assertNull($attemptA->fresh()->skor_objektif, 'tak boleh ikut menghitung selagi dikunci');
+
+        // Selesai → dibuka lagi: dihitung normal, keterangan hilang.
+        $kunci->release();
+        $this->actingAs($this->admin)->get(route('ujian.hasil.index', $this->ujian) . '?kelas=' . $this->kelasA->uuid)
+            ->assertOk()->assertDontSee('Nilai kelas ini sedang dihitung');
+        $this->assertEquals(10, $attemptA->fresh()->skor_objektif);
+    }
+
+    public function test_hitung_terkunci_melepas_kunci_setelah_selesai(): void
+    {
+        $this->buatAttemptTerkumpulBelumDinilai('siswa_kunci_lepas', $this->kelasA, $this->ujianKelasA);
+        $grader = app(\App\Services\UjianGrader::class);
+
+        $this->assertSame(1, $grader->finalisasiObjektifKelasTerkunci($this->ujianKelasA));
+        // Kunci sudah dilepas → pemanggilan berikutnya jalan (tak ada lagi yg perlu dinilai: 0, bukan null).
+        $this->assertSame(0, $grader->finalisasiObjektifKelasTerkunci($this->ujianKelasA));
+
+        $kunci = \Illuminate\Support\Facades\Cache::lock('ujian_finalisasi_kelas_' . $this->ujianKelasA->uuid, 300);
+        $kunci->get();
+        $this->assertNull($grader->finalisasiObjektifKelasTerkunci($this->ujianKelasA), 'sedang dikunci → null, tanpa menunggu');
+        $kunci->release();
+    }
 }

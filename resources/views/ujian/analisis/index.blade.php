@@ -16,9 +16,18 @@
         @forelse($kelasBisaDiunduh as $uk)
         <div class="card p-5 flex items-center justify-between gap-4">
             <div class="min-w-0">
+                @php $infoKktp = $uk->infoKktp(); @endphp
                 <p class="font-semibold text-sm text-slate-800 dark:text-slate-100">Kelas {{ $uk->kelas?->tingkat }}{{ $uk->kelas?->kelas }}</p>
                 @if($uk->guruPengampu)
                 <p class="text-xs text-slate-400">Pengampu: {{ $uk->guruPengampu->nama }}</p>
+                @endif
+                @if($infoKktp['terisi'])
+                <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">KKTP: <span class="font-semibold">{{ $infoKktp['nilai'] }}</span></p>
+                @else
+                <p class="text-xs font-semibold text-rose-600 dark:text-rose-400 mt-0.5 flex items-center gap-1">
+                    <i data-lucide="alert-triangle" class="w-3.5 h-3.5"></i>
+                    KKTP belum diisi — sementara memakai KKM mapel ({{ $infoKktp['nilai'] }})
+                </p>
                 @endif
             </div>
             <a href="{{ route('ujian.analisis.unduh', [$ujian, $uk]) }}" class="btn-primary px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap">

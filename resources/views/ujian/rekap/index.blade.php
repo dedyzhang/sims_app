@@ -55,7 +55,8 @@
                             <th class="px-5 py-3 w-32 border-r border-slate-200 dark:border-slate-700">Waktu</th>
                             <th class="px-5 py-3 w-48 border-r border-slate-200 dark:border-slate-700">Pengawas</th>
                             <th class="px-5 py-3 w-32 text-center border-r border-slate-200 dark:border-slate-700">BA Diisi?</th>
-                            <th class="px-5 py-3 w-32 text-center">Hadir / Total</th>
+                            <th class="px-5 py-3 w-32 text-center border-r border-slate-200 dark:border-slate-700">Hadir / Total</th>
+                            <th class="px-5 py-3 w-32 text-center">Aksi</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-200 dark:divide-slate-700 border-b border-slate-200 dark:border-slate-700">
@@ -70,7 +71,7 @@
                                         <div class="font-bold text-slate-700 dark:text-slate-200">{{ $baris['ruangan']->nama }}</div>
                                         <div class="text-xs text-slate-400 mt-0.5">{{ $baris['ruangan']->paket->nama }}</div>
                                     </td>
-                                    <td class="px-5 py-4 text-slate-400 italic text-center" colspan="5">Tidak ada sesi di ruangan ini pada tanggal terpilih.</td>
+                                    <td class="px-5 py-4 text-slate-400 italic text-center" colspan="6">Tidak ada sesi di ruangan ini pada tanggal terpilih.</td>
                                 </tr>
                             @else
                                 @foreach($baris['agendas'] as $idx => $agenda)
@@ -126,12 +127,30 @@
                                                 </span>
                                             @endif
                                         </td>
-                                        <td class="px-5 py-4 align-top text-center">
+                                        <td class="px-5 py-4 align-top text-center border-r border-slate-200 dark:border-slate-700">
                                             @if($ba)
-                                                <span class="font-medium text-slate-700 dark:text-slate-200">{{ $ba->jumlah_hadir }}</span> / 
+                                                <span class="font-medium text-slate-700 dark:text-slate-200">{{ $ba->jumlah_hadir }}</span> /
                                                 <span class="text-slate-500">{{ $ba->jumlah_hadir + $ba->jumlah_tidak_hadir }}</span>
                                             @else
                                                 -
+                                            @endif
+                                        </td>
+                                        <td class="px-5 py-4 align-top text-center">
+                                            @if($ba)
+                                            <div class="flex items-center justify-center gap-1.5">
+                                                <a href="{{ route('ujian.rekap.ba.edit', $ba) }}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold text-primary border border-primary/30 hover:bg-primary/5" title="Edit Berita Acara">
+                                                    <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit
+                                                </a>
+                                                <form method="POST" action="{{ route('ujian.rekap.ba.destroy', $ba) }}" onsubmit="return confirmDelete(this)">
+                                                    @csrf
+                                                    @method('DELETE')
+                                                    <button type="submit" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold text-rose-600 border border-rose-200 hover:bg-rose-50 dark:border-rose-800 dark:hover:bg-rose-900/20" title="Hapus Berita Acara">
+                                                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Hapus
+                                                    </button>
+                                                </form>
+                                            </div>
+                                            @else
+                                                <span class="text-slate-300 dark:text-slate-600">—</span>
                                             @endif
                                         </td>
                                     </tr>

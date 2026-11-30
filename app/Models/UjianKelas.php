@@ -77,6 +77,44 @@ class UjianKelas extends Model
             && now()->lt($this->dibuka_mulai);
     }
 
+    /**
+     * KKTP ujian di kelas ini — dari KKTP yg diinput guru (menu Nilai → KKTP, kolom ngajars.kkm)
+     * utk mapel ujian & kelas ini. Kalau >1 guru mengajar mapel+kelas yg sama, yg SUDAH mengisi
+     * KKTP didahulukan, lalu guru pengampu ujian. Cadangan sama dgn Ngajar::kktp: KKTP
+     * penugasan → KKM mapel → 75. Permintaan FL 30-11-2026 (dulu Excel Analisis selalu pakai
+     * KKM mapel, jadi semua kelas tampil 75).
+     */
+    public function kktp(): int
+    {
+        return $this->infoKktp()['nilai'];
+    }
+
+    /**
+     * @return array{nilai: int, terisi: bool} terisi=false → belum ada guru yg mengisi KKTP utk
+     *         mapel+kelas ini; `nilai` = cadangan (KKM mapel / 75). Dipakai utk label
+     *         "KKTP belum diisi" di Excel Analisis & halaman unduhnya.
+     */
+    public function infoKktp(): array
+    {
+        $ujian = $this->ujian;
+        $idPelajaran = $ujian?->id_pelajaran;
+        if (! $idPelajaran) {
+            return ['nilai' => 75, 'terisi' => false];
+        }
+
+        $pengampu = (string) ($this->id_guru_pengampu ?? '');
+        $ngajar = Ngajar::with('pelajaran')
+            ->where('id_pelajaran', $idPelajaran)
+            ->where('id_kelas', $this->id_kelas)
+            ->orderByRaw('CASE WHEN kkm IS NOT NULL AND id_guru = ? THEN 0 WHEN kkm IS NOT NULL THEN 1 WHEN id_guru = ? THEN 2 ELSE 3 END', [$pengampu, $pengampu])
+            ->first();
+
+        return [
+            'nilai'  => $ngajar ? $ngajar->kktp : (int) ($ujian->pelajaran?->kkm ?? 75),
+            'terisi' => $ngajar !== null && $ngajar->kkm !== null,
+        ];
+    }
+
     /** Apakah guru pengampu saat ini terdaftar di data Ngajar untuk mapel & kelas/tingkat ini? */
     public function pengampuSesuaiNgajar(): bool
     {

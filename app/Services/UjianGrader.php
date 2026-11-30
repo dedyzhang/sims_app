@@ -212,8 +212,41 @@ class UjianGrader
     }
 
     /**
+     * Seperti finalisasiObjektifKelas(), tapi hanya SATU proses hitung per kelas-ujian pada satu
+     * waktu (cache lock). Saat Mode Ujian aktif, nilai tak dihitung waktu siswa mengumpulkan —
+     * ditunda ke sini — jadi dulu beberapa guru yg membuka/me-refresh halaman Hasil bersamaan
+     * menjalankan hitungan berat yg SAMA berbarengan (CPU tinggi, server melambat, request
+     * siswa ikut menumpuk). Laporan/permintaan FL 30-11-2026.
+     *
+     * @param  int  $tungguDetik  0 = jangan menunggu: kalau sedang dihitung proses lain,
+     *                            langsung kembalikan null (pemanggil menampilkan data yg ada).
+     * @return int|null jumlah attempt yg dinilai, atau null bila kelas ini sedang dihitung proses lain
+     */
+    public function finalisasiObjektifKelasTerkunci(\App\Models\UjianKelas $ujianKelas, int $tungguDetik = 0): ?int
+    {
+        // Kunci kedaluwarsa sendiri (300 dtk) bila proses pemegangnya mati di tengah jalan.
+        $kunci = \Illuminate\Support\Facades\Cache::lock('ujian_finalisasi_kelas_' . $ujianKelas->uuid, 300);
+
+        try {
+            $dapat = $tungguDetik > 0 ? $kunci->block($tungguDetik) : $kunci->get();
+        } catch (\Illuminate\Contracts\Cache\LockTimeoutException) {
+            $dapat = false;
+        }
+        if (! $dapat) {
+            return null;
+        }
+
+        try {
+            return $this->finalisasiObjektifKelas($ujianKelas);
+        } finally {
+            $kunci->release();
+        }
+    }
+
+    /**
      * Hitung nilai massal untuk semua siswa yang berstatus 'submitted' pada ujian ini.
-     * Dipanggil on-demand saat Guru/Admin membuka menu Hasil atau Analisis.
+     * TAK lagi dipakai halaman Hasil (sejak 30-11-2026 hanya kelas yg dibuka yg dihitung, lewat
+     * finalisasiObjektifKelasTerkunci) — dipertahankan utk pemakaian manual/command.
      */
     public function finalisasiObjektifSemua(Ujian $ujian): int
     {

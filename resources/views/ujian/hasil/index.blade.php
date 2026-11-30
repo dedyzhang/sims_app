@@ -85,6 +85,15 @@
 
     @else
     {{-- TAMPILAN 2: DAFTAR SISWA KELAS TERPILIH --}}
+    @if($nilaiSedangDihitung ?? false)
+    <div class="card p-4 bg-sky-50 dark:bg-sky-950/20 border border-sky-200 dark:border-sky-800/60 rounded-2xl flex items-start gap-3">
+        <i data-lucide="loader" class="w-5 h-5 text-sky-600 shrink-0 mt-0.5"></i>
+        <div class="text-xs text-sky-800 dark:text-sky-300 space-y-0.5">
+            <p class="font-bold">Nilai kelas ini sedang dihitung</p>
+            <p>Penghitungan nilai sedang berjalan (dibuka oleh pengguna lain). Sebagian nilai di bawah mungkin belum muncul — muat ulang halaman ini dalam beberapa saat.</p>
+        </div>
+    </div>
+    @endif
     @if(!$bisaTransferNilai)
     <div class="card p-4 bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/60 rounded-2xl flex items-start gap-3">
         <i data-lucide="info" class="w-5 h-5 text-amber-600 shrink-0 mt-0.5"></i>

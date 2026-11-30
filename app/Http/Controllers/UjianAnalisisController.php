@@ -15,6 +15,9 @@ use Maatwebsite\Excel\Facades\Excel;
  */
 class UjianAnalisisController extends Controller
 {
+    /** Lama menunggu kalau nilai kelas sedang dihitung proses lain sebelum unduh Excel (detik). */
+    public const TUNGGU_HITUNG_NILAI_DETIK = 10;
+
     public function index(Request $request, Ujian $ujian)
     {
         $this->authorize('gradeEssay', $ujian);
@@ -33,8 +36,14 @@ class UjianAnalisisController extends Controller
         abort_unless($ujianKelas->id_ujian === $ujian->uuid, 404);
         $this->authorize('mengampuiKelas', $ujianKelas);
 
-        // Hanya hitung grading attempt untuk kelas yang sedang diunduh (bukan semua kelas ujian)
-        app(\App\Services\UjianGrader::class)->finalisasiObjektifKelas($ujianKelas);
+        // Hanya hitung grading attempt untuk kelas yang sedang diunduh (bukan semua kelas ujian),
+        // dan hanya satu proses hitung per kelas pada satu waktu. Kalau kelas ini sedang dihitung
+        // proses lain (mis. guru lain membuka Hasil), tunggu sebentar; masih belum selesai →
+        // minta coba lagi, daripada mengunduh Excel dgn nilai yg belum lengkap.
+        $dinilai = app(\App\Services\UjianGrader::class)->finalisasiObjektifKelasTerkunci($ujianKelas, self::TUNGGU_HITUNG_NILAI_DETIK);
+        if ($dinilai === null) {
+            return back()->with('error', 'Nilai kelas ini sedang dihitung oleh proses lain. Silakan unduh lagi dalam beberapa saat.');
+        }
 
         $ujianKelas->load('kelas');
         $kelasLabel = trim(($ujianKelas->kelas?->tingkat ?? '') . ($ujianKelas->kelas?->kelas ?? ''));

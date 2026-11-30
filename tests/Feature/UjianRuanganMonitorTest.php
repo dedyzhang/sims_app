@@ -312,14 +312,142 @@ class UjianRuanganMonitorTest extends TestCase
     }
 
     /**
-     * Bug report FL: field Pengawas & Jumlah Hadir/Tidak Hadir di form Berita Acara sekarang
-     * murni ketik manual, gampang tak sinkron dgn kenyataan. Pengawas: dropdown tetap ada
-     * TAPI cuma cadangan — begitu sudah tercatat (dari scan), tampil read-only + WAJIB hidden
-     * input (kalau tidak, submit tanpa field itu bakal mengosongkan pengawas yg sudah tercatat).
+     * Permintaan FL 30-11-2026: daftar hadir default "-" (bukan Alpa) sampai siswa scan. Dulu
+     * default Alpa ikut TERSIMPAN saat BA disimpan, dan scan QR tak menimpa status yg sudah ada
+     * → siswa yg scan belakangan tetap tercatat alpa.
      */
-    public function test_pengawas_sudah_tercatat_tampil_readonly_dan_tak_hilang_saat_disimpan_ulang(): void
+    public function test_daftar_hadir_default_strip_tak_tersimpan_alpa_lalu_hadir_setelah_scan(): void
     {
-        $guruPengawas = Guru::create(['id_login' => User::create(['username' => 'guru_pengawas_tercatat', 'password' => Hash::make('rahasia123'), 'access' => 'guru'])->uuid, 'nama' => 'Guru Pengawas Tercatat', 'nik' => '9333300003', 'jk' => 'L', 'face_descriptor' => [0.1, 0.2]]);
+        $userBelumScan = User::create(['username' => 'siswa_belum_scan', 'password' => Hash::make('rahasia123'), 'access' => 'siswa']);
+        $kelas7A = Kelas::where('tingkat', 7)->where('kelas', 'A')->firstOrFail();
+        $siswaBelumScan = Siswa::create(['id_login' => $userBelumScan->uuid, 'id_kelas' => $kelas7A->uuid, 'nama' => 'Siswa Belum Scan', 'nis' => '7302', 'jk' => 'P', 'face_descriptor' => [0.1, 0.2]]);
+        $this->ruangan->peserta()->create(['id_siswa' => $siswaBelumScan->uuid]);
+
+        $res = $this->actingAs($this->guruBebas)->get(route('ujian.ruangan.monitor', $this->ruangan));
+        $res->assertOk();
+        // Siswa setUp sudah mulai ujian → Hadir otomatis; siswa baru belum apa-apa → "-".
+        $this->assertSame(1, substr_count($res->getContent(), '<option value="" selected>-</option>'));
+        $res->assertDontSee('<option value="alpa" selected>', false);
+
+        // BA disimpan saat siswa itu masih "-" → TAK ada baris daftar hadir (bukan alpa).
+        $this->actingAs($this->guruBebas)->post(route('ujian.ruangan.sesi.simpan', [$this->ruangan, $this->sesi]), [
+            'id_ujian' => [$this->ujian->uuid], 'jumlah_hadir' => 1, 'jumlah_tidak_hadir' => 1,
+            'hadir' => [['id_siswa' => $siswaBelumScan->uuid, 'status' => '', 'keterangan' => '']],
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertDatabaseMissing('ujian_daftar_hadir', ['id_siswa' => $siswaBelumScan->uuid]);
+
+        // Siswa datang belakangan & scan QR ruangan → tercatat Hadir.
+        $this->actingAs($userBelumScan)->get(route('ujian.ruangan.scan', $this->ruangan))->assertOk();
+        $this->assertDatabaseHas('ujian_daftar_hadir', [
+            'id_siswa' => $siswaBelumScan->uuid, 'id_sesi' => $this->sesi->uuid, 'status' => 'hadir',
+        ]);
+
+        // Sudah tercatat → opsi "-" tak ditawarkan lagi utknya.
+        $res2 = $this->actingAs($this->guruBebas)->get(route('ujian.ruangan.monitor', $this->ruangan));
+        $this->assertSame(0, substr_count($res2->getContent(), '<option value="" selected>-</option>'));
+    }
+
+    public function test_status_daftar_hadir_tetap_bisa_diisi_manual(): void
+    {
+        $this->actingAs($this->guruBebas)->post(route('ujian.ruangan.sesi.simpan', [$this->ruangan, $this->sesi]), [
+            'id_ujian' => [$this->ujian->uuid],
+            'hadir' => [['id_siswa' => $this->siswaUser->siswa?->uuid ?? Siswa::where('id_login', $this->siswaUser->uuid)->value('uuid'), 'status' => 'sakit', 'keterangan' => 'Demam']],
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('ujian_daftar_hadir', ['id_sesi' => $this->sesi->uuid, 'status' => 'sakit', 'keterangan' => 'Demam']);
+
+        // Status tak dikenal tetap ditolak.
+        $this->actingAs($this->guruBebas)->post(route('ujian.ruangan.sesi.simpan', [$this->ruangan, $this->sesi]), [
+            'id_ujian' => [$this->ujian->uuid],
+            'hadir' => [['id_siswa' => Siswa::where('id_login', $this->siswaUser->uuid)->value('uuid'), 'status' => 'bolos']],
+        ])->assertSessionHasErrors('hadir.0.status');
+    }
+
+    /** Ujian terjadwal HARI INI di sesi setUp, dgn mapel & judul bebas (utk uji kartu token). */
+    private function buatUjianTerjadwal(Pelajaran $pelajaran, string $judul, array $tokenPerKelas): Ujian
+    {
+        $ujian = Ujian::create([
+            'id_pelajaran' => $pelajaran->uuid, 'created_by' => $this->admin->uuid, 'id_ujian_paket' => $this->paket->uuid,
+            'judul' => $judul, 'jenis' => 'pas', 'target_nilai' => 'pas', 'durasi_menit' => 60, 'status' => 'published',
+        ]);
+        foreach ($tokenPerKelas as [$kelas, $token]) {
+            UjianKelas::create(['id_ujian' => $ujian->uuid, 'id_kelas' => $kelas->uuid, 'token_masuk' => $token]);
+        }
+        UjianJadwal::create([
+            'id_ujian_paket' => $this->paket->uuid, 'id_ujian' => $ujian->uuid, 'id_sesi' => $this->sesi->uuid,
+            'tanggal' => now()->toDateString(), 'jam_mulai' => '00:00', 'jam_selesai' => '23:59',
+        ]);
+
+        return $ujian;
+    }
+
+    /**
+     * Permintaan FL 30-11-2026: kartu token "Pendidikan Agama dan Budi Pekerti" muncul 5x tanpa
+     * beda, padahal ujiannya dibagi Islam/Buddha/Kristen. Sekarang: satu kartu per mapel; mapel
+     * yg py beberapa varian ujian dipecah per varian dgn nama variannya (dari judul ujian).
+     */
+    public function test_kartu_token_dipecah_per_varian_agama_dan_digabung_per_mapel(): void
+    {
+        $k7 = Kelas::where('tingkat', 7)->where('kelas', 'A')->firstOrFail();
+        $k8 = Kelas::create(['tingkat' => 8, 'kelas' => 'A']);
+        $agama = Pelajaran::create(['nama' => 'Pendidikan Agama dan Budi Pekerti', 'kkm' => 75]);
+        $inggris = Pelajaran::create(['nama' => 'Bahasa Inggris', 'kkm' => 75]);
+
+        $this->buatUjianTerjadwal($agama, 'PAS001 - Pendidikan Agama Buddha Kelas 7', [[$k7, 'BUDDHA7']]);
+        $this->buatUjianTerjadwal($agama, 'PAS002 - Pendidikan Agama Buddha Kelas 8', [[$k8, 'BUDDHA8']]);
+        $this->buatUjianTerjadwal($agama, 'PAS004 - Pendidikan Agama Kristen', [[$k7, 'KRISTEN7'], [$k8, 'KRISTEN8']]);
+        $this->buatUjianTerjadwal($agama, 'PAS005 - Pendidikan Agama Islam', [[$k7, 'ISLAM7'], [$k8, 'ISLAM8']]);
+        $this->buatUjianTerjadwal($inggris, 'PAS021 - Bahasa Inggris Kelas 7', [[$k7, 'INGGRIS7']]);
+        $this->buatUjianTerjadwal($inggris, 'PAS022 - Bahasa Inggris Kelas 8', [[$k8, 'INGGRIS8']]);
+
+        $res = $this->actingAs($this->guruBebas)->get(route('ujian.ruangan.monitor', $this->ruangan));
+        $res->assertOk();
+        $html = $res->getContent();
+
+        // Agama: 3 kartu bernama varian, token per tingkat terkumpul di kartu variannya.
+        $res->assertSeeInOrder(['Pendidikan Agama Buddha', 'BUDDHA7', 'BUDDHA8'], false);
+        $res->assertSeeInOrder(['Pendidikan Agama Islam', 'ISLAM7', 'ISLAM8'], false);
+        $res->assertSeeInOrder(['Pendidikan Agama Kristen', 'KRISTEN7', 'KRISTEN8'], false);
+        $this->assertSame(0, substr_count($html, '>Pendidikan Agama dan Budi Pekerti</p>'), 'nama mapel umum tak boleh muncul sbg kartu token');
+
+        // Bahasa Inggris (cuma 1 varian): SATU kartu bernama mapel, kelas 7 & 8 di dalamnya.
+        $this->assertSame(1, substr_count($html, '>Bahasa Inggris</p>'));
+        $res->assertSeeInOrder(['Bahasa Inggris', 'INGGRIS7', 'INGGRIS8'], false);
+        // Mapel tanpa varian dari setUp tetap pakai nama mapelnya.
+        $res->assertSee('RUANGTOKEN');
+    }
+
+    public function test_nama_varian_ujian_dari_judul(): void
+    {
+        $kasus = [
+            'PAS001 - Pendidikan Agama Buddha Kelas 7' => 'Pendidikan Agama Buddha',
+            'PAS005 - Pendidikan Agama Islam'          => 'Pendidikan Agama Islam',
+            'PTS-02: Matematika Kelas VIII'            => 'Matematika',
+            'PAS Matematika'                           => 'PAS Matematika',
+            'Bab 1 - Pecahan'                          => 'Bab 1 - Pecahan',
+            'Bahasa Inggris (Kelas 9)'                 => 'Bahasa Inggris',
+        ];
+        foreach ($kasus as $judul => $harapan) {
+            $this->assertSame($harapan, (new Ujian(['judul' => $judul]))->namaVarian(), $judul);
+        }
+    }
+
+    private function buatGuru(string $username, string $nama, string $nik): Guru
+    {
+        $user = User::create(['username' => $username, 'password' => Hash::make('rahasia123'), 'access' => 'guru']);
+
+        return Guru::create(['id_login' => $user->uuid, 'nama' => $nama, 'nik' => $nik, 'jk' => 'L', 'face_descriptor' => [0.1, 0.2]]);
+    }
+
+    /**
+     * Permintaan FL 30-11-2026: nama pengawas di Berita Acara harus BISA DIEDIT — dulu begitu
+     * tercatat dari scan QR ruangan, tampil read-only. Sekarang selalu dropdown, pengawas
+     * tercatat terpilih otomatis (jadi simpan ulang tanpa menyentuh dropdown tak mengosongkannya).
+     */
+    public function test_pengawas_tercatat_terpilih_di_dropdown_dan_bisa_diganti(): void
+    {
+        $guruPengawas = $this->buatGuru('guru_pengawas_tercatat', 'Guru Pengawas Tercatat', '9333300003');
+        $guruPengganti = $this->buatGuru('guru_pengawas_pengganti', 'Guru Pengganti', '9333300004');
         UjianBeritaAcara::create([
             'id_ruangan' => $this->ruangan->uuid, 'id_sesi' => $this->sesi->uuid,
             'tanggal' => now()->toDateString(), 'id_guru_pengawas' => $guruPengawas->uuid,
@@ -327,20 +455,51 @@ class UjianRuanganMonitorTest extends TestCase
 
         $res = $this->actingAs($this->guruBebas)->get(route('ujian.ruangan.monitor', $this->ruangan));
         $res->assertOk();
-        $res->assertSee('Guru Pengawas Tercatat');
-        // Hidden input wajib ada (bug guard: tanpa ini, submit ulang bakal mengosongkan pengawas
-        // yg sudah tercatat — dropdown edit-bebas sengaja tak dicek negatif di sini krn modal
-        // edit entri manual lama tetap sah py dropdown-nya sendiri).
-        $res->assertSee('<input type="hidden" name="id_guru_pengawas" value="' . $guruPengawas->uuid . '">', false);
+        $res->assertDontSee('<input type="hidden" name="id_guru_pengawas"', false); // tak lagi read-only
+        $this->assertMatchesRegularExpression('/<option value="' . $guruPengawas->uuid . '"\s+selected>Guru Pengawas Tercatat/', $res->getContent());
+        $res->assertSee('bisa diganti bila pengawasnya berbeda');
 
-        // Submit ULANG tanpa field id_guru_pengawas (spt form read-only yg cuma kirim hidden input) — DB TAK BOLEH berubah.
+        // Simpan ulang dgn pilihan bawaan (pengawas tercatat) → tetap.
         $this->actingAs($this->guruBebas)->post(route('ujian.ruangan.sesi.simpan', [$this->ruangan, $this->sesi]), [
             'id_ujian' => [$this->ujian->uuid], 'id_guru_pengawas' => $guruPengawas->uuid, 'catatan_kejadian' => 'Cek ulang.', 'hadir' => [],
         ])->assertRedirect();
+        $this->assertDatabaseHas('ujian_berita_acara', ['id_sesi' => $this->sesi->uuid, 'id_guru_pengawas' => $guruPengawas->uuid]);
 
-        $this->assertDatabaseHas('ujian_berita_acara', [
-            'id_ruangan' => $this->ruangan->uuid, 'id_sesi' => $this->sesi->uuid, 'id_guru_pengawas' => $guruPengawas->uuid,
+        // Diganti ke guru lain → tersimpan.
+        $this->actingAs($this->guruBebas)->post(route('ujian.ruangan.sesi.simpan', [$this->ruangan, $this->sesi]), [
+            'id_ujian' => [$this->ujian->uuid], 'id_guru_pengawas' => $guruPengganti->uuid, 'catatan_kejadian' => 'Ganti pengawas.', 'hadir' => [],
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('ujian_berita_acara', ['id_sesi' => $this->sesi->uuid, 'id_guru_pengawas' => $guruPengganti->uuid]);
+    }
+
+    public function test_pengawas_entri_manual_lama_juga_bisa_diganti(): void
+    {
+        $guruPengawas = $this->buatGuru('guru_pengawas_manual', 'Pengawas Manual Lama', '9333300005');
+        $guruPengganti = $this->buatGuru('guru_pengganti_manual', 'Pengganti Manual', '9333300006');
+        $ba = $this->buatBaManualLama();
+        $ba->update(['id_guru_pengawas' => $guruPengawas->uuid]);
+
+        $res = $this->actingAs($this->guruBebas)->get(route('ujian.ruangan.monitor', $this->ruangan));
+        $this->assertMatchesRegularExpression('/<option value="' . $guruPengawas->uuid . '"\s+selected>Pengawas Manual Lama/', $res->getContent());
+
+        $this->actingAs($this->guruBebas)->post(route('ujian.ruangan.beritaAcara.adhoc', [$this->ruangan, $ba]), [
+            'id_pelajaran' => $this->ujian->id_pelajaran, 'id_guru_pengawas' => $guruPengganti->uuid, 'hadir' => [],
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('ujian_berita_acara', ['uuid' => $ba->uuid, 'id_guru_pengawas' => $guruPengganti->uuid]);
+    }
+
+    /** Daftar guru di-cache 5 menit — pengawas yg belum masuk cache tetap harus terpilih, bukan hilang saat disimpan. */
+    public function test_pengawas_di_luar_daftar_guru_tercache_tetap_terpilih(): void
+    {
+        $guruBaru = $this->buatGuru('guru_pengawas_baru', 'Guru Baru Belum Tercache', '9333300007');
+        UjianBeritaAcara::create([
+            'id_ruangan' => $this->ruangan->uuid, 'id_sesi' => $this->sesi->uuid,
+            'tanggal' => now()->toDateString(), 'id_guru_pengawas' => $guruBaru->uuid,
         ]);
+        \Illuminate\Support\Facades\Cache::put('guru_list_ordered', Guru::where('uuid', '!=', $guruBaru->uuid)->orderBy('nama')->get(), 300);
+
+        $res = $this->actingAs($this->guruBebas)->get(route('ujian.ruangan.monitor', $this->ruangan));
+        $this->assertMatchesRegularExpression('/<option value="' . $guruBaru->uuid . '"\s+selected>Guru Baru Belum Tercache/', $res->getContent());
     }
 
     public function test_wajib_scan_qr_hitung_jumlah_hadir_default_dari_scan(): void

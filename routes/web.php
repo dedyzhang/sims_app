@@ -1244,6 +1244,10 @@ Route::middleware(['auth', EnsureFaceRegistered::class])->group(function () {
         Route::get('/rekap/cetak', [\App\Http\Controllers\UjianRekapController::class, 'cetak'])->name('rekap.cetak');
         Route::get('/rekap/cetak-bulk-ba', [\App\Http\Controllers\UjianRekapController::class, 'cetakBulkBa'])->name('rekap.cetakBulkBa');
         Route::get('/rekap/cetak-bulk-dh', [\App\Http\Controllers\UjianRekapController::class, 'cetakBulkDh'])->name('rekap.cetakBulkDh');
+        // Admin/pengelola ujian mengoreksi/menghapus BA yg diisi guru (hak akses = halaman Rekap)
+        Route::get('/rekap/berita-acara/{beritaAcara}/edit', [\App\Http\Controllers\UjianRekapController::class, 'editBa'])->name('rekap.ba.edit');
+        Route::put('/rekap/berita-acara/{beritaAcara}', [\App\Http\Controllers\UjianRekapController::class, 'updateBa'])->name('rekap.ba.update');
+        Route::delete('/rekap/berita-acara/{beritaAcara}', [\App\Http\Controllers\UjianRekapController::class, 'destroyBa'])->name('rekap.ba.destroy');
 
         Route::post('/paket/{paket}/ruangan', [UjianRuanganController::class, 'store'])->name('paket.ruangan.store');
         Route::post('/paket/{paket}/ruangan/{ruangan}/update', [UjianRuanganController::class, 'update'])->name('paket.ruangan.update');

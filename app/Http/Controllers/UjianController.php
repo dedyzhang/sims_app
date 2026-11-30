@@ -820,10 +820,19 @@ class UjianController extends Controller implements HasMiddleware
         }
 
         // TAMPILAN 2: DAFTAR SISWA KELAS TERPILIH
-        // Deferred Grading: Kalkulasi nilai otomatis hanya dilakukan untuk attempt yang dibuka
-        app(\App\Services\UjianGrader::class)->finalisasiObjektifSemua($ujian);
-
+        // Deferred Grading (Mode Ujian menunda penilaian ke sini): HANYA kelas yg dibuka yg
+        // dihitung — dulu SEMUA kelas ujian (ratusan siswa) sekaligus tiap kali satu kelas
+        // dibuka — dan hanya SATU proses hitung per kelas pada satu waktu. Guru lain yg membuka
+        // bersamaan langsung melihat data yg ada + keterangan "nilai sedang dihitung", tanpa
+        // ikut menghitung ulang (lihat UjianGrader::finalisasiObjektifKelasTerkunci).
         $untukRoster = $ujianKelasList->where('id_kelas', $kelasFilter)->values();
+        $grader = app(\App\Services\UjianGrader::class);
+        $nilaiSedangDihitung = false;
+        foreach ($untukRoster as $ukDibuka) {
+            if ($grader->finalisasiObjektifKelasTerkunci($ukDibuka) === null) {
+                $nilaiSedangDihitung = true;
+            }
+        }
         $roster = $rosterService->untukKelas($untukRoster);
 
         // Dihitung SEKALI di sini (bukan per-baris di view) supaya skorSementara() tak N+1
@@ -832,7 +841,7 @@ class UjianController extends Controller implements HasMiddleware
         $modeSkor = $ujian->mode_skor ?? 'rata_rata';
         $bisaTransferNilai = $this->bisaTransferNilai($request->user(), $ujian, $untukRoster->pluck('id_kelas')->all());
 
-        return view('ujian.hasil.index', compact('ujian', 'ujianKelasList', 'roster', 'kelasFilter', 'totalPoin', 'modeSkor', 'bisaTransferNilai'));
+        return view('ujian.hasil.index', compact('ujian', 'ujianKelasList', 'roster', 'kelasFilter', 'totalPoin', 'modeSkor', 'bisaTransferNilai', 'nilaiSedangDihitung'));
     }
 
     /** Rincian jawaban per-soal satu siswa — dipakai dari baris roster Hasil & Transfer/Pemantauan. */

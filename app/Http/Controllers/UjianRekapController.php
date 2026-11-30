@@ -409,7 +409,84 @@ class UjianRekapController extends Controller implements HasMiddleware
         $pdf = Pdf::loadView('ujian.rekap.cetakBulkDh', [
             'pdfData' => $pdfData,
         ] + $this->kopData());
-        
+
         return $pdf->setPaper('a4', 'portrait')->stream('Bulk-Daftar-Hadir-'.$tanggalString.'.pdf');
+    }
+
+    /*
+     * ===== Edit / hapus Berita Acara dari Rekap (permintaan FL 30-11-2026) =====
+     * Admin/pengelola ujian (hak akses sama dgn halaman Rekap — lihat middleware() di atas)
+     * bisa mengoreksi BA yg sudah diisi guru, tanggal berapa pun (halaman monitor ruangan
+     * hanya menampilkan sesi HARI INI). Daftar hadir per siswa TIDAK diubah/dihapus di sini —
+     * datanya dari scan QR & tetap diedit lewat monitor ruangan.
+     */
+
+    /** Mapel yg boleh dicentang: semua ujian terjadwal di sesi BA ini + yg sudah tercentang (entri lama tanpa jadwal). */
+    private function ujianPilihanBa(UjianBeritaAcara $ba): \Illuminate\Support\Collection
+    {
+        $dariJadwal = $ba->sesi ? $ba->sesi->jadwal->pluck('ujian')->filter() : collect();
+
+        return $dariJadwal->concat($ba->ujianList)->unique('uuid')->sortBy('judul')->values();
+    }
+
+    private function kembaliKeRekap(UjianBeritaAcara $ba)
+    {
+        return redirect()->route('ujian.rekap.index', [
+            'tanggal'  => $ba->tanggal?->toDateString(),
+            'paket_id' => $ba->ruangan?->id_ujian_paket,
+        ]);
+    }
+
+    public function editBa(UjianBeritaAcara $beritaAcara)
+    {
+        $beritaAcara->load(['sesi.jadwal.ujian.pelajaran', 'ujianList.pelajaran', 'pengawas', 'ruangan.paket']);
+
+        return view('ujian.rekap.editBa', [
+            'ba'          => $beritaAcara,
+            'ujianPilihan' => $this->ujianPilihanBa($beritaAcara),
+            'guruList'    => \Illuminate\Support\Facades\Cache::remember('guru_list_ordered', 300, fn () => Guru::orderBy('nama')->get()),
+        ]);
+    }
+
+    public function updateBa(Request $request, UjianBeritaAcara $beritaAcara)
+    {
+        $beritaAcara->load(['sesi.jadwal.ujian', 'ujianList', 'ruangan']);
+        $idUjianValid = $this->ujianPilihanBa($beritaAcara)->pluck('uuid')->all();
+
+        $data = $request->validate([
+            'id_ujian'           => ['required', 'array', 'min:1'],
+            'id_ujian.*'         => [\Illuminate\Validation\Rule::in($idUjianValid)],
+            'jam_mulai_aktual'   => 'nullable|date_format:H:i',
+            'jam_selesai_aktual' => 'nullable|date_format:H:i',
+            'jumlah_hadir'       => 'nullable|integer|min:0',
+            'jumlah_tidak_hadir' => 'nullable|integer|min:0',
+            'catatan_kejadian'   => 'nullable|string|max:5000',
+            'id_guru_pengawas'   => 'nullable|uuid|exists:gurus,uuid',
+        ], [], ['id_ujian' => 'mata pelajaran']);
+
+        $idUjian = $data['id_ujian'];
+        unset($data['id_ujian']);
+
+        \Illuminate\Support\Facades\DB::transaction(function () use ($beritaAcara, $data, $idUjian) {
+            $beritaAcara->update($data);
+            $beritaAcara->ujianList()->sync($idUjian);
+        });
+
+        return $this->kembaliKeRekap($beritaAcara)
+            ->with('success', 'Berita Acara ' . ($beritaAcara->ruangan?->nama ?? '') . ' diperbarui.');
+    }
+
+    public function destroyBa(UjianBeritaAcara $beritaAcara)
+    {
+        $beritaAcara->load('ruangan');
+        $namaRuangan = $beritaAcara->ruangan?->nama ?? '';
+        $kembali = $this->kembaliKeRekap($beritaAcara);
+
+        \Illuminate\Support\Facades\DB::transaction(function () use ($beritaAcara) {
+            $beritaAcara->ujianList()->detach();
+            $beritaAcara->delete();
+        });
+
+        return $kembali->with('success', 'Berita Acara ' . $namaRuangan . ' dihapus. Daftar hadir siswa tidak ikut terhapus.');
     }
 }

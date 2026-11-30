@@ -42,6 +42,23 @@ class DbBusyExceptionHandlerTest extends TestCase
         $response->assertDontSee('SQLSTATE', false);
     }
 
+    /**
+     * 30-11-2026: tak ada lagi "coba lagi" tersembunyi di level middleware — server gagal
+     * cepat (503 + Retry-After) dan browser yg menunggu. Satu request = satu kali jalan.
+     */
+    public function test_server_sibuk_dijawab_cepat_tanpa_pengulangan_di_middleware(): void
+    {
+        $dijalankan = 0;
+        Route::middleware('web')->get('/__test/db-busy-hitung', function () use (&$dijalankan) {
+            $dijalankan++;
+            throw $this->dbBusyException();
+        });
+
+        $this->get('/__test/db-busy-hitung')->assertStatus(503)->assertHeader('Retry-After');
+
+        $this->assertSame(1, $dijalankan);
+    }
+
     public function test_request_json_dapat_pesan_ramah_terstruktur(): void
     {
         $this->daftarkanRouteError($this->dbBusyException());

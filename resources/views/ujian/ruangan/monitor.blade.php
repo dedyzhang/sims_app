@@ -208,22 +208,7 @@
                             </div>
                         </div>
 
-                        <div>
-                            <label class="block text-xs font-medium text-slate-500 mb-1">Pengawas</label>
-                            @if($ba->id_guru_pengawas)
-                            <p class="form-input bg-slate-50 dark:bg-slate-700/40 text-slate-700 dark:text-slate-200">{{ $ba->pengawas?->nama }}{{ $ba->pengawas?->nik ? ' — NIK ' . $ba->pengawas->nik : '' }}</p>
-                            <input type="hidden" name="id_guru_pengawas" value="{{ $ba->id_guru_pengawas }}">
-                            <p class="text-xs text-slate-400 mt-1">Otomatis dari guru yang scan QR ruangan saat sesi ini berlangsung.</p>
-                            @else
-                            <select name="id_guru_pengawas" class="form-select">
-                                <option value="">— belum ada yang scan / pilih manual —</option>
-                                @foreach($guruList as $g)
-                                <option value="{{ $g->uuid }}" @selected($ba->id_guru_pengawas === $g->uuid)>{{ $g->nama }}{{ $g->nik ? ' — NIK ' . $g->nik : '' }}</option>
-                                @endforeach
-                            </select>
-                            <p class="text-xs text-slate-400 mt-1">Belum ada yang scan QR ruangan — pilih manual sbg cadangan, atau biarkan kosong dan tunggu ada yang scan.</p>
-                            @endif
-                        </div>
+                        @include('ujian.ruangan._pilihPengawas', ['ba' => $ba])
 
                         <div class="grid grid-cols-2 gap-3">
                             <div>
@@ -262,13 +247,17 @@
                                 @php
                                     $existing = $sesi->hadirMap->get($p->id_siswa);
                                     $autoHadir = (bool) $sesi->autoHadirMap->get($p->id_siswa);
-                                    $defaultStatus = $existing->status ?? ($autoHadir ? 'hadir' : 'alpa');
+                                    // Default "-" (bukan Alpa) sampai siswa scan — permintaan FL 30-11-2026.
+                                    $defaultStatus = $existing->status ?? ($autoHadir ? 'hadir' : '');
                                 @endphp
                                 @if($p->siswa)
                                 <div class="p-2.5 flex items-center gap-3 flex-wrap">
                                     <input type="hidden" name="hadir[{{ $loop->index }}][id_siswa]" value="{{ $p->id_siswa }}">
                                     <span class="text-sm font-medium flex-1 min-w-32">{{ $p->siswa->nama }}</span>
                                     <select name="hadir[{{ $loop->index }}][status]" class="form-select py-1 text-xs w-auto">
+                                        @unless($existing)
+                                        <option value="" @selected($defaultStatus === '')>-</option>
+                                        @endunless
                                         <option value="hadir" @selected($defaultStatus === 'hadir')>Hadir</option>
                                         <option value="izin" @selected($defaultStatus === 'izin')>Izin</option>
                                         <option value="sakit" @selected($defaultStatus === 'sakit')>Sakit</option>
@@ -328,22 +317,7 @@
                             </select>
                         </div>
 
-                        <div>
-                            <label class="block text-xs font-medium text-slate-500 mb-1">Pengawas</label>
-                            @if($baAdhocModal->id_guru_pengawas)
-                            <p class="form-input bg-slate-50 dark:bg-slate-700/40 text-slate-700 dark:text-slate-200">{{ $baAdhocModal->pengawas?->nama }}{{ $baAdhocModal->pengawas?->nik ? ' — NIK ' . $baAdhocModal->pengawas->nik : '' }}</p>
-                            <input type="hidden" name="id_guru_pengawas" value="{{ $baAdhocModal->id_guru_pengawas }}">
-                            <p class="text-xs text-slate-400 mt-1">Otomatis dari guru yang scan QR ruangan saat sesi ini berlangsung.</p>
-                            @else
-                            <select name="id_guru_pengawas" class="form-select">
-                                <option value="">— belum ada yang scan / pilih manual —</option>
-                                @foreach($guruList as $g)
-                                <option value="{{ $g->uuid }}" @selected($baAdhocModal->id_guru_pengawas === $g->uuid)>{{ $g->nama }}{{ $g->nik ? ' — NIK ' . $g->nik : '' }}</option>
-                                @endforeach
-                            </select>
-                            <p class="text-xs text-slate-400 mt-1">Belum ada yang scan QR ruangan — pilih manual sbg cadangan, atau biarkan kosong dan tunggu ada yang scan.</p>
-                            @endif
-                        </div>
+                        @include('ujian.ruangan._pilihPengawas', ['ba' => $baAdhocModal])
 
                         <div class="grid grid-cols-2 gap-3">
                             <div>
@@ -384,13 +358,16 @@
                                 @php
                                     $existing = $baAdhocModal->exists ? $baAdhocModal->hadirMap->get($p->id_siswa) : null;
                                     $autoHadir = $baAdhocModal->exists ? (bool) $baAdhocModal->autoHadirMap->get($p->id_siswa) : false;
-                                    $defaultStatus = $existing->status ?? ($autoHadir ? 'hadir' : ($baAdhocModal->exists ? 'alpa' : 'hadir'));
+                                    $defaultStatus = $existing->status ?? ($autoHadir ? 'hadir' : '');
                                 @endphp
                                 @if($p->siswa)
                                 <div class="p-2.5 flex items-center gap-3 flex-wrap">
                                     <input type="hidden" name="hadir[{{ $loop->index }}][id_siswa]" value="{{ $p->id_siswa }}">
                                     <span class="text-sm font-medium flex-1 min-w-32">{{ $p->siswa->nama }}</span>
                                     <select name="hadir[{{ $loop->index }}][status]" class="form-select py-1 text-xs w-auto">
+                                        @unless($existing)
+                                        <option value="" @selected($defaultStatus === '')>-</option>
+                                        @endunless
                                         <option value="hadir" @selected($defaultStatus === 'hadir')>Hadir</option>
                                         <option value="izin" @selected($defaultStatus === 'izin')>Izin</option>
                                         <option value="sakit" @selected($defaultStatus === 'sakit')>Sakit</option>

@@ -85,23 +85,30 @@ class UjianRuanganMonitorController extends Controller
                     return collect();
                 }
 
+                // Satu kartu per MAPEL (dulu per ujian → "Bahasa Inggris" 3 kartu utk kelas 7/8/9).
+                // Kalau satu mapel py beberapa VARIAN ujian di hari yg sama — Pendidikan Agama dan
+                // Budi Pekerti dibagi Islam/Buddha/Kristen, mapel sama tapi judul beda — dipecah
+                // per varian & diberi nama variannya, supaya pengawas tahu token mana utk agama apa
+                // (dulu 5 kartu "Pendidikan Agama dan Budi Pekerti" tanpa beda). Lihat Ujian::namaVarian().
                 return UjianKelas::with(['ujian.pelajaran', 'kelas'])
                     ->whereIn('id_ujian', $idUjianHariIni)
                     ->get()
-                    ->groupBy('id_ujian')
-                    ->map(function ($grp) {
-                        $perTingkat = $grp->groupBy(fn ($uk) => $uk->kelas?->tingkat)
-                            ->map(fn ($g, $tingkat) => [
-                                'tingkat' => $tingkat,
-                                'token'   => $g->pluck('token_masuk')->filter()->unique()->implode(', '),
-                            ])
-                            ->sortKeys()
-                            ->values();
+                    ->filter(fn ($uk) => $uk->ujian)
+                    ->groupBy(fn ($uk) => $uk->ujian->id_pelajaran ?: 'ujian:' . $uk->id_ujian)
+                    ->flatMap(function ($grpMapel) {
+                        $perVarian = $grpMapel->groupBy(fn ($uk) => $uk->ujian->namaVarian());
+                        $adaVarian = $perVarian->count() > 1;
 
-                        return [
-                            'mapel'       => $grp->first()->ujian?->pelajaran?->nama ?? $grp->first()->ujian?->judul,
-                            'perTingkat'  => $perTingkat,
-                        ];
+                        return $perVarian->map(fn ($grp, $varian) => [
+                            'mapel'      => $adaVarian ? $varian : ($grp->first()->ujian->pelajaran?->nama ?? $varian),
+                            'perTingkat' => $grp->groupBy(fn ($uk) => $uk->kelas?->tingkat)
+                                ->map(fn ($g, $tingkat) => [
+                                    'tingkat' => $tingkat,
+                                    'token'   => $g->pluck('token_masuk')->filter()->unique()->implode(', '),
+                                ])
+                                ->sortKeys()
+                                ->values(),
+                        ])->values();
                     })
                     ->sortBy('mapel')
                     ->values();
@@ -597,7 +604,9 @@ class UjianRuanganMonitorController extends Controller
             'id_guru_pengawas'    => 'nullable|uuid|exists:gurus,uuid',
             'hadir'               => 'nullable|array',
             'hadir.*.id_siswa'    => 'required|uuid',
-            'hadir.*.status'      => 'required|in:hadir,izin,sakit,alpa',
+            // Kosong = "-" (belum tercatat): baris dilewati, BUKAN disimpan alpa — supaya scan QR
+            // siswa yg datang belakangan tetap tercatat hadir (scan tak menimpa status yg ada).
+            'hadir.*.status'      => 'nullable|in:hadir,izin,sakit,alpa',
             'hadir.*.keterangan'  => 'nullable|string|max:255',
         ], [], ['id_ujian' => 'mata pelajaran']);
 
@@ -620,6 +629,9 @@ class UjianRuanganMonitorController extends Controller
             foreach ($hadirData as $baris) {
                 if (!$idRosterValid->contains($baris['id_siswa'])) {
                     continue; // abaikan diam2 kalau ada id yg bukan peserta ruangan ini
+                }
+                if (empty($baris['status'])) {
+                    continue; // "-" = belum tercatat (belum scan) — jangan dicatat apa pun
                 }
                 UjianDaftarHadir::updateOrCreate(
                     ['id_ruangan' => $ruangan->uuid, 'id_siswa' => $baris['id_siswa'], 'id_sesi' => $sesi->uuid],
@@ -713,7 +725,9 @@ class UjianRuanganMonitorController extends Controller
             'id_guru_pengawas'    => 'nullable|uuid|exists:gurus,uuid',
             'hadir'               => 'nullable|array',
             'hadir.*.id_siswa'    => 'required|uuid',
-            'hadir.*.status'      => 'required|in:hadir,izin,sakit,alpa',
+            // Kosong = "-" (belum tercatat): baris dilewati, BUKAN disimpan alpa — supaya scan QR
+            // siswa yg datang belakangan tetap tercatat hadir (scan tak menimpa status yg ada).
+            'hadir.*.status'      => 'nullable|in:hadir,izin,sakit,alpa',
             'hadir.*.keterangan'  => 'nullable|string|max:255',
         ], [], ['id_pelajaran' => 'mata pelajaran']);
 
@@ -741,6 +755,9 @@ class UjianRuanganMonitorController extends Controller
             foreach ($hadirData as $baris) {
                 if (!$idRosterValid->contains($baris['id_siswa'])) {
                     continue;
+                }
+                if (empty($baris['status'])) {
+                    continue; // "-" = belum tercatat (belum scan) — jangan dicatat apa pun
                 }
                 UjianDaftarHadir::updateOrCreate(
                     ['id_ruangan' => $ruangan->uuid, 'id_siswa' => $baris['id_siswa'], 'tanggal' => $data['tanggal']],

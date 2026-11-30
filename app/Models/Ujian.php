@@ -51,6 +51,24 @@ class Ujian extends Model
         return $this->belongsTo(Pelajaran::class, 'id_pelajaran', 'uuid');
     }
 
+    /**
+     * Nama "varian" ujian lintas tingkat, dari judul tanpa kode depan & tanpa "Kelas N" di
+     * akhir: "PAS001 - Pendidikan Agama Buddha Kelas 7" → "Pendidikan Agama Buddha".
+     * Dipakai membedakan ujian ber-MAPEL SAMA yg isinya beda (Pendidikan Agama dan Budi
+     * Pekerti dibagi Islam/Buddha/Kristen) — mapel saja tak cukup membedakannya.
+     * Kode depan hanya huruf KAPITAL + angka ("PAS001 - ", "PTS-02: ") supaya judul biasa
+     * spt "Bab 1 - Pecahan" tak ikut terpotong.
+     */
+    public function namaVarian(): string
+    {
+        $nama = trim((string) $this->judul);
+        $nama = preg_replace('/^[A-Z]{2,}[\s.\-]*\d+\s*[-–:]\s*/u', '', $nama) ?? $nama;
+        $nama = preg_replace('/[\s\-–(]*\bkelas\s+(\d{1,2}|[IVX]{1,4})\)?\s*$/iu', '', $nama) ?? $nama;
+        $nama = trim($nama);
+
+        return $nama !== '' ? $nama : (string) ($this->pelajaran?->nama ?? $this->judul);
+    }
+
     public function materi()
     {
         return $this->belongsTo(Materi::class, 'id_materi', 'uuid');

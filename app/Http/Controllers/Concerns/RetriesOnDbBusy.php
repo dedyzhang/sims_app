@@ -3,37 +3,44 @@
 namespace App\Http\Controllers\Concerns;
 
 use App\Support\DbBusy;
+use Illuminate\Support\Facades\DB;
 use Throwable;
 
 /**
- * Coba ulang SEKALI saja dgn jeda pendek (150–400ms) SATU jenis error spesifik: koneksi MySQL
- * ditolak sesaat krn max_user_connections penuh (App\Support\DbBusy). Dipakai di titik yg
- * rawan tembakan bersamaan (buka halaman ujian, scan QR ruangan).
+ * Satu-satunya "coba lagi" di sisi server utk endpoint ujian: koneksi MySQL ditolak sesaat
+ * (App\Support\DbBusy) → coba lagi SEKALI dgn jeda acak 0,3–0,8 dtk, lalu gagal cepat →
+ * handler bootstrap/app.php membalas 503 + Retry-After acak 3–8 dtk dan BROWSER yg menunggu
+ * (sinkron jawaban, gerbang token, Kumpulkan, halaman "Server Sedang Sibuk" — semua sudah
+ * punya jeda acak/bertingkat sendiri).
  *
- * Kenapa cuma 1x (dulu 4x dgn jeda total s/d ±2 dtk): selama jeda itu PHP worker TERTAHAN
- * tidur. Saat server sedang penuh, menahan ratusan worker justru membuat antrean makin
- * panjang & memicu error "Resource limit". Lebih sehat gagal CEPAT dgn 503 + Retry-After
- * (lihat bootstrap/app.php) — browser siswa yg menunggu & mencoba lagi dgn jeda acak lebih
- * panjang, tanpa memakan worker server sama sekali selama menunggu.
+ * Konteks (log ujian 30-11-2026: 82 rb "Operation not permitted"): Hostinger membatasi
+ * 20 koneksi MySQL BARU per detik per akun — bukan jumlah koneksi terbuka. Jeda 0,3–0,8 dtk
+ * (dulu 0,15–0,4) supaya percobaan ulang jatuh di "detik" jatah berikutnya, bukan berebut
+ * di detik yg sama; acak supaya yg gagal bersamaan tak serempak mengulang.
  *
- * TIDAK melindungi query yg terjadi di route-model-binding (sblm method controller
- * dijalankan) — utk itu ada penangan global di bootstrap/app.php (App\Support\DbBusy).
+ * Middleware RetryOnDatabaseException yg dulu "mengulang 5x" sudah dihapus: di Laravel,
+ * exception dari controller sudah diubah jadi respons oleh pipeline router SEBELUM sampai
+ * ke middleware, jadi middleware itu tak pernah benar-benar mengulang apa pun.
  */
 trait RetriesOnDbBusy
 {
-    protected function retryOnDbBusy(callable $fn, int $times = 2)
+    public const MAKS_PERCOBAAN_DB_SIBUK = 2;
+
+    protected function retryOnDbBusy(callable $fn)
     {
         return retry(
-            $times,
-            function ($attempt) use ($fn) {
+            self::MAKS_PERCOBAAN_DB_SIBUK,
+            function (int $attempt) use ($fn) {
                 if ($attempt > 1) {
                     try {
-                        \Illuminate\Support\Facades\DB::purge();
-                    } catch (Throwable) {}
+                        DB::purge();
+                    } catch (Throwable) {
+                    }
                 }
+
                 return $fn($attempt);
             },
-            fn (int $attempt) => 150 + random_int(0, 250),
+            fn () => random_int(300, 800),
             fn (Throwable $e) => DbBusy::terdeteksi($e)
         );
     }

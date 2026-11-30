@@ -43,8 +43,6 @@ class LoginController extends Controller
             return back()->withErrors(['credential' => $this->dbBusyMessage()])->withInput(['credential' => $credential]);
         }
 
-        $this->lepasKoneksiSelamaCekPassword();
-
         if (!$user || !Hash::check($request->password, $user->password)) {
             $this->tandaiGagalKredensial($request);
 
@@ -291,15 +289,6 @@ class LoginController extends Controller
     }
 
     /**
-     * Hosting shared (spt Hostinger) sering membatasi jumlah koneksi MySQL bersamaan
-     * (max_user_connections) — saat trafik ramai (siswa login serentak, Arena Belajar live,
-     * dst), koneksi baru bisa ditolak SESAAT sampai koneksi lain selesai & dilepas. Ini
-     * gangguan SEMENTARA, bukan kredensial salah wajar — coba lagi 3x dgn jeda singkat
-     * (200ms/400ms/600ms) memberi waktu pool koneksi mengosong sebelum benar2 menyerah.
-     * Query login SENGAJA dipisah dari cek password/Auth::login — supaya password salah
-     * (kasus normal, JANGAN diulang-ulang) tak ikut ke-retry.
-     */
-    /**
      * Penanda utk limiter 'login' (AppServiceProvider): HANYA kredensial/PIN salah yg dihitung
      * sbg percobaan. Dulu login SUKSES & klik berulang saat server lambat ikut terhitung, jadi
      * siswa yg menekan "Masuk" 6x krn tak sabar malah kena "Terlalu banyak percobaan".
@@ -310,29 +299,24 @@ class LoginController extends Controller
     }
 
     /**
-     * Cek password (bcrypt) memakan ±0,2 dtk CPU — berdetik-detik saat server penuh — padahal
-     * DB tak dipakai selama itu. Dulu koneksi MySQL tetap terbuka sepanjang itu, ikut menghabiskan
-     * jatah koneksi hosting (max_user_connections) tepat saat ribuan siswa login bersamaan.
-     * Query berikutnya (profil siswa) otomatis membuka koneksi baru. Tak dilakukan di dalam
-     * transaksi (mis. test RefreshDatabase) — memutus koneksi akan membatalkan transaksinya.
+     * Koneksi DB ditolak sesaat (Hostinger: maks 20 koneksi MySQL BARU per detik per akun) →
+     * coba lagi SEKALI dgn jeda acak 0,3–0,8 dtk (cukup utk pindah ke "detik" jatah berikutnya),
+     * lalu gagal cepat dgn pesan "coba lagi" (sama dgn RetriesOnDbBusy di controller ujian).
+     * Query login SENGAJA dipisah dari cek password — password salah tak ikut diulang.
+     *
+     * Dulu koneksi juga DIPUTUS selama cek password (bcrypt) lalu dibuka lagi utk Auth::login
+     * — menggandakan koneksi BARU per login tepat saat ratusan siswa login bersamaan; batas
+     * hosting yg jebol ternyata laju koneksi baru, bukan jumlah koneksi terbuka. Dihapus.
      */
-    private function lepasKoneksiSelamaCekPassword(): void
-    {
-        if (\Illuminate\Support\Facades\DB::transactionLevel() === 0) {
-            \Illuminate\Support\Facades\DB::disconnect();
-        }
-    }
-
-    // Retry cukup 1x dgn jeda pendek (dulu 3x, 200/400ms): saat server penuh, menahan PHP
-    // worker tidur justru memperpanjang antrean — lebih baik gagal cepat dgn pesan "coba lagi".
     private function resolveUserByCredentialResilient(string $credential): ?User
     {
-        return retry(2, fn () => $this->resolveUserByCredential($credential), fn () => 150 + random_int(0, 200));
+        return retry(2, fn () => $this->resolveUserByCredential($credential), fn () => random_int(300, 800));
     }
 
     private function loginResilient(User $user, bool $remember = false): void
     {
-        retry(2, fn () => Auth::login($user, $remember), fn () => 150 + random_int(0, 200));
+        // Koneksi sudah terbuka dari query sebelumnya — tak perlu diulang.
+        Auth::login($user, $remember);
 
         // Rencana 4: Pre-populate data profil siswa di session saat login
         // Menghilangkan puluhan ribu query redundant (SELECT * FROM siswas WHERE id_login = ...) saat ujian

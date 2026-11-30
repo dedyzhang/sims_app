@@ -39,7 +39,9 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
  *     UjianSoal::itemBenarList()), baris kunci = label item benar, baris siswa = label itu
  *     KALAU item itu spesifik didapat benar, kalau tidak → '-'. Essay TETAP tak muncul di
  *     sini (tak ada representasi huruf yg masuk akal).
- * Halaman dipaksa landscape A4 dgn page break antara Bagian A & B (registerEvents()).
+ * Halaman landscape (A4 bila muat, F4 bila soal banyak) dgn page break antara Bagian A & B
+ * (registerEvents()). Lebar kolom soal & ukuran kertas MENYESUAIKAN jumlah soal
+ * (hitungLebarKolom()) supaya Bagian A muat 1 halaman dgn pengecilan seminimal mungkin.
  * Huruf/label item diambil dari urutan KANONIK (opsi.urutan / meta['pairs'] apa adanya),
  * bukan urutan acak per-siswa, supaya "A" berarti item yang sama utk semua siswa.
  *
@@ -61,6 +63,10 @@ class UjianAnalisisExport implements FromArray, WithTitle, WithEvents, WithStric
     private $soalObjektif;
     private $roster;
     private float $kkm;
+    private bool $kktpTerisi = true;
+    private int $rowPeringatanKktp = 0;
+    /** @var array<int, int> baris spacer di atas Bagian A — dipendekkan supaya 1 halaman lebih lega */
+    private array $rowSpacer = [];
 
     private int $rowJudul = 0;
     private int $rowSub = 0;
@@ -78,12 +84,44 @@ class UjianAnalisisExport implements FromArray, WithTitle, WithEvents, WithStric
     private int $kolomTerakhirA = 5;
     private int $kolomTerakhirB = 2;
 
+    /**
+     * Lebar area cetak landscape dikurangi margin kiri+kanan 0,25 in, @96 dpi — urutan = urutan
+     * dicoba (A4 dulu, lalu F4). A4: (11,69 − 0,5) in ≈ 1074 px; F4 (Folio 8,5×13 in):
+     * (13 − 0,5) in = 1200 px. Lebar kolom yg DISIMPAN w (spt setWidth()) dirender Excel ≈ 7w px
+     * TERMASUK ±5 px padding sel (bukan 7w+5 — salah hitung versi sebelumnya, yg membuat nomor
+     * soal 2 digit tak muat & mengecil sendiri).
+     */
+    private const KERTAS = [
+        PageSetup::PAPERSIZE_A4 => 1074,
+        PageSetup::PAPERSIZE_FOLIO => 1200,
+    ];
+    private int $ukuranKertas = PageSetup::PAPERSIZE_FOLIO;
+    // Nomor soal ditulis BERSUSUN (digit di atas digit, lihat registerEvents) → kolom cukup
+    // muat 1 digit; 2,4 (±17 px) juga memuat angka 2 digit di baris footer.
+    private const LEBAR_SOAL_MIN = 2.4;
+    private const LEBAR_SOAL_MAKS = 7.0;  // soal sedikit → kolom lebar
+    private const LEBAR_SOAL_DESIMAL_MIN = 4.6; // kolom berisi skor pecahan (0.67, 7.5) / 3 digit (100)
+    private const LEBAR_NO = 4.0;
+    private const LEBAR_EKOR = [7.0, 6.0, 3.0, 3.5]; // Jumlah (tak terpotong "Jumla h"), Rata-rata (2 baris), L, TL
+    private const TINGGI_HEADER_PT = 30;  // 2 baris: nomor soal 2 digit bersusun & "Rata-/rata"
+
+    private int $rowInfoAwal = 0;
+    private int $rowInfoAkhir = 0;
+    private float $lebarKolomSoal = self::LEBAR_SOAL_MAKS;
+    private float $lebarNama = 26;
+    /** @var array<int, string> 'bulat' (1/0) | 'desimal' — satu entri per kolom soal Bagian A */
+    private array $jenisLebarKolomA = [];
+
     public function __construct(private Ujian $ujian, private UjianKelas $ujianKelas)
     {
         $this->ujian->load(['soal' => fn ($q) => $q->orderBy('urutan'), 'soal.opsi', 'pelajaran']);
         $this->soalSemua = $this->ujian->soal;
         $this->soalObjektif = $this->soalSemua->where('tipe', '!=', 'essay')->values();
-        $this->kkm = (float) ($this->ujian->pelajaran?->kkm ?? 0);
+        // KKTP guru utk mapel & kelas ini (bukan lagi KKM mapel yg sama utk semua kelas) —
+        // dipakai baris KKM di atas & penentuan L/TL. Lihat UjianKelas::kktp().
+        $infoKktp = $this->ujianKelas->infoKktp();
+        $this->kkm = (float) $infoKktp['nilai'];
+        $this->kktpTerisi = $infoKktp['terisi'];
         $this->roster = app(UjianRoster::class)->untukKelas(collect([$this->ujianKelas]));
     }
 
@@ -129,6 +167,67 @@ class UjianAnalisisExport implements FromArray, WithTitle, WithEvents, WithStric
         return ['peta' => $peta, 'total' => $kolom];
     }
 
+    private static function px(float $lebar): float
+    {
+        return $lebar * 7;
+    }
+
+    private function lebarKolomSoalUntuk(string $jenis): float
+    {
+        return $jenis === 'desimal' ? max($this->lebarKolomSoal, self::LEBAR_SOAL_DESIMAL_MIN) : $this->lebarKolomSoal;
+    }
+
+    /**
+     * Permintaan FL 30-11-2026: 58 soal dicetak di F4 pun masih terlalu kecil. Dulu tiap kolom
+     * soal tetap 4,5 → 58 soal ±2.500 px, dikecilkan Excel ke ±45% agar muat 1 halaman. Sekarang
+     * lebar kolom soal dihitung dari jumlah soal: sedikit → lebar (maks 7), banyak → sempit
+     * (min LEBAR_SOAL_MIN). Lebar kolom Nama mengikuti nama terpanjang (12–22).
+     *
+     * Kertas ikut menyesuaikan (permintaan FL 30-11-2026): dicoba A4 dulu — kalau semua kolom
+     * muat selebar A4 TANPA dikecilkan, pakai A4; kalau tidak, F4 (lebih lebar). Dgn lebar
+     * kolom saat ini batasnya ±44 soal (bila semua skor bulat).
+     */
+    private function hitungLebarKolom(array $jenisKolom, array $namaSiswa): void
+    {
+        $panjangNama = $namaSiswa ? max(array_map('mb_strlen', $namaSiswa)) : 10;
+        // Maks 22 (dulu 28): nama yg lebih panjang dikecilkan sendiri (shrinkToFit) — tiap
+        // karakter lebar kolom Nama ikut memperkecil SELURUH halaman saat dipaskan 1 halaman.
+        $this->lebarNama = (float) min(22, max(12, (int) ceil($panjangNama * 0.95) + 1));
+
+        $tetap = self::px(self::LEBAR_NO) + self::px($this->lebarNama) + array_sum(array_map(fn (float $l) => self::px($l), self::LEBAR_EKOR));
+
+        foreach (self::KERTAS as $kertas => $lebarCetak) {
+            $lebar = $this->lebarSoalTerbesarYangMuat($jenisKolom, $lebarCetak - $tetap);
+            if ($lebar !== null) {
+                $this->ukuranKertas = $kertas;
+                $this->lebarKolomSoal = $lebar;
+
+                return;
+            }
+        }
+
+        // Tak muat tanpa dikecilkan di kertas mana pun → F4 (terlebar), kolom paling ramping;
+        // sisanya dipaskan Excel (fit 1 halaman).
+        $this->ukuranKertas = PageSetup::PAPERSIZE_FOLIO;
+        $this->lebarKolomSoal = self::LEBAR_SOAL_MIN;
+    }
+
+    /** Lebar kolom soal terbesar (MAKS→MIN, langkah 0,1) yg total kolom soalnya ≤ $sisaPx; null bila tak ada. */
+    private function lebarSoalTerbesarYangMuat(array $jenisKolom, float $sisaPx): ?float
+    {
+        for ($lebar = self::LEBAR_SOAL_MAKS; $lebar >= self::LEBAR_SOAL_MIN - 0.001; $lebar = round($lebar - 0.1, 1)) {
+            $total = 0.0;
+            foreach ($jenisKolom as $jenis) {
+                $total += self::px($jenis === 'desimal' ? max($lebar, self::LEBAR_SOAL_DESIMAL_MIN) : $lebar);
+            }
+            if ($total <= $sisaPx) {
+                return $lebar;
+            }
+        }
+
+        return null;
+    }
+
     public function array(): array
     {
         $rows = [];
@@ -158,6 +257,20 @@ class UjianAnalisisExport implements FromArray, WithTitle, WithEvents, WithStric
             }
         }
 
+        // Lebar tiap kolom soal ditentukan ISI sebenarnya: 'desimal' (perlu kolom lebih lebar)
+        // hanya bila ada nilai pecahan (mis. skor proporsional 0.67) atau angka >2 digit (skor
+        // esai 100). Skor kompleks/mencocokkan yg bulat (2, 3) tetap sempit spt 1/0.
+        $this->jenisLebarKolomA = array_fill(0, $totalKolomA, 'bulat');
+        $tandaiLebar = function (int $col, $nilai): void {
+            if (is_float($nilai) && floor($nilai) != $nilai) {
+                $this->jenisLebarKolomA[$col] = 'desimal';
+            } elseif (is_int($nilai) || is_float($nilai)) {
+                if (strlen((string) $nilai) > 2) {
+                    $this->jenisLebarKolomA[$col] = 'desimal';
+                }
+            }
+        };
+
         $this->kolomTerakhirA = 2 + $totalKolomA + 4; // +4: Jumlah, Rata-rata, L, TL
         $this->kolomTerakhirB = 2 + max($totalKolomB, 1);
 
@@ -174,11 +287,19 @@ class UjianAnalisisExport implements FromArray, WithTitle, WithEvents, WithStric
 
         $this->rowJudul = $tambah(['ANALISIS HASIL UJIAN']);
         $this->rowSub = $tambah([$namaSekolah . '  •  Diekspor: ' . now()->isoFormat('D MMMM Y, HH:mm') . ' WIB']);
-        $kosong();
+        $this->rowSpacer = [$kosong()];
         $rowMapel = $tambah($barisInfo('Mata Pelajaran : ' . $this->ujian->jenisLabel() . ' - ' . ($this->ujian->pelajaran?->nama ?? '-') . ' Kelas ' . $tingkat, 'KKM', $this->kkm));
         $rowKelas = $tambah($barisInfo('Kelas : ' . $kelasLabel, 'Tuntas :', null));
         $rowTidakTuntas = $tambah($barisInfo('', 'Tidak Tuntas :', null));
-        $kosong();
+        $this->rowInfoAwal = $rowMapel;
+        $this->rowInfoAkhir = $rowTidakTuntas;
+        // Baris spacer sebelum Bagian A dipakai utk peringatan bila guru belum mengisi KKTP
+        // kelas ini (jumlah baris TETAP sama → posisi baris lain tak bergeser).
+        if ($this->kktpTerisi) {
+            $this->rowSpacer[] = $kosong();
+        } else {
+            $this->rowPeringatanKktp = $tambah(['KKTP belum diisi — Tuntas/Tidak Tuntas sementara memakai KKM mapel (' . (int) $this->kkm . '). Isi KKTP di menu Nilai → KKTP, lalu unduh ulang.']);
+        }
 
         // ===== Bagian A: Analisis Nilai =====
         $this->rowSeksiA = $tambah(['A. Analisis Nilai']);
@@ -220,6 +341,7 @@ class UjianAnalisisExport implements FromArray, WithTitle, WithEvents, WithStric
 
                 if ($soal->tipe === 'essay') {
                     $row[] = $attempt ? ($jw ? (float) $jw->skor_diperoleh : 0) : '-';
+                    $tandaiLebar($col, end($row));
                     $col++;
                     continue;
                 }
@@ -231,6 +353,7 @@ class UjianAnalisisExport implements FromArray, WithTitle, WithEvents, WithStric
                 // proporsional), bukan 1/0 — mcq/true_false tetap 1/0 apa adanya (memang
                 // selalu semua-atau-tidak, tak ada skor parsial utk ditampilkan).
                 $row[] = in_array($soal->tipe, ['mcq_complex', 'match'], true) ? (float) ($jw?->skor_diperoleh ?? 0) : $benar;
+                $tandaiLebar($col, end($row));
                 $col++;
             }
 
@@ -245,6 +368,8 @@ class UjianAnalisisExport implements FromArray, WithTitle, WithEvents, WithStric
             $this->rowDataAkhirA = $rowNo;
         }
         if ($this->rowDataAwalA === 0) $this->rowDataAwalA = $this->rowHeaderA + 1;
+
+        $this->hitungLebarKolom($this->jenisLebarKolomA, $this->roster->map(fn ($b) => (string) $b['siswa']->nama)->all());
 
         $rows[$rowKelas - 1][$kolNilaiInfo - 1] = $tuntas;
         $rows[$rowTidakTuntas - 1][$kolNilaiInfo - 1] = $tidakTuntas;
@@ -392,20 +517,77 @@ class UjianAnalisisExport implements FromArray, WithTitle, WithEvents, WithStric
                     'borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => 'FDE68A']]],
                 ]);
 
-                $sheet->getColumnDimension('A')->setWidth(5);
-                $sheet->getColumnDimension('B')->setWidth(26);
+                // Lebar kolom menyesuaikan jumlah soal (lihat hitungLebarKolom()). Kolom yg cuma
+                // dipakai Bagian B (lebih lebar krn kompleks/match dipecah per item) ikut lebar soal.
+                $sheet->getColumnDimension('A')->setWidth(self::LEBAR_NO);
+                $sheet->getColumnDimension('B')->setWidth($this->lebarNama);
                 foreach (range(3, max($this->kolomTerakhirA, $this->kolomTerakhirB)) as $c) {
-                    $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($c))->setWidth(4.5);
+                    $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($c))->setWidth($this->lebarKolomSoal);
                 }
+                foreach ($this->jenisLebarKolomA as $i => $jenis) {
+                    $sheet->getColumnDimension(Coordinate::stringFromColumnIndex(3 + $i))->setWidth($this->lebarKolomSoalUntuk($jenis));
+                }
+                foreach (self::LEBAR_EKOR as $i => $lebar) {
+                    $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($this->kolomTerakhirA - 3 + $i))->setWidth($lebar);
+                }
+
+                // Kolom sempit: angka yg tak muat (mis. "100" di baris persentase) dikecilkan
+                // otomatis, bukan tampil ####. Header nomor soal tanpa wrap supaya shrink berlaku.
+                $sheet->getStyle("C{$this->rowDataAwalA}:{$colA}{$this->rowFooterPersen}")->getAlignment()->setShrinkToFit(true);
+                // Nomor soal BERSUSUN (mis. "58" → 5 di atas 8): huruf tetap tegak & SAMA BESAR
+                // dgn nomor 1–9, kolom tetap ramping. Dulu kolom terlalu sempit utk 2 digit →
+                // Excel mengecilkan nomor 10 ke atas (laporan FL 30-11-2026).
+                if ($this->jenisLebarKolomA) {
+                    $kolSoalAkhir = Coordinate::stringFromColumnIndex(2 + count($this->jenisLebarKolomA));
+                    $sheet->getStyle("C{$this->rowHeaderA}:{$kolSoalAkhir}{$this->rowHeaderA}")->getAlignment()
+                        ->setWrapText(false)->setShrinkToFit(false)
+                        ->setTextRotation(Alignment::TEXTROTATION_STACK_PHPSPREADSHEET);
+                }
+                $sheet->getRowDimension($this->rowHeaderA)->setRowHeight(self::TINGGI_HEADER_PT);
+                // Bagian B memakai kolom yg sama sempitnya — nomor soalnya juga bersusun supaya
+                // tak tampil "##" (angka yg tak muat & tak bisa di-wrap).
+                if ($this->soalObjektif->isNotEmpty()) { // tanpa soal objektif, C berisi teks keterangan — jangan disusun
+                    $sheet->getStyle("C{$this->rowHeaderB}:{$colB}{$this->rowHeaderB}")->getAlignment()
+                        ->setWrapText(false)->setTextRotation(Alignment::TEXTROTATION_STACK_PHPSPREADSHEET);
+                    $sheet->getRowDimension($this->rowHeaderB)->setRowHeight(self::TINGGI_HEADER_PT);
+                }
+
+                // Label KKM/Tuntas/Tidak Tuntas di kolom L yg sempit: rata kanan → teksnya meluber
+                // ke KIRI (sel kosong), bukan terpotong oleh nilai di kolom TL.
+                if ($this->rowInfoAwal > 0) {
+                    $kolLabel = Coordinate::stringFromColumnIndex($this->kolomTerakhirA - 1);
+                    $sheet->getStyle("{$kolLabel}{$this->rowInfoAwal}:{$kolLabel}{$this->rowInfoAkhir}")
+                        ->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+                }
+                if ($this->rowPeringatanKktp > 0) {
+                    $merah = ['font' => ['bold' => true, 'color' => ['rgb' => 'B91C1C']]];
+                    $sheet->getStyle("A{$this->rowPeringatanKktp}")->applyFromArray($merah);
+                    $sheet->getStyle("{$colA}{$this->rowInfoAwal}")->applyFromArray($merah); // nilai KKM cadangan
+                }
+
+                // Nama yg lebih panjang dari kolom (maks 22) dikecilkan sendiri, bukan terpotong.
+                if ($this->rowDataAkhirA >= $this->rowDataAwalA) {
+                    $sheet->getStyle("B{$this->rowDataAwalA}:B{$this->rowDataAkhirA}")->getAlignment()->setShrinkToFit(true);
+                }
+                // Baris spacer dipendekkan — tiap baris ikut menentukan skala saat dipaskan 1 halaman.
+                foreach ($this->rowSpacer as $baris) {
+                    $sheet->getRowDimension($baris)->setRowHeight(6);
+                }
+
                 $sheet->freezePane('C' . $this->rowDataAwalA);
 
-                                $sheet->getPageSetup()
+                // Permintaan FL 30-11-2026: Analisis Nilai (Bagian A) dicetak PAS 1 HALAMAN A4/F4
+                // (lebar & tinggi). Skala ditentukan Excel dari lebar kolom di atas — makin
+                // ramping kolomnya, makin besar tulisannya.
+                $sheet->getPageSetup()
                     ->setOrientation(PageSetup::ORIENTATION_LANDSCAPE)
-                    ->setPaperSize(PageSetup::PAPERSIZE_A4)
+                    ->setPaperSize($this->ukuranKertas) // A4 bila muat, F4 bila soal banyak — lihat hitungLebarKolom()
                     ->setFitToPage(true)
                     ->setFitToWidth(1)
-                    ->setFitToHeight(0)
+                    ->setFitToHeight(1)
+                    ->setHorizontalCentered(true)
                     ->setPrintArea("A1:{$colA}{$this->rowFooterPersen}");
+                $sheet->getPageMargins()->setLeft(0.25)->setRight(0.25)->setTop(0.3)->setBottom(0.3)->setHeader(0.1)->setFooter(0.1);
                 $sheet->setBreak('A' . $this->rowSeksiB, Worksheet::BREAK_ROW);
             },
         ];

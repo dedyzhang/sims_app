@@ -215,4 +215,133 @@ class UjianRekapTest extends TestCase
         $this->assertDatabaseHas('ujian_sesi', ['uuid' => $sesiTerjadwal->uuid]);
         $this->assertSame(3, UjianSesi::count());
     }
+
+    // ===== Edit / hapus BA dari Rekap (permintaan FL 30-11-2026) =====
+
+    private function buatGuru(string $username, string $nama): \App\Models\Guru
+    {
+        $user = User::create(['username' => $username, 'password' => Hash::make('rahasia123'), 'access' => 'guru']);
+
+        return \App\Models\Guru::create(['id_login' => $user->uuid, 'nama' => $nama, 'nik' => (string) random_int(1000000000, 9999999999), 'jk' => 'L', 'face_descriptor' => [0.1, 0.2]]);
+    }
+
+    /** BA terjadwal yg sudah diisi guru: sesi berisi 2 ujian (kelas 7 & 8), BA mencentang ujian kelas 7 saja, + 1 baris daftar hadir. */
+    private function buatBaIsianGuru(): array
+    {
+        $pelajaran = \App\Models\Pelajaran::create(['nama' => 'IPA Rekap', 'kkm' => 75]);
+        $buatUjian = fn (string $judul) => \App\Models\Ujian::create([
+            'id_pelajaran' => $pelajaran->uuid, 'created_by' => $this->admin->uuid, 'id_ujian_paket' => $this->paket->uuid,
+            'judul' => $judul, 'jenis' => 'pas', 'target_nilai' => 'pas', 'durasi_menit' => 60,
+        ]);
+        $ujian7 = $buatUjian('PAS001 - IPA Kelas 7');
+        $ujian8 = $buatUjian('PAS002 - IPA Kelas 8');
+        $sesi = UjianSesi::create(['id_ujian_paket' => $this->paket->uuid, 'tanggal' => now()->toDateString(), 'jam_mulai' => '08:00', 'jam_selesai' => '10:00', 'label' => '1']);
+        foreach ([$ujian7, $ujian8] as $uj) {
+            \App\Models\UjianJadwal::create([
+                'id_ujian_paket' => $this->paket->uuid, 'id_ujian' => $uj->uuid, 'id_sesi' => $sesi->uuid,
+                'tanggal' => now()->toDateString(), 'jam_mulai' => '08:00', 'jam_selesai' => '10:00',
+            ]);
+        }
+
+        $pengawas = $this->buatGuru('guru_pengawas_rekap', 'Pengawas Awal');
+        $ba = UjianBeritaAcara::create([
+            'id_ruangan' => $this->ruangan->uuid, 'id_sesi' => $sesi->uuid, 'tanggal' => now()->toDateString(),
+            'id_guru_pengawas' => $pengawas->uuid, 'jam_mulai_aktual' => '08:00', 'jam_selesai_aktual' => '10:00',
+            'jumlah_hadir' => 18, 'jumlah_tidak_hadir' => 2, 'catatan_kejadian' => 'Isian guru.',
+        ]);
+        $ba->ujianList()->sync([$ujian7->uuid]);
+
+        $kelas = Kelas::create(['tingkat' => 7, 'kelas' => 'R']);
+        $siswaUser = User::create(['username' => 'siswa_rekap_ba', 'password' => Hash::make('rahasia123'), 'access' => 'siswa']);
+        $siswa = Siswa::create(['id_login' => $siswaUser->uuid, 'id_kelas' => $kelas->uuid, 'nama' => 'Siswa Rekap BA', 'nis' => '7702', 'jk' => 'L', 'face_descriptor' => [0.1, 0.2]]);
+        UjianDaftarHadir::create(['id_ruangan' => $this->ruangan->uuid, 'id_sesi' => $sesi->uuid, 'id_siswa' => $siswa->uuid, 'tanggal' => now()->toDateString(), 'status' => 'hadir']);
+
+        return compact('ba', 'sesi', 'ujian7', 'ujian8', 'pengawas', 'siswa');
+    }
+
+    public function test_rekap_menampilkan_tombol_edit_dan_hapus_utk_ba_yang_terisi(): void
+    {
+        ['ba' => $ba] = $this->buatBaIsianGuru();
+
+        $res = $this->actingAs($this->admin)->get(route('ujian.rekap.index', ['tanggal' => now()->toDateString(), 'paket_id' => $this->paket->uuid]));
+        $res->assertOk();
+        $res->assertSee(route('ujian.rekap.ba.edit', $ba), false);
+        $res->assertSee(route('ujian.rekap.ba.destroy', $ba), false);
+        $res->assertSee('return confirmDelete(this)', false);
+    }
+
+    public function test_admin_bisa_mengedit_ba_isian_guru(): void
+    {
+        ['ba' => $ba, 'ujian7' => $ujian7, 'ujian8' => $ujian8] = $this->buatBaIsianGuru();
+        $pengganti = $this->buatGuru('guru_pengganti_rekap', 'Pengawas Pengganti');
+
+        $this->actingAs($this->admin)->get(route('ujian.rekap.ba.edit', $ba))
+            ->assertOk()
+            ->assertSee('PAS001 - IPA Kelas 7')
+            ->assertSee('PAS002 - IPA Kelas 8')
+            ->assertSee('Isian guru.')
+            ->assertSee('Pengawas Awal');
+
+        $this->actingAs($this->admin)->put(route('ujian.rekap.ba.update', $ba), [
+            'id_ujian' => [$ujian7->uuid, $ujian8->uuid], 'id_guru_pengawas' => $pengganti->uuid,
+            'jam_mulai_aktual' => '08:15', 'jam_selesai_aktual' => '09:45',
+            'jumlah_hadir' => 19, 'jumlah_tidak_hadir' => 1, 'catatan_kejadian' => 'Dikoreksi admin.',
+        ])->assertRedirect(route('ujian.rekap.index', ['tanggal' => now()->toDateString(), 'paket_id' => $this->paket->uuid]))
+            ->assertSessionHas('success');
+
+        $ba->refresh();
+        $this->assertSame($pengganti->uuid, $ba->id_guru_pengawas);
+        $this->assertSame(19, (int) $ba->jumlah_hadir);
+        $this->assertSame(1, (int) $ba->jumlah_tidak_hadir);
+        $this->assertSame('Dikoreksi admin.', $ba->catatan_kejadian);
+        $this->assertSame('08:15', substr((string) $ba->jam_mulai_aktual, 0, 5));
+        $this->assertEqualsCanonicalizing([$ujian7->uuid, $ujian8->uuid], $ba->ujianList()->pluck('ujians.uuid')->all());
+    }
+
+    public function test_edit_ba_menolak_mapel_di_luar_sesi_dan_mapel_kosong(): void
+    {
+        ['ba' => $ba, 'ujian7' => $ujian7] = $this->buatBaIsianGuru();
+        $ujianLuar = \App\Models\Ujian::create([
+            'id_pelajaran' => \App\Models\Pelajaran::create(['nama' => 'Mapel Luar', 'kkm' => 75])->uuid,
+            'created_by' => $this->admin->uuid, 'id_ujian_paket' => $this->paket->uuid,
+            'judul' => 'PAS099 - Mapel Luar', 'jenis' => 'pas', 'target_nilai' => 'pas', 'durasi_menit' => 60,
+        ]);
+
+        $this->actingAs($this->admin)->put(route('ujian.rekap.ba.update', $ba), ['id_ujian' => [$ujianLuar->uuid], 'catatan_kejadian' => 'Salah.'])
+            ->assertSessionHasErrors('id_ujian.0');
+        $this->actingAs($this->admin)->put(route('ujian.rekap.ba.update', $ba), ['id_ujian' => [], 'catatan_kejadian' => 'Kosong.'])
+            ->assertSessionHasErrors('id_ujian');
+
+        $this->assertSame('Isian guru.', $ba->fresh()->catatan_kejadian);
+        $this->assertEquals([$ujian7->uuid], $ba->ujianList()->pluck('ujians.uuid')->all());
+    }
+
+    public function test_admin_bisa_menghapus_ba_daftar_hadir_tetap_ada(): void
+    {
+        ['ba' => $ba, 'sesi' => $sesi, 'siswa' => $siswa] = $this->buatBaIsianGuru();
+
+        $this->actingAs($this->admin)->delete(route('ujian.rekap.ba.destroy', $ba))
+            ->assertRedirect(route('ujian.rekap.index', ['tanggal' => now()->toDateString(), 'paket_id' => $this->paket->uuid]))
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseMissing('ujian_berita_acara', ['uuid' => $ba->uuid]);
+        $this->assertDatabaseMissing('ujian_berita_acara_ujian', ['id_berita_acara' => $ba->uuid]);
+        $this->assertDatabaseHas('ujian_daftar_hadir', ['id_sesi' => $sesi->uuid, 'id_siswa' => $siswa->uuid, 'status' => 'hadir']);
+
+        // Sesi terjadwal tetap tampil di Rekap sbg "BA belum diisi" — guru bisa mengisi ulang.
+        $this->actingAs($this->admin)->get(route('ujian.rekap.index', ['tanggal' => now()->toDateString(), 'paket_id' => $this->paket->uuid]))
+            ->assertOk()->assertSee('IPA Rekap')->assertSee('Belum ada data');
+    }
+
+    public function test_guru_biasa_tidak_bisa_mengedit_atau_menghapus_ba(): void
+    {
+        ['ba' => $ba, 'ujian7' => $ujian7] = $this->buatBaIsianGuru();
+        $guruUser = User::create(['username' => 'guru_biasa_rekap', 'password' => Hash::make('rahasia123'), 'access' => 'guru']);
+
+        $this->actingAs($guruUser)->get(route('ujian.rekap.ba.edit', $ba))->assertForbidden();
+        $this->actingAs($guruUser)->put(route('ujian.rekap.ba.update', $ba), ['id_ujian' => [$ujian7->uuid], 'catatan_kejadian' => 'Diubah guru lain.'])->assertForbidden();
+        $this->actingAs($guruUser)->delete(route('ujian.rekap.ba.destroy', $ba))->assertForbidden();
+
+        $this->assertDatabaseHas('ujian_berita_acara', ['uuid' => $ba->uuid, 'catatan_kejadian' => 'Isian guru.']);
+    }
 }

@@ -5,7 +5,6 @@ use App\Http\Middleware\CheckRole;
 use App\Http\Middleware\EnsureModulAktif;
 use App\Http\Middleware\EnforceLangganan;
 use App\Http\Middleware\EnforceModeUjian;
-use App\Http\Middleware\RetryOnDatabaseException;
 use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\UpdateLastSeen;
 use App\Support\DbBusy;
@@ -37,13 +36,14 @@ return Application::configure(basePath: dirname(__DIR__))
             'presensi-guru/cancel',
         ]);
 
-        // RetryOnDatabaseException: lindungi request dari micro-spike / max_user_connections database.
+        // (RetryOnDatabaseException dihapus 30-11-2026: pipeline router mengubah exception jadi
+        // respons sebelum sampai ke middleware, jadi "coba lagi"-nya tak pernah jalan. Percobaan
+        // ulang server kini cuma di RetriesOnDbBusy (controller ujian) & login, maks 1x.)
         // Presence Forum: catat last_seen_at tiap request web (auth saja, dithrottle 60 dtk)
         // EnforceLangganan: kunci app (non-superadmin) saat lisensi langganan kadaluarsa.
         // EnforceModeUjian: kunci siswa ke halaman ujian saat mode ujian aktif.
         // DemoSessionGuard: kunci & proteksi sesi demo (logout seketika jika demo dinonaktifkan).
         $middleware->web(
-            prepend: [RetryOnDatabaseException::class],
             append: [UpdateLastSeen::class, SecurityHeaders::class, EnforceLangganan::class, EnforceModeUjian::class, \App\Demo\DemoSessionGuard::class]
         );
 

@@ -4,17 +4,23 @@ namespace Tests\Unit;
 
 use App\Http\Controllers\Concerns\RetriesOnDbBusy;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Sleep;
 use PDOException;
 use Tests\TestCase;
 
 /**
- * Trait dipakai UjianSiswaController & UjianRuanganScanController — titik paling rawan
- * tembakan bersamaan saat ujian dimulai. Test ini pakai host anonim (bukan hit HTTP
- * sungguhan) supaya fokus murni ke PERILAKU retry-nya: coba lagi diam2 pada error
- * "server sibuk", TAPI langsung lempar error lain apa adanya (tak boleh ikut ditelan).
+ * Satu-satunya "coba lagi" server utk endpoint ujian: maks 1x ulang dgn jeda acak 0,3–0,8 dtk
+ * (Hostinger membatasi 20 koneksi MySQL BARU per detik — ulang rapat di detik yg sama justru
+ * berebut jatah), lalu gagal cepat ke handler 503 + Retry-After & browser yg menunggu.
  */
 class RetriesOnDbBusyTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Sleep::fake(); // jeda retry() tak benar-benar ditunggu di test
+    }
+
     private function host(): object
     {
         return new class {
@@ -22,7 +28,7 @@ class RetriesOnDbBusyTest extends TestCase
 
             public function coba(callable $fn)
             {
-                return $this->retryOnDbBusy($fn, 3);
+                return $this->retryOnDbBusy($fn);
             }
         };
     }
@@ -35,7 +41,7 @@ class RetriesOnDbBusyTest extends TestCase
         );
     }
 
-    public function test_berhasil_di_percobaan_kedua_setelah_gagal_sekali(): void
+    public function test_berhasil_di_percobaan_kedua_setelah_gagal_sekali_dgn_jeda_acak(): void
     {
         $percobaan = 0;
 
@@ -50,9 +56,11 @@ class RetriesOnDbBusyTest extends TestCase
 
         $this->assertSame('sukses', $hasil);
         $this->assertSame(2, $percobaan);
+        Sleep::assertSleptTimes(1);
+        Sleep::assertSlept(fn ($durasi) => $durasi->totalMilliseconds >= 300 && $durasi->totalMilliseconds <= 800);
     }
 
-    public function test_menyerah_setelah_habis_jatah_percobaan(): void
+    public function test_menyerah_setelah_dua_percobaan(): void
     {
         $percobaan = 0;
 
@@ -64,7 +72,7 @@ class RetriesOnDbBusyTest extends TestCase
                 throw $this->dbBusyException();
             });
         } finally {
-            $this->assertSame(3, $percobaan, 'harus tepat 3x percobaan sebelum menyerah');
+            $this->assertSame(2, $percobaan, 'maks 1x ulang — gagal cepat, browser yg menunggu');
         }
     }
 
