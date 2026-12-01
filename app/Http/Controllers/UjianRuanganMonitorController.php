@@ -153,7 +153,7 @@ class UjianRuanganMonitorController extends Controller
             } elseif (!$request->boolean('semua')) {
                 $query->whereIn('id_ujian_paket', $idPaketHariIni);
             }
-            $allRuangan = $query->orderBy('nama')->get();
+            $allRuangan = UjianRuangan::urutkan($query->get()); // Ruang 1, 2, … 10 (bukan 1, 10, 2)
 
             // Ambil sesi & jadwal hari ini untuk setiap ruangan
             $allPaketIds = $allRuangan->pluck('id_ujian_paket')->unique()->filter()->values();
@@ -230,7 +230,9 @@ class UjianRuanganMonitorController extends Controller
                             'mapel' => $j->ujian?->pelajaran?->nama ?? $j->ujian?->judul ?? 'Ujian',
                         ];
                     });
-                });
+                // Satu baris per mapel+jam — dulu "Bahasa Indonesia" tampil 3x (ujian kelas 7/8/9
+                // terpisah tapi mapel & jamnya sama).
+                })->unique(fn ($m) => $m['mapel'] . '|' . $m['jam'])->values();
 
                 return true;
             })->values();
@@ -353,6 +355,9 @@ class UjianRuanganMonitorController extends Controller
 
             $auto = $this->autoHadirData($ruangan, $sesi->jadwal->pluck('id_ujian'));
             $sesi->autoHadirMap = $auto['autoHadirMap'];
+            // Peserta yg kelasnya diujikan sesi ini — dipakai form BA utk menghitung ulang Jumlah
+            // Hadir/Tidak Hadir secara langsung saat status di Daftar Hadir diubah.
+            $sesi->idPesertaEligible = $auto['pesertaEligible']->pluck('id_siswa')->values();
             $sesi->jumlahHadirDefault = $auto['pesertaEligible']->filter(function ($p) use ($sesi) {
                 $existing = $sesi->hadirMap->get($p->id_siswa);
                 return $existing ? $existing->status === 'hadir' : (bool) $sesi->autoHadirMap->get($p->id_siswa);
@@ -795,6 +800,7 @@ class UjianRuanganMonitorController extends Controller
 
             $auto = $this->autoHadirData($ruangan, $ba->ujianList->pluck('uuid'));
             $ba->autoHadirMap = $auto['autoHadirMap'];
+            $ba->idPesertaEligible = $auto['pesertaEligible']->pluck('id_siswa')->values();
             $ba->jumlahHadirDefault = $auto['pesertaEligible']->filter(function ($p) use ($ba) {
                 $existing = $ba->hadirMap->get($p->id_siswa);
                 return $existing ? $existing->status === 'hadir' : (bool) $ba->autoHadirMap->get($p->id_siswa);

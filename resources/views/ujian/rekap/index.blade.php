@@ -56,7 +56,7 @@
                             <th class="px-5 py-3 w-48 border-r border-slate-200 dark:border-slate-700">Pengawas</th>
                             <th class="px-5 py-3 w-32 text-center border-r border-slate-200 dark:border-slate-700">BA Diisi?</th>
                             <th class="px-5 py-3 w-32 text-center border-r border-slate-200 dark:border-slate-700">Hadir / Total</th>
-                            <th class="px-5 py-3 w-32 text-center">Aksi</th>
+                            <th class="px-3 py-3 w-28 text-center">Aksi</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-200 dark:divide-slate-700 border-b border-slate-200 dark:border-slate-700">
@@ -135,17 +135,27 @@
                                                 -
                                             @endif
                                         </td>
-                                        <td class="px-5 py-4 align-top text-center">
+                                        <td class="px-3 py-3 align-top text-center">
                                             @if($ba)
-                                            <div class="flex items-center justify-center gap-1.5">
-                                                <a href="{{ route('ujian.rekap.ba.edit', $ba) }}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold text-primary border border-primary/30 hover:bg-primary/5" title="Edit Berita Acara">
-                                                    <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit
+                                            {{-- Ikon saja (permintaan FL 01-12-2026) — keterangan lewat title/aria-label. --}}
+                                            <div class="flex items-center justify-center gap-1">
+                                                <a href="{{ route('ujian.rekap.ba.cetak', $ba) }}" target="_blank"
+                                                   class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
+                                                   title="Cetak Berita Acara &amp; Daftar Hadir ruangan ini" aria-label="Cetak Berita Acara dan Daftar Hadir">
+                                                    <i data-lucide="printer" class="w-4 h-4"></i>
+                                                </a>
+                                                <a href="{{ route('ujian.rekap.ba.edit', $ba) }}"
+                                                   class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-primary hover:bg-primary/10"
+                                                   title="Edit Berita Acara" aria-label="Edit Berita Acara">
+                                                    <i data-lucide="pencil" class="w-4 h-4"></i>
                                                 </a>
                                                 <form method="POST" action="{{ route('ujian.rekap.ba.destroy', $ba) }}" onsubmit="return confirmDelete(this)">
                                                     @csrf
                                                     @method('DELETE')
-                                                    <button type="submit" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold text-rose-600 border border-rose-200 hover:bg-rose-50 dark:border-rose-800 dark:hover:bg-rose-900/20" title="Hapus Berita Acara">
-                                                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Hapus
+                                                    <button type="submit"
+                                                            class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/20"
+                                                            title="Hapus Berita Acara" aria-label="Hapus Berita Acara">
+                                                        <i data-lucide="trash-2" class="w-4 h-4"></i>
                                                     </button>
                                                 </form>
                                             </div>

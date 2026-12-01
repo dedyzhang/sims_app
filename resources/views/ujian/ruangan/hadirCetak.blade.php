@@ -9,7 +9,7 @@
 
         {{-- dompdf TIDAK menghormati box-sizing:border-box utk width — lihat catatan detail
              di beritaAcaraCetak.blade.php. width = lebar KONTEN saja (170mm), bukan 210mm. --}}
-        .page { width: 170mm; padding: 18mm 20mm; background: #fff; }
+        .page { width: 170mm; padding: 8mm 20mm 18mm; background: #fff; } /* atas 8mm (dulu 18mm): kop surat tak terlalu turun — permintaan FL 01-12-2026 */
 
         {{-- dompdf flexbox tak bisa diandalkan utk row 3-kolom (logo/ident/logo) — lihat
              catatan detail di beritaAcaraCetak.blade.php. Pakai table sbg gantinya. --}}

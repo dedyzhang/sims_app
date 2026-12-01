@@ -77,15 +77,18 @@
                 </div>
             @elseif($soal->tipe === 'match')
                 <div class="space-y-1 pl-4">
+                    {{-- Dicocokkan lewat teks ternormalisasi (App\Support\MatchText), sama dgn penilai — bug PAS019 01-12-2026. --}}
+                    @php $petaJawaban = \App\Support\MatchText::petaJawaban($jawaban?->jawaban_pasangan ?? []); @endphp
                     @foreach($soal->meta['pairs'] ?? [] as $p)
                     @php
                         $pLeft = $p['left'] ?? $p['kiri'] ?? '';
                         $pRight = $p['right'] ?? $p['kanan'] ?? '';
-                        $jawabPasangan = ($jawaban?->jawaban_pasangan ?? [])[$pLeft] ?? null;
+                        $jawabPasangan = \App\Support\MatchText::jawabanUntuk($petaJawaban, $pLeft);
+                        $pasanganBenar = \App\Support\MatchText::sama($jawabPasangan, $pRight);
                     @endphp
-                    <div class="text-xs flex items-center gap-2 {{ $jawabPasangan === $pRight ? 'text-emerald-600' : 'text-rose-500' }}">
+                    <div class="text-xs flex items-center gap-2 {{ $pasanganBenar ? 'text-emerald-600' : 'text-rose-500' }}">
                         <span>{{ \App\Support\RichText::toPlainText($pLeft) }} → {{ $jawabPasangan ? \App\Support\RichText::toPlainText($jawabPasangan) : '(tak dijawab)' }}</span>
-                        @if($jawabPasangan !== $pRight)
+                        @if(! $pasanganBenar)
                         <span class="text-slate-400">(kunci: {{ \App\Support\RichText::toPlainText($pRight) }})</span>
                         @endif
                     </div>

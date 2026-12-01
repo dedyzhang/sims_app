@@ -141,7 +141,7 @@ class UjianRekapController extends Controller implements HasMiddleware
         }
 
         // Urutkan ruangan berdasarkan nama
-        uasort($rekap, fn($a, $b) => strcmp($a['ruangan']->nama, $b['ruangan']->nama));
+        uasort($rekap, fn($a, $b) => UjianRuangan::bandingkanNama($a['ruangan']->nama, $b['ruangan']->nama)); // Ruang 1, 2, … 10
 
         return view('ujian.rekap.index', compact('rekap', 'tanggal', 'tanggalString', 'paketList', 'paketId'));
     }
@@ -215,7 +215,7 @@ class UjianRekapController extends Controller implements HasMiddleware
             ];
         }
 
-        uasort($rekap, fn($a, $b) => strcmp($a['ruangan']->nama, $b['ruangan']->nama));
+        uasort($rekap, fn($a, $b) => UjianRuangan::bandingkanNama($a['ruangan']->nama, $b['ruangan']->nama)); // Ruang 1, 2, … 10
 
         $sekolah = (object) [
             'nama' => \App\Models\Setting::get('nama_sekolah', 'SEKOLAH KITA'),
@@ -300,8 +300,12 @@ class UjianRekapController extends Controller implements HasMiddleware
             });
         }
             
-        $beritaAcaraList = $baQuery->get();
-            
+        // Urut ruangan alami (Ruang 1, 2, … 10), lalu jam — supaya tumpukan cetakan rapi.
+        $beritaAcaraList = $baQuery->get()->sort(function ($a, $b) {
+            return UjianRuangan::bandingkanNama($a->ruangan?->nama, $b->ruangan?->nama)
+                ?: strcmp((string) ($a->sesi?->jam_mulai ?? $a->jam_mulai_aktual), (string) ($b->sesi?->jam_mulai ?? $b->jam_mulai_aktual));
+        })->values();
+
         $pdfData = [];
         foreach ($beritaAcaraList as $ba) {
             $pdfData[] = [
@@ -348,10 +352,10 @@ class UjianRekapController extends Controller implements HasMiddleware
             $paketIds = collect([$paketId]);
         }
         
-        $ruanganList = UjianRuangan::with(['paket.semester', 'peserta.siswa.kelas'])
+        $ruanganList = UjianRuangan::urutkan(UjianRuangan::with(['paket.semester', 'peserta.siswa.kelas'])
             ->whereIn('id_ujian_paket', $paketIds)
-            ->get();
-            
+            ->get()); // Ruang 1, 2, … 10
+
         // Also get adhoc BAs
         $baAdhocQuery = UjianBeritaAcara::with(['ruangan.paket.semester', 'ujianList.pelajaran', 'pengawas'])
             ->whereDate('tanggal', $tanggalString)
@@ -369,13 +373,36 @@ class UjianRekapController extends Controller implements HasMiddleware
             });
         }
         $baAdhoc = $baAdhocQuery->get();
-            
+
+        // Daftar hadir diambil SEKALIGUS lalu dipilah per ruangan di memori (permintaan FL 01-12-2026)
+        // — dulu 1 query per ruangan × sesi (20 ruang × 3 sesi = 60 query sekali cetak).
+        // (a) Sesi terjadwal: sudah ter-load lewat relasi `daftarHadir` di $sesiQuery di atas.
+        $hadirSesiPerRuangan = $sesiList->mapWithKeys(fn ($s) => [$s->uuid => $s->daftarHadir->groupBy('id_ruangan')]);
+        // (b) Entri manual lama (sesi tanpa jadwal) & BA tanpa sesi: per tanggal — 1 query, hanya bila dibutuhkan.
+        $hadirTanggalPerRuangan = null;
+        $hadirPerTanggal = function (string $idRuangan) use (&$hadirTanggalPerRuangan, $tanggalString, $ruanganList, $baAdhoc) {
+            $hadirTanggalPerRuangan ??= \App\Models\UjianDaftarHadir::whereDate('tanggal', $tanggalString)
+                ->whereIn('id_ruangan', $ruanganList->pluck('uuid')->merge($baAdhoc->pluck('id_ruangan'))->unique()->values())
+                ->get()->groupBy('id_ruangan');
+
+            return $hadirTanggalPerRuangan->get($idRuangan, collect())->keyBy('id_siswa');
+        };
+
         $pdfData = [];
         foreach ($ruanganList as $ruangan) {
             $sesiUntukRuangan = $sesiList->where('id_ujian_paket', $ruangan->id_ujian_paket);
             foreach ($sesiUntukRuangan as $sesi) {
-                $hadirBySiswa = \App\Models\UjianDaftarHadir::where('id_ruangan', $ruangan->uuid)
-                    ->whereDate('tanggal', $tanggalString)->get()->keyBy('id_siswa');
+                // Hanya sesi yg Berita Acaranya SUDAH diisi di ruangan ini (permintaan FL 01-12-2026)
+                // — dulu setiap sesi di setiap ruangan ikut tercetak walau BA-nya belum diisi.
+                if (! $sesi->beritaAcara->contains('id_ruangan', $ruangan->uuid)) {
+                    continue;
+                }
+                // Daftar hadir SESI ini (dulu: semua daftar hadir ruangan pada tanggal itu, sehingga
+                // sesi berbeda di hari yg sama saling tercampur) — sama dgn cetak Daftar Hadir per sesi.
+                // Entri manual lama (sesi tanpa jadwal) menyimpan daftar hadirnya tanpa id_sesi → per tanggal.
+                $hadirBySiswa = $sesi->jadwal->isNotEmpty()
+                    ? $hadirSesiPerRuangan[$sesi->uuid]->get($ruangan->uuid, collect())->keyBy('id_siswa')
+                    : $hadirPerTanggal($ruangan->uuid);
                 $pdfData[] = [
                     'ruangan' => $ruangan,
                     'paket' => $paketAktif ?? $ruangan->paket,
@@ -389,8 +416,7 @@ class UjianRekapController extends Controller implements HasMiddleware
         }
         
         foreach ($baAdhoc as $ba) {
-            $hadirBySiswa = \App\Models\UjianDaftarHadir::where('id_ruangan', $ba->id_ruangan)
-                ->whereDate('tanggal', $tanggalString)->get()->keyBy('id_siswa');
+            $hadirBySiswa = $hadirPerTanggal($ba->id_ruangan);
             $pdfData[] = [
                 'ruangan' => $ba->ruangan,
                 'paket' => $paketAktif ?? $ba->ruangan->paket,
@@ -403,7 +429,7 @@ class UjianRekapController extends Controller implements HasMiddleware
         }
 
         if (empty($pdfData)) {
-            return back()->with('error', 'Tidak ada agenda/sesi yang ditemukan pada tanggal ' . ($paketAktif ? 'dan Paket ' : '') . 'tersebut.');
+            return back()->with('error', 'Belum ada Berita Acara yang diisi pada tanggal ' . ($paketAktif ? 'dan Paket ' : '') . 'tersebut — Daftar Hadir dicetak untuk sesi yang Berita Acaranya sudah diisi.');
         }
 
         $pdf = Pdf::loadView('ujian.rekap.cetakBulkDh', [
@@ -443,6 +469,8 @@ class UjianRekapController extends Controller implements HasMiddleware
 
         return view('ujian.rekap.editBa', [
             'ba'          => $beritaAcara,
+            // Isian awal Jumlah Hadir/Tidak Hadir dari daftar hadir ujian (bila BA belum berisi angka).
+            'kehadiran'   => app(\App\Services\KehadiranBeritaAcara::class)->hitung($beritaAcara),
             'ujianPilihan' => $this->ujianPilihanBa($beritaAcara),
             'guruList'    => \Illuminate\Support\Facades\Cache::remember('guru_list_ordered', 300, fn () => Guru::orderBy('nama')->get()),
         ]);
@@ -474,6 +502,35 @@ class UjianRekapController extends Controller implements HasMiddleware
 
         return $this->kembaliKeRekap($beritaAcara)
             ->with('success', 'Berita Acara ' . ($beritaAcara->ruangan?->nama ?? '') . ' diperbarui.');
+    }
+
+    /**
+     * Cetak SATU baris Rekap: Berita Acara + Daftar Hadir ruangan & sesi itu dalam satu PDF
+     * (2 halaman). Permintaan FL 01-12-2026 — sekali klik, tak perlu cetak massal semua ruangan.
+     */
+    public function cetakRuangBa(UjianBeritaAcara $beritaAcara)
+    {
+        $beritaAcara->load(['ujianList.pelajaran', 'pengawas', 'sesi.jadwal', 'ruangan.paket.semester', 'ruangan.peserta.siswa.kelas']);
+        $ruangan = $beritaAcara->ruangan;
+        abort_unless($ruangan, 404);
+        $sesi = $beritaAcara->sesi;
+        $tanggal = $beritaAcara->tanggal->toDateString();
+
+        $data = [
+            'ruangan'          => $ruangan,
+            'paket'            => $ruangan->paket,
+            'beritaAcara'      => $beritaAcara,
+            'sesi'             => $sesi,
+            'tanggal'          => $tanggal,
+            'jumlahSeharusnya' => $sesi && $sesi->jadwal->isNotEmpty()
+                ? $this->jumlahPesertaSeharusnya($ruangan, $sesi)
+                : $this->jumlahPesertaSeharusnyaAdhoc($ruangan, $beritaAcara),
+            'hadirBySiswa'     => \App\Services\KehadiranBeritaAcara::queryDaftarHadir($beritaAcara)->get()->keyBy('id_siswa'),
+        ];
+
+        return Pdf::loadView('ujian.rekap.cetakRuang', $data + $this->kopData())
+            ->setPaper('a4', 'portrait')
+            ->stream('BA dan Daftar Hadir - ' . $ruangan->nama . ' - ' . $tanggal . '.pdf');
     }
 
     public function destroyBa(UjianBeritaAcara $beritaAcara)

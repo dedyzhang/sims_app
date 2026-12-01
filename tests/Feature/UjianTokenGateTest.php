@@ -116,10 +116,16 @@ class UjianTokenGateTest extends TestCase
         $this->assertSame(0, UjianAttempt::where('id_siswa', $siswa->uuid)->count());
     }
 
-    /** Bug report FL: ujian yg sudah terbit tapi jam bukanya blm sampai HARUS tetap tampil di daftar (bukan hilang), dgn tanda jelas "Belum Dimulai" + jam bukanya, bukan cuma badge generik. */
+    /**
+     * Bug report FL: ujian yg sudah terbit tapi jam bukanya blm sampai HARUS tetap tampil di daftar
+     * (bukan hilang), dgn tanda jelas "Belum Dimulai" + jam bukanya, bukan cuma badge generik.
+     * Sejak 01-12-2026 (permintaan FL: daftar siswa hanya ujian HARI INI) ini berlaku utk ujian yg
+     * dibuka NANTI HARI INI; yg baru dibuka besok/lusa belum tampil sampai harinya.
+     */
     public function test_index_siswa_menampilkan_badge_belum_dimulai_dan_jam_buka(): void
     {
-        $this->ujianKelas->update(['dibuka_mulai' => now()->addDay()]);
+        $this->travelTo(now()->setTime(8, 0));
+        $this->ujianKelas->update(['dibuka_mulai' => now()->setTime(10, 0)]);
         $siswa = $this->buatSiswa('siswa_belum_mulai', $this->kelas);
 
         $res = $this->actingAs($siswa)->get(route('ujian.siswa.index'));
@@ -127,6 +133,12 @@ class UjianTokenGateTest extends TestCase
         $res->assertSee('Belum Dimulai');
         $res->assertSee($this->ujian->judul);
         $res->assertDontSee('Mulai Ujian');
+
+        // Dibuka BESOK → belum tampil hari ini.
+        $this->ujianKelas->update(['dibuka_mulai' => now()->addDay()->setTime(10, 0)]);
+        $this->actingAs($siswa)->get(route('ujian.siswa.index'))
+            ->assertOk()
+            ->assertDontSee($this->ujian->judul);
     }
 
     /** Tombol "Mulai"/"Lanjutkan" TIDAK boleh muncul sebelum jam buka — satu2nya jalan siswa mulai adalah nunggu, bukan tombol yg ujung2nya ditolak 403 stlh diklik. */

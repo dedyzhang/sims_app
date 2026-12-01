@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <title>Laporan Evaluasi Guru{{ $gurus->count() === 1 ? ' - ' . $gurus->first()['nama'] : '' }} - {{ $periode->judul }}</title>
     <style>
-        @page { margin: 30pt 34pt 38pt; }
+        @page { margin: 20pt 34pt 38pt; } /* atas dikurangi (permintaan FL 01-12-2026): kop surat tak terlalu turun */
         body { margin: 0; font: 8.5pt/1.35 "DejaVu Sans", sans-serif; color: #243246; }
         h1, h2, h3, p { margin: 0; }
         .kop { text-align: center; line-height: 1.2; padding: 0 0 7pt; border-bottom: 2pt solid #244b70; margin-bottom: 7pt; }

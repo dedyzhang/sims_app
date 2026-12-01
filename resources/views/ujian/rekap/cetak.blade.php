@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <title>Rekap Berita Acara Ujian</title>
     <style>
+        @page { margin: 8mm 12mm 12mm 12mm; } /* dulu bawaan dompdf 12mm semua sisi — atas dikurangi (permintaan FL 01-12-2026) */
         body { font-family: sans-serif; font-size: 11pt; color: #333; line-height: 1.3; margin: 0; padding: 0; }
         .kop { text-align: center; border-bottom: 2px solid #000; padding-bottom: 10px; margin-bottom: 20px; }
         .kop h1 { margin: 0; font-size: 14pt; text-transform: uppercase; }

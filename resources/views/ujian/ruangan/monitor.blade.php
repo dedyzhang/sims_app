@@ -189,7 +189,8 @@
                         </button>
                     </div>
 
-                    <form method="POST" action="{{ route('ujian.ruangan.sesi.simpan', [$ruangan, $sesi]) }}" class="p-5 space-y-5 max-h-[75vh] overflow-y-auto">
+                    <form method="POST" action="{{ route('ujian.ruangan.sesi.simpan', [$ruangan, $sesi]) }}" class="p-5 space-y-5 max-h-[75vh] overflow-y-auto"
+                          x-data="kehadiranBa({{ (int) $sesi->jumlahSeharusnya }})" @change="cekPerubahan($event, $el)">
                         @csrf
 
                         <div>
@@ -227,6 +228,7 @@
                                 <label class="block text-xs font-medium text-slate-500 mb-1">Jumlah Tidak Hadir</label>
                                 <input type="number" min="0" name="jumlah_tidak_hadir" value="{{ $ba->jumlah_tidak_hadir ?? $sesi->jumlahTidakHadirDefault }}" class="form-input">
                             </div>
+                            <p class="col-span-2 text-xs text-slate-400 -mt-1">Terisi otomatis dari Daftar Hadir di bawah ({{ (int) $sesi->jumlahSeharusnya }} peserta seharusnya) &amp; ikut berubah saat status siswa diubah.</p>
                         </div>
                         <div>
                             <label class="block text-xs font-medium text-slate-500 mb-1">Catatan Kejadian</label>
@@ -254,7 +256,8 @@
                                 <div class="p-2.5 flex items-center gap-3 flex-wrap">
                                     <input type="hidden" name="hadir[{{ $loop->index }}][id_siswa]" value="{{ $p->id_siswa }}">
                                     <span class="text-sm font-medium flex-1 min-w-32">{{ $p->siswa->nama }}</span>
-                                    <select name="hadir[{{ $loop->index }}][status]" class="form-select py-1 text-xs w-auto">
+                                    <select name="hadir[{{ $loop->index }}][status]" class="form-select py-1 text-xs w-auto"
+                                            data-eligible="{{ $sesi->idPesertaEligible->contains($p->id_siswa) ? 1 : 0 }}">
                                         @unless($existing)
                                         <option value="" @selected($defaultStatus === '')>-</option>
                                         @endunless
@@ -300,7 +303,8 @@
                         </button>
                     </div>
 
-                    <form method="POST" action="{{ route('ujian.ruangan.beritaAcara.adhoc', [$ruangan, $baAdhocModal->exists ? $baAdhocModal : null]) }}" class="p-5 space-y-5 max-h-[75vh] overflow-y-auto">
+                    <form method="POST" action="{{ route('ujian.ruangan.beritaAcara.adhoc', [$ruangan, $baAdhocModal->exists ? $baAdhocModal : null]) }}" class="p-5 space-y-5 max-h-[75vh] overflow-y-auto"
+                          x-data="kehadiranBa({{ (int) ($baAdhocModal->jumlahSeharusnya ?? 0) }})" @change="cekPerubahan($event, $el)">
                         @csrf
 
                         {{-- Cukup SATU mapel (permintaan FL 27-11-2026): dropdown satu baris per mapel, hanya
@@ -364,7 +368,8 @@
                                 <div class="p-2.5 flex items-center gap-3 flex-wrap">
                                     <input type="hidden" name="hadir[{{ $loop->index }}][id_siswa]" value="{{ $p->id_siswa }}">
                                     <span class="text-sm font-medium flex-1 min-w-32">{{ $p->siswa->nama }}</span>
-                                    <select name="hadir[{{ $loop->index }}][status]" class="form-select py-1 text-xs w-auto">
+                                    <select name="hadir[{{ $loop->index }}][status]" class="form-select py-1 text-xs w-auto"
+                                            data-eligible="{{ ($baAdhocModal->idPesertaEligible ?? collect())->contains($p->id_siswa) ? 1 : 0 }}">
                                         @unless($existing)
                                         <option value="" @selected($defaultStatus === '')>-</option>
                                         @endunless
@@ -397,6 +402,26 @@
 
 @push('scripts')
 <script>
+/*
+ * Form Berita Acara: Jumlah Hadir / Tidak Hadir dihitung ulang otomatis setiap status siswa di
+ * Daftar Hadir diubah — guru tak perlu mengetik ulang (permintaan FL 01-12-2026). Hanya peserta
+ * yg kelasnya diujikan sesi ini (data-eligible="1") yg dihitung; Tidak Hadir = seharusnya − hadir.
+ * Angka masih bisa diketik manual; perubahan status berikutnya akan menghitung ulang.
+ */
+function kehadiranBa(seharusnya) {
+    return {
+        cekPerubahan(event, form) {
+            if (!event.target.matches('select[data-eligible]')) return;
+            let hadir = 0;
+            form.querySelectorAll('select[data-eligible="1"]').forEach(s => { if (s.value === 'hadir') hadir++; });
+            const inputHadir = form.querySelector('input[name="jumlah_hadir"]');
+            const inputTidak = form.querySelector('input[name="jumlah_tidak_hadir"]');
+            if (inputHadir) inputHadir.value = hadir;
+            if (inputTidak) inputTidak.value = Math.max(0, seharusnya - hadir);
+        },
+    };
+}
+
 function ruanganMonitor(urlPoll, urlUnlockTemplate) {
     return {
         peserta: [],

@@ -100,6 +100,8 @@ class UjianPaketController extends Controller implements HasMiddleware
         }
 
         $paket->load(['semester', 'ujian.pelajaran', 'ruangan.peserta', 'jadwal.ujian']);
+        // Ruang 1, 2, … 10 (bukan 1, 10, 2)
+        $paket->setRelation('ruangan', \App\Models\UjianRuangan::urutkan($paket->ruangan));
 
         // Ujian standalone milik user ini (belum masuk paket manapun) — kandidat utk ditambahkan.
         $user = $request->user();

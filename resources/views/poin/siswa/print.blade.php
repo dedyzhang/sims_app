@@ -18,7 +18,7 @@
             width: 210mm;
             min-height: 297mm;
             margin: 16px auto;
-            padding: 12mm 15mm;
+            padding: 8mm 15mm 12mm; /* atas dikurangi (permintaan FL 01-12-2026): kop surat tak terlalu turun */
             background: #fff;
             box-shadow: 0 4px 20px rgba(0,0,0,.15);
         }
@@ -283,7 +283,7 @@
             body { background: #fff; }
             .page {
                 margin: 0;
-                padding: 10mm 14mm;
+                padding: 7mm 14mm 10mm;
                 box-shadow: none;
                 width: 100%;
                 min-height: auto;

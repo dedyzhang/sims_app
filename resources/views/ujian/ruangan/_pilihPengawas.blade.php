@@ -4,8 +4,8 @@
     tampil read-only. Pengawas tercatat tetap terpilih otomatis, jadi menyimpan ulang tanpa
     menyentuh dropdown TIDAK mengosongkannya. Kalau pengawas tercatat tak ada di $guruList
     (daftar guru di-cache 5 menit — mis. guru baru), tetap dimunculkan sbg opsi terpilih.
-    Catatan: scan QR ruangan oleh guru lain SELAMA sesi berlangsung tetap menimpa pengawas
-    (lihat UjianRuanganScanController::catatPengawasSesiAktif).
+    Scan QR ruangan hanya MENGISI pengawas yg masih kosong, tak pernah menimpa yg sudah tersimpan
+    (FL 01-12-2026 — lihat UjianRuanganScanController::catatPengawasSesiAktif); ganti lewat dropdown ini.
 --}}
 @php $idPengawas = $ba->id_guru_pengawas; @endphp
 <div>

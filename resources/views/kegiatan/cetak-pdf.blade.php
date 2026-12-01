@@ -3,6 +3,7 @@
 <head>
     <title>Daftar Hadir - {{ $kegiatan->nama_kegiatan }}</title>
     <style>
+        @page { margin: 8mm 12mm 12mm 12mm; } /* dulu bawaan dompdf 12mm semua sisi — atas dikurangi (permintaan FL 01-12-2026) */
         body { font-family: "Times New Roman", Georgia, serif; font-size: 12px; }
         .kop { margin-bottom: 20px; border-bottom: 4px double #000; padding-bottom: 6px; }
         .kop-table { width: 100%; border: none; margin: 0; }

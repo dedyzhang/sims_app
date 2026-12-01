@@ -52,9 +52,12 @@ class UjianRuanganScanController extends Controller
 
     /**
      * Kalau ada sesi yg SEDANG berjalan (jam scan masuk jendela jam_mulai/jam_selesai-nya)
-     * DAN guru yg scan py profil Guru (bukan admin murni tanpa profil guru), catat/perbarui
-     * id_guru_pengawas berita acara sesi itu — pengawas TERAKHIR yg scan yg tercatat, supaya
-     * kalau ada pergantian pengawas di tengah sesi, catatan ikut berpindah ke yg terbaru.
+     * DAN guru yg scan py profil Guru (bukan admin murni tanpa profil guru), catat guru itu
+     * sbg pengawas berita acara sesi tsb — HANYA kalau pengawasnya masih KOSONG.
+     * Bug report FL 01-12-2026: dulu yg TERAKHIR scan menimpa, jadi pengawas sesi 2 yg datang
+     * lebih awal (sesi 1 masih berjalan) mengganti nama pengawas di Berita Acara sesi 1 — begitu
+     * pula guru lain (kepala/koordinator) yg sekadar scan utk memantau. Pengawas yg sudah
+     * tersimpan kini tak pernah diubah oleh scan; pergantian pengawas lewat dropdown di form BA.
      * No-op diam2 kalau tak ada sesi aktif (mis. scan di luar jam ujian) atau user bukan guru.
      */
     private function catatPengawasSesiAktif(UjianRuangan $ruangan, $guru): void
@@ -67,10 +70,14 @@ class UjianRuanganScanController extends Controller
             return;
         }
 
-        UjianBeritaAcara::updateOrCreate(
+        $ba = UjianBeritaAcara::firstOrCreate(
             ['id_ruangan' => $ruangan->uuid, 'id_sesi' => $sesi->uuid],
             ['id_guru_pengawas' => $guru->uuid, 'tanggal' => $sesi->tanggal->toDateString()]
         );
+        // BA sudah ada (mis. dibuat dari form) tapi pengawasnya belum dipilih → isi.
+        if (! $ba->wasRecentlyCreated && ! $ba->id_guru_pengawas) {
+            $ba->update(['id_guru_pengawas' => $guru->uuid]);
+        }
     }
 
     /**

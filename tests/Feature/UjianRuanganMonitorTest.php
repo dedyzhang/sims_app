@@ -347,6 +347,31 @@ class UjianRuanganMonitorTest extends TestCase
         $this->assertSame(0, substr_count($res2->getContent(), '<option value="" selected>-</option>'));
     }
 
+    /**
+     * Permintaan FL 01-12-2026: Jumlah Hadir/Tidak Hadir di form BA monitor ruangan ikut berubah
+     * otomatis saat status siswa di Daftar Hadir diubah. Logika hitungnya JS (kehadiranBa), jadi
+     * di sini dipastikan pemasangannya: form terhubung & setiap baris diberi tanda peserta sesi.
+     */
+    public function test_form_ba_monitor_menghitung_ulang_jumlah_hadir_dari_daftar_hadir(): void
+    {
+        // Siswa kelas yg TIDAK diujikan sesi ini → baris ada, tapi tak ikut dihitung.
+        $kelasLain = Kelas::create(['tingkat' => 9, 'kelas' => 'Z']);
+        $userLain = User::create(['username' => 'siswa_kelas_tak_ikut', 'password' => Hash::make('rahasia123'), 'access' => 'siswa']);
+        $siswaLain = Siswa::create(['id_login' => $userLain->uuid, 'id_kelas' => $kelasLain->uuid, 'nama' => 'Siswa Tak Ikut', 'nis' => '9901', 'jk' => 'L', 'face_descriptor' => [0.1, 0.2]]);
+        $this->ruangan->peserta()->create(['id_siswa' => $siswaLain->uuid]);
+
+        $res = $this->actingAs($this->guruBebas)->get(route('ujian.ruangan.monitor', $this->ruangan));
+        $res->assertOk();
+        $res->assertSee('x-data="kehadiranBa(1)"', false); // 1 peserta seharusnya (kelas 7A)
+        $res->assertSee('@change="cekPerubahan($event, $el)"', false);
+        $res->assertSee('function kehadiranBa(seharusnya)', false);
+        $res->assertSee('ikut berubah saat status siswa diubah');
+        $html = $res->getContent();
+        // Atribut pada <select> (diakhiri ">") — bukan teks selector di kode JS-nya.
+        $this->assertSame(1, substr_count($html, 'data-eligible="1">'), 'hanya siswa kelas 7A yg dihitung');
+        $this->assertSame(1, substr_count($html, 'data-eligible="0">'), 'siswa kelas lain tak dihitung');
+    }
+
     public function test_status_daftar_hadir_tetap_bisa_diisi_manual(): void
     {
         $this->actingAs($this->guruBebas)->post(route('ujian.ruangan.sesi.simpan', [$this->ruangan, $this->sesi]), [
@@ -803,6 +828,47 @@ class UjianRuanganMonitorTest extends TestCase
             ->assertOk()
             ->assertSee($this->ruangan->nama)
             ->assertSee(route('ujian.ruangan.scan', $this->ruangan), false);
+    }
+
+    /**
+     * Laporan FL 01-12-2026: urutan "Ruang 1, Ruang 10, Ruang 2" (urutan huruf) → harus alami
+     * "Ruang 1, 2, … 10". Juga jadwal di kartu ruangan: satu baris per mapel+jam (dulu mapel
+     * sama tampil berkali-kali krn ujian kelas 7/8/9 terpisah).
+     */
+    public function test_daftar_ruangan_saya_urut_alami_dan_jadwal_tak_dobel(): void
+    {
+        $this->ruangan->update(['nama' => 'Ruang 1 Kenari']);
+        UjianRuangan::create(['id_ujian_paket' => $this->paket->uuid, 'nama' => 'Ruang 10 Elang']);
+        UjianRuangan::create(['id_ujian_paket' => $this->paket->uuid, 'nama' => 'Ruang 2 Merpati']);
+
+        // Ujian kedua utk mapel yg SAMA (Matematika kelas 8) di sesi yg sama → jangan jadi 2 baris.
+        $kelas8 = Kelas::create(['tingkat' => 8, 'kelas' => 'A']);
+        $ujian8 = Ujian::create([
+            'id_pelajaran' => $this->ujian->id_pelajaran, 'created_by' => $this->admin->uuid, 'id_ujian_paket' => $this->paket->uuid,
+            'judul' => 'PAS Matematika 8', 'jenis' => 'pas', 'target_nilai' => 'pas', 'durasi_menit' => 60, 'status' => 'published',
+        ]);
+        UjianKelas::create(['id_ujian' => $ujian8->uuid, 'id_kelas' => $kelas8->uuid, 'token_masuk' => 'TOKENMTK8']);
+        UjianJadwal::create([
+            'id_ujian_paket' => $this->paket->uuid, 'id_ujian' => $ujian8->uuid, 'id_sesi' => $this->sesi->uuid,
+            'tanggal' => now()->toDateString(), 'jam_mulai' => '00:00', 'jam_selesai' => '23:59',
+        ]);
+
+        $res = $this->actingAs($this->admin)->get(route('ujian.ruangan.saya'));
+        $res->assertOk();
+        $res->assertSeeInOrder(['Ruang 1 Kenari', 'Ruang 2 Merpati', 'Ruang 10 Elang']);
+
+        // Kartu ruangan pertama (Ruang 1): "Matematika" cukup sekali walau ada ujian kelas 7 & 8.
+        $html = $res->getContent();
+        $kartuRuang1 = substr($html, strpos($html, 'Ruang 1 Kenari'), strpos($html, 'Ruang 2 Merpati') - strpos($html, 'Ruang 1 Kenari'));
+        $this->assertSame(1, substr_count($kartuRuang1, 'Matematika'));
+    }
+
+    public function test_urutan_alami_nama_ruangan(): void
+    {
+        $urut = UjianRuangan::urutkan(collect(['Ruang 10', 'ruang 2', 'Ruang 1', 'Lab Komputer', 'Ruang 11'])
+            ->map(fn ($n) => new UjianRuangan(['nama' => $n])))->pluck('nama')->all();
+
+        $this->assertSame(['Lab Komputer', 'Ruang 1', 'ruang 2', 'Ruang 10', 'Ruang 11'], $urut);
     }
 
     public function test_daftar_ruangan_saya_kosong_kalau_tak_ada_ruangan_berjadwal_hari_ini(): void

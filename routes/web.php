@@ -1246,6 +1246,7 @@ Route::middleware(['auth', EnsureFaceRegistered::class])->group(function () {
         Route::get('/rekap/cetak-bulk-dh', [\App\Http\Controllers\UjianRekapController::class, 'cetakBulkDh'])->name('rekap.cetakBulkDh');
         // Admin/pengelola ujian mengoreksi/menghapus BA yg diisi guru (hak akses = halaman Rekap)
         Route::get('/rekap/berita-acara/{beritaAcara}/edit', [\App\Http\Controllers\UjianRekapController::class, 'editBa'])->name('rekap.ba.edit');
+        Route::get('/rekap/berita-acara/{beritaAcara}/cetak', [\App\Http\Controllers\UjianRekapController::class, 'cetakRuangBa'])->name('rekap.ba.cetak');
         Route::put('/rekap/berita-acara/{beritaAcara}', [\App\Http\Controllers\UjianRekapController::class, 'updateBa'])->name('rekap.ba.update');
         Route::delete('/rekap/berita-acara/{beritaAcara}', [\App\Http\Controllers\UjianRekapController::class, 'destroyBa'])->name('rekap.ba.destroy');
 

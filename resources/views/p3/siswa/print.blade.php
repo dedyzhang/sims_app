@@ -7,7 +7,7 @@
     <style>
         * { box-sizing: border-box; }
         body { font-family: "Times New Roman", Georgia, serif; color: #000; margin: 0; background:#e9edf3; }
-        .page { width: 210mm; min-height: 297mm; margin: 16px auto; padding: 14mm 16mm; background: #fff; box-shadow: 0 6px 24px rgba(0,0,0,.16); }
+        .page { width: 210mm; min-height: 297mm; margin: 16px auto; padding: 8mm 16mm 14mm; background: #fff; box-shadow: 0 6px 24px rgba(0,0,0,.16); }
 
         .kop { display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 5px double #000; padding-bottom: 6px; }
         .kop .logo { width: 85px; height: 85px; max-width: 90px; max-height: 90px; object-fit: contain; flex: 0 0 85px; }

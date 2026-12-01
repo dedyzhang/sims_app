@@ -216,6 +216,18 @@ class UjianRekapTest extends TestCase
         $this->assertSame(3, UjianSesi::count());
     }
 
+    /** Laporan FL 01-12-2026: Rekap & cetaknya urut "Ruang 1, Ruang 2, … Ruang 10", bukan "1, 10, 2". */
+    public function test_rekap_urut_ruangan_alami(): void
+    {
+        $this->ruangan->update(['nama' => 'Ruang 1 Kenari']);
+        UjianRuangan::create(['id_ujian_paket' => $this->paket->uuid, 'nama' => 'Ruang 10 Elang']);
+        UjianRuangan::create(['id_ujian_paket' => $this->paket->uuid, 'nama' => 'Ruang 2 Merpati']);
+
+        $this->actingAs($this->admin)->get(route('ujian.rekap.index', ['tanggal' => now()->toDateString(), 'paket_id' => $this->paket->uuid]))
+            ->assertOk()
+            ->assertSeeInOrder(['Ruang 1 Kenari', 'Ruang 2 Merpati', 'Ruang 10 Elang']);
+    }
+
     // ===== Edit / hapus BA dari Rekap (permintaan FL 30-11-2026) =====
 
     private function buatGuru(string $username, string $nama): \App\Models\Guru
@@ -333,12 +345,267 @@ class UjianRekapTest extends TestCase
             ->assertOk()->assertSee('IPA Rekap')->assertSee('Belum ada data');
     }
 
+    /**
+     * Permintaan FL 01-12-2026: BA yg terbentuk otomatis dari scan QR pengawas belum berisi angka
+     * → di halaman Edit, Jumlah Hadir/Tidak Hadir terisi otomatis dari daftar hadir ujian.
+     */
+    public function test_edit_ba_tanpa_angka_terisi_otomatis_dari_daftar_hadir(): void
+    {
+        $ujian = \App\Models\Ujian::create([
+            'id_pelajaran' => \App\Models\Pelajaran::create(['nama' => 'IPS Rekap', 'kkm' => 75])->uuid,
+            'created_by' => $this->admin->uuid, 'id_ujian_paket' => $this->paket->uuid,
+            'judul' => 'PAS IPS Kelas 7', 'jenis' => 'pas', 'target_nilai' => 'pas', 'durasi_menit' => 60,
+        ]);
+        $kelas7 = Kelas::create(['tingkat' => 7, 'kelas' => 'H']);
+        $kelas9 = Kelas::create(['tingkat' => 9, 'kelas' => 'H']);
+        $ujianKelas = \App\Models\UjianKelas::create(['id_ujian' => $ujian->uuid, 'id_kelas' => $kelas7->uuid, 'token_masuk' => 'IPS7']);
+        $sesi = UjianSesi::create(['id_ujian_paket' => $this->paket->uuid, 'tanggal' => now()->toDateString(), 'jam_mulai' => '08:00', 'jam_selesai' => '10:00']);
+        \App\Models\UjianJadwal::create([
+            'id_ujian_paket' => $this->paket->uuid, 'id_ujian' => $ujian->uuid, 'id_sesi' => $sesi->uuid,
+            'tanggal' => now()->toDateString(), 'jam_mulai' => '08:00', 'jam_selesai' => '10:00',
+        ]);
+
+        $peserta = function (string $username, Kelas $kelas): array {
+            $user = User::create(['username' => $username, 'password' => Hash::make('rahasia123'), 'access' => 'siswa']);
+            $siswa = Siswa::create(['id_login' => $user->uuid, 'id_kelas' => $kelas->uuid, 'nama' => ucfirst($username), 'nis' => (string) random_int(1000, 9999), 'jk' => 'L', 'face_descriptor' => [0.1, 0.2]]);
+            $this->ruangan->peserta()->create(['id_siswa' => $siswa->uuid]);
+
+            return [$user, $siswa];
+        };
+        [, $siswaScan] = $peserta('ips_scan', $kelas7);       // scan QR → hadir
+        [$userMulai] = $peserta('ips_mulai', $kelas7);        // tak scan, tapi sudah mulai ujian → hadir
+        $peserta('ips_absen', $kelas7);                       // tak datang
+        $peserta('ips_kelas_lain', $kelas9);                  // kelasnya tak ikut ujian ini → tak dihitung
+        UjianDaftarHadir::create(['id_ruangan' => $this->ruangan->uuid, 'id_sesi' => $sesi->uuid, 'id_siswa' => $siswaScan->uuid, 'tanggal' => now()->toDateString(), 'status' => 'hadir']);
+        \App\Models\UjianAttempt::create(['id_ujian_kelas' => $ujianKelas->uuid, 'id_siswa' => $userMulai->uuid, 'urutan_soal' => [], 'urutan_opsi' => [], 'status' => \App\Models\UjianAttempt::STATUS_IN_PROGRESS]);
+
+        // BA dari scan QR pengawas: belum berisi angka.
+        $ba = UjianBeritaAcara::create(['id_ruangan' => $this->ruangan->uuid, 'id_sesi' => $sesi->uuid, 'tanggal' => now()->toDateString()]);
+
+        $this->actingAs($this->admin)->get(route('ujian.rekap.ba.edit', $ba))
+            ->assertOk()
+            ->assertSee('name="jumlah_hadir" value="2"', false)
+            ->assertSee('name="jumlah_tidak_hadir" value="1"', false)
+            ->assertSee('peserta seharusnya');
+
+        // BA yg SUDAH berisi angka dari guru tetap menampilkan angka guru, bukan hitungan otomatis.
+        $ba->update(['jumlah_hadir' => 3, 'jumlah_tidak_hadir' => 0]);
+        $this->actingAs($this->admin)->get(route('ujian.rekap.ba.edit', $ba))
+            ->assertOk()
+            ->assertSee('name="jumlah_hadir" value="3"', false)
+            ->assertSee('name="jumlah_tidak_hadir" value="0"', false);
+    }
+
+    /** Tangkap data yg dikirim ke partial cetak (teks PDF tak bisa di-assert langsung). */
+    private function tangkapPartial(string $view): \ArrayObject
+    {
+        $tangkapan = new \ArrayObject();
+        \Illuminate\Support\Facades\View::composer($view, function ($v) use ($tangkapan) {
+            $tangkapan->append($v->getData());
+        });
+
+        return $tangkapan;
+    }
+
+    /** Permintaan FL 01-12-2026: tombol cetak satu ruang — BA + Daftar Hadir dalam satu PDF. */
+    public function test_cetak_satu_ruang_berisi_berita_acara_dan_daftar_hadir(): void
+    {
+        ['ba' => $ba, 'sesi' => $sesi, 'siswa' => $siswa] = $this->buatBaIsianGuru();
+        $this->ruangan->peserta()->create(['id_siswa' => $siswa->uuid]);
+        $baTangkap = $this->tangkapPartial('ujian.ruangan._beritaAcaraBody');
+        $dhTangkap = $this->tangkapPartial('ujian.ruangan._hadirBody');
+
+        $this->actingAs($this->admin)->get(route('ujian.rekap.ba.cetak', $ba))
+            ->assertOk()->assertHeader('content-type', 'application/pdf');
+
+        $this->assertCount(1, $baTangkap);
+        $this->assertCount(1, $dhTangkap);
+        $this->assertSame($ba->uuid, $baTangkap[0]['beritaAcara']->uuid);
+        $this->assertSame($sesi->uuid, $dhTangkap[0]['sesi']->uuid);
+        $this->assertSame('hadir', $dhTangkap[0]['hadirBySiswa']->get($siswa->uuid)?->status);
+        $html = view('ujian.ruangan._hadirBody', $dhTangkap[0])->render();
+        $this->assertStringContainsString('Siswa Rekap BA', $html);
+    }
+
+    public function test_rekap_aksi_berupa_ikon_dengan_tombol_cetak(): void
+    {
+        ['ba' => $ba] = $this->buatBaIsianGuru();
+
+        $res = $this->actingAs($this->admin)->get(route('ujian.rekap.index', ['tanggal' => now()->toDateString(), 'paket_id' => $this->paket->uuid]));
+        $res->assertOk();
+        $res->assertSee(route('ujian.rekap.ba.cetak', $ba), false);
+        $res->assertSee('aria-label="Cetak Berita Acara dan Daftar Hadir"', false);
+        $res->assertSee('aria-label="Edit Berita Acara"', false);
+        $res->assertSee('aria-label="Hapus Berita Acara"', false);
+        $res->assertDontSee('</i> Edit', false);
+        $res->assertDontSee('</i> Hapus', false);
+    }
+
+    /** Permintaan FL 01-12-2026: cetak massal Daftar Hadir cukup sesi yg BA-nya sudah diisi. */
+    public function test_cetak_massal_daftar_hadir_hanya_sesi_yang_ba_nya_diisi(): void
+    {
+        ['sesi' => $sesiDiisi] = $this->buatBaIsianGuru();
+        // Sesi kedua terjadwal di hari yg sama, BA-nya BELUM diisi.
+        $ujianLain = \App\Models\Ujian::create([
+            'id_pelajaran' => \App\Models\Pelajaran::create(['nama' => 'Seni Rekap', 'kkm' => 75])->uuid,
+            'created_by' => $this->admin->uuid, 'id_ujian_paket' => $this->paket->uuid,
+            'judul' => 'PAS Seni', 'jenis' => 'pas', 'target_nilai' => 'pas', 'durasi_menit' => 60,
+        ]);
+        $sesiKosong = UjianSesi::create(['id_ujian_paket' => $this->paket->uuid, 'tanggal' => now()->toDateString(), 'jam_mulai' => '10:30', 'jam_selesai' => '12:00', 'label' => '2']);
+        \App\Models\UjianJadwal::create([
+            'id_ujian_paket' => $this->paket->uuid, 'id_ujian' => $ujianLain->uuid, 'id_sesi' => $sesiKosong->uuid,
+            'tanggal' => now()->toDateString(), 'jam_mulai' => '10:30', 'jam_selesai' => '12:00',
+        ]);
+        $dhTangkap = $this->tangkapPartial('ujian.ruangan._hadirBody');
+
+        $this->actingAs($this->admin)->get(route('ujian.rekap.cetakBulkDh', ['tanggal' => now()->toDateString(), 'paket_id' => $this->paket->uuid]))
+            ->assertOk()->assertHeader('content-type', 'application/pdf');
+
+        $this->assertCount(1, $dhTangkap);
+        $this->assertSame($sesiDiisi->uuid, $dhTangkap[0]['sesi']->uuid);
+    }
+
+    public function test_cetak_massal_daftar_hadir_tanpa_ba_sama_sekali_beri_pesan(): void
+    {
+        $ujian = \App\Models\Ujian::create([
+            'id_pelajaran' => \App\Models\Pelajaran::create(['nama' => 'Prakarya Rekap', 'kkm' => 75])->uuid,
+            'created_by' => $this->admin->uuid, 'id_ujian_paket' => $this->paket->uuid,
+            'judul' => 'PAS Prakarya', 'jenis' => 'pas', 'target_nilai' => 'pas', 'durasi_menit' => 60,
+        ]);
+        $sesi = UjianSesi::create(['id_ujian_paket' => $this->paket->uuid, 'tanggal' => now()->toDateString(), 'jam_mulai' => '08:00', 'jam_selesai' => '09:00']);
+        \App\Models\UjianJadwal::create([
+            'id_ujian_paket' => $this->paket->uuid, 'id_ujian' => $ujian->uuid, 'id_sesi' => $sesi->uuid,
+            'tanggal' => now()->toDateString(), 'jam_mulai' => '08:00', 'jam_selesai' => '09:00',
+        ]);
+
+        $this->actingAs($this->admin)
+            ->from(route('ujian.rekap.index'))
+            ->get(route('ujian.rekap.cetakBulkDh', ['tanggal' => now()->toDateString(), 'paket_id' => $this->paket->uuid]))
+            ->assertRedirect(route('ujian.rekap.index'))
+            ->assertSessionHas('error');
+    }
+
+    /**
+     * Permintaan FL 01-12-2026: Cetak Semua DH dulu mengambil daftar hadir 1 query per ruangan ×
+     * sesi (20 ruang × 3 sesi = 60 query). Kini diambil sekaligus lalu dipilah per ruangan —
+     * jumlah query TETAP walau ruangan bertambah, dan status siswa tetap per sesi (tak tercampur).
+     */
+    public function test_cetak_massal_daftar_hadir_query_tetap_walau_ruangan_banyak(): void
+    {
+        $hariIni = now()->toDateString();
+        $ujian = \App\Models\Ujian::create([
+            'id_pelajaran' => \App\Models\Pelajaran::create(['nama' => 'Bahasa Rekap', 'kkm' => 75])->uuid,
+            'created_by' => $this->admin->uuid, 'id_ujian_paket' => $this->paket->uuid,
+            'judul' => 'PAS Bahasa', 'jenis' => 'pas', 'target_nilai' => 'pas', 'durasi_menit' => 60,
+        ]);
+        $sesi1 = UjianSesi::create(['id_ujian_paket' => $this->paket->uuid, 'tanggal' => $hariIni, 'jam_mulai' => '08:00', 'jam_selesai' => '10:00', 'label' => '1']);
+        $sesi2 = UjianSesi::create(['id_ujian_paket' => $this->paket->uuid, 'tanggal' => $hariIni, 'jam_mulai' => '10:30', 'jam_selesai' => '12:00', 'label' => '2']);
+        foreach ([$sesi1, $sesi2] as $s) {
+            \App\Models\UjianJadwal::create([
+                'id_ujian_paket' => $this->paket->uuid, 'id_ujian' => $ujian->uuid, 'id_sesi' => $s->uuid,
+                'tanggal' => $hariIni, 'jam_mulai' => $s->jam_mulai, 'jam_selesai' => $s->jam_selesai,
+            ]);
+        }
+
+        $kelas = Kelas::create(['tingkat' => 8, 'kelas' => 'Q']);
+        $buatSiswa = function (string $username, string $nis) use ($kelas) {
+            $user = User::create(['username' => $username, 'password' => Hash::make('rahasia123'), 'access' => 'siswa']);
+            return Siswa::create(['id_login' => $user->uuid, 'id_kelas' => $kelas->uuid, 'nama' => ucfirst($username), 'nis' => $nis, 'jk' => 'L', 'face_descriptor' => [0.1, 0.2]]);
+        };
+
+        $ruanganList = collect([$this->ruangan]);
+        for ($i = 2; $i <= 5; $i++) {
+            $ruanganList->push(UjianRuangan::create(['id_ujian_paket' => $this->paket->uuid, 'nama' => "Ruang Rekap $i"]));
+        }
+        $siswaDiRuang = [];
+        foreach ($ruanganList as $i => $r) {
+            $siswa = $buatSiswa("siswa_dh_massal_$i", (string) (8800 + $i));
+            $r->peserta()->create(['id_siswa' => $siswa->uuid]);
+            $siswaDiRuang[$r->uuid] = $siswa->uuid;
+            // Siswa yg sama: HADIR di sesi 1, IZIN di sesi 2 — tak boleh tertukar di cetakan.
+            foreach ([[$sesi1, 'hadir'], [$sesi2, 'izin']] as [$s, $status]) {
+                UjianBeritaAcara::create(['id_ruangan' => $r->uuid, 'id_sesi' => $s->uuid, 'tanggal' => $hariIni]);
+                UjianDaftarHadir::create(['id_ruangan' => $r->uuid, 'id_sesi' => $s->uuid, 'id_siswa' => $siswa->uuid, 'tanggal' => $hariIni, 'status' => $status]);
+            }
+        }
+
+        // Entri manual lama (sesi tanpa jadwal) di ruang 1: daftar hadir tanpa id_sesi → dibaca per tanggal.
+        $sesiLama = UjianSesi::create(['id_ujian_paket' => $this->paket->uuid, 'tanggal' => $hariIni, 'jam_mulai' => '13:00', 'jam_selesai' => '14:00', 'label' => 'Ad-hoc']);
+        UjianBeritaAcara::create(['id_ruangan' => $this->ruangan->uuid, 'id_sesi' => $sesiLama->uuid, 'tanggal' => $hariIni]);
+        $siswaLama = $buatSiswa('siswa_dh_lama', '8899');
+        $this->ruangan->peserta()->create(['id_siswa' => $siswaLama->uuid]);
+        UjianDaftarHadir::create(['id_ruangan' => $this->ruangan->uuid, 'id_sesi' => null, 'id_siswa' => $siswaLama->uuid, 'tanggal' => $hariIni, 'status' => 'sakit']);
+        // BA tanpa sesi sama sekali di ruang 2 → juga dibaca per tanggal.
+        $ruang2 = $ruanganList[1];
+        UjianBeritaAcara::create(['id_ruangan' => $ruang2->uuid, 'id_sesi' => null, 'tanggal' => $hariIni]);
+
+        $dhTangkap = $this->tangkapPartial('ujian.ruangan._hadirBody');
+        $queryDaftarHadir = 0;
+        \Illuminate\Support\Facades\DB::listen(function ($q) use (&$queryDaftarHadir) {
+            if (str_contains($q->sql, 'ujian_daftar_hadir')) {
+                $queryDaftarHadir++;
+            }
+        });
+
+        $this->actingAs($this->admin)->get(route('ujian.rekap.cetakBulkDh', ['tanggal' => $hariIni, 'paket_id' => $this->paket->uuid]))
+            ->assertOk()->assertHeader('content-type', 'application/pdf');
+
+        // 1 utk semua sesi terjadwal + 1 utk entri per-tanggal — bukan 1 per ruangan × sesi (dulu 13 di sini).
+        $this->assertLessThanOrEqual(2, $queryDaftarHadir);
+
+        // 5 ruang × 2 sesi + 1 sesi lama (ruang 1) + 1 BA tanpa sesi (ruang 2).
+        $this->assertCount(12, $dhTangkap);
+        $perSesi = ['hadir' => 0, 'izin' => 0];
+        foreach ($dhTangkap as $data) {
+            $hadir = $data['hadirBySiswa'];
+            if ($data['sesi']?->uuid === $sesi1->uuid || $data['sesi']?->uuid === $sesi2->uuid) {
+                $harus = $data['sesi']->uuid === $sesi1->uuid ? 'hadir' : 'izin';
+                $this->assertCount(1, $hadir, 'Daftar hadir sesi terjadwal hanya berisi siswa ruangan & sesi itu.');
+                $this->assertSame($harus, $hadir->get($siswaDiRuang[$data['ruangan']->uuid])?->status);
+                $perSesi[$harus]++;
+            } elseif ($data['sesi']?->uuid === $sesiLama->uuid) {
+                $this->assertSame($this->ruangan->uuid, $data['ruangan']->uuid);
+                $this->assertSame('sakit', $hadir->get($siswaLama->uuid)?->status);
+            } else {
+                $this->assertTrue($data['isAdhoc']);
+                $this->assertSame($ruang2->uuid, $data['ruangan']->uuid);
+                $this->assertTrue($hadir->has($siswaDiRuang[$ruang2->uuid]));
+                $this->assertFalse($hadir->has($siswaLama->uuid), 'Data ruangan lain tak boleh ikut.');
+            }
+        }
+        $this->assertSame(['hadir' => 5, 'izin' => 5], $perSesi);
+    }
+
+    /** Entri manual lama: daftar hadirnya tersimpan tanpa id_sesi → dihitung per tanggal BA. */
+    public function test_kehadiran_ba_entri_manual_lama_dibaca_per_tanggal(): void
+    {
+        $kelas = Kelas::create(['tingkat' => 7, 'kelas' => 'L']);
+        $ujian = \App\Models\Ujian::create([
+            'id_pelajaran' => \App\Models\Pelajaran::create(['nama' => 'Mandarin Rekap', 'kkm' => 75])->uuid,
+            'created_by' => $this->admin->uuid, 'id_ujian_paket' => $this->paket->uuid,
+            'judul' => 'PAS Mandarin 7', 'jenis' => 'pas', 'target_nilai' => 'pas', 'durasi_menit' => 60,
+        ]);
+        \App\Models\UjianKelas::create(['id_ujian' => $ujian->uuid, 'id_kelas' => $kelas->uuid, 'token_masuk' => 'MDR7']);
+        $sesiLama = UjianSesi::create(['id_ujian_paket' => $this->paket->uuid, 'tanggal' => now()->toDateString(), 'jam_mulai' => '13:00', 'jam_selesai' => '14:00', 'label' => 'Ad-hoc']);
+        $ba = UjianBeritaAcara::create(['id_ruangan' => $this->ruangan->uuid, 'id_sesi' => $sesiLama->uuid, 'tanggal' => now()->toDateString()]);
+        $ba->ujianList()->sync([$ujian->uuid]);
+
+        $user = User::create(['username' => 'siswa_mdr_lama', 'password' => Hash::make('rahasia123'), 'access' => 'siswa']);
+        $siswa = Siswa::create(['id_login' => $user->uuid, 'id_kelas' => $kelas->uuid, 'nama' => 'Siswa Mandarin', 'nis' => '7703', 'jk' => 'L', 'face_descriptor' => [0.1, 0.2]]);
+        $this->ruangan->peserta()->create(['id_siswa' => $siswa->uuid]);
+        UjianDaftarHadir::create(['id_ruangan' => $this->ruangan->uuid, 'id_sesi' => null, 'id_siswa' => $siswa->uuid, 'tanggal' => now()->toDateString(), 'status' => 'hadir']);
+
+        $hasil = app(\App\Services\KehadiranBeritaAcara::class)->hitung($ba->fresh());
+        $this->assertSame(['seharusnya' => 1, 'hadir' => 1, 'tidak_hadir' => 0], $hasil);
+    }
+
     public function test_guru_biasa_tidak_bisa_mengedit_atau_menghapus_ba(): void
     {
         ['ba' => $ba, 'ujian7' => $ujian7] = $this->buatBaIsianGuru();
         $guruUser = User::create(['username' => 'guru_biasa_rekap', 'password' => Hash::make('rahasia123'), 'access' => 'guru']);
 
         $this->actingAs($guruUser)->get(route('ujian.rekap.ba.edit', $ba))->assertForbidden();
+        $this->actingAs($guruUser)->get(route('ujian.rekap.ba.cetak', $ba))->assertForbidden();
         $this->actingAs($guruUser)->put(route('ujian.rekap.ba.update', $ba), ['id_ujian' => [$ujian7->uuid], 'catatan_kejadian' => 'Diubah guru lain.'])->assertForbidden();
         $this->actingAs($guruUser)->delete(route('ujian.rekap.ba.destroy', $ba))->assertForbidden();
 

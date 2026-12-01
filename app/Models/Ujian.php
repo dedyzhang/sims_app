@@ -232,6 +232,18 @@ class Ujian extends Model
         return $this->hasMany(UjianKelas::class, 'id_ujian', 'uuid');
     }
 
+    /**
+     * Sudah ada siswa yg sedang/sudah mengerjakan (attempt in_progress/submitted/dinilai)?
+     * Attempt DIBATALKAN (reset guru) tak dihitung. Dipakai utk mengunci perubahan soal
+     * (UjianSoalController, bug PAS019 01-12-2026) — SATU query EXISTS (subquery, tanpa memuat data).
+     */
+    public function sudahDikerjakan(): bool
+    {
+        return UjianAttempt::whereIn('id_ujian_kelas', $this->kelas()->select('uuid'))
+            ->whereIn('status', [UjianAttempt::STATUS_IN_PROGRESS, UjianAttempt::STATUS_SUBMITTED, UjianAttempt::STATUS_DINILAI])
+            ->exists();
+    }
+
     public function susulans()
     {
         return $this->hasMany(UjianSusulan::class, 'id_ujian', 'uuid');

@@ -8,7 +8,7 @@
         * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         @page {
             size: A4 portrait;
-            margin: 14mm 15mm 15mm 15mm;
+            margin: 7mm 15mm 15mm 15mm; /* atas dikurangi (permintaan FL 01-12-2026): kop surat tak terlalu turun */
         }
 
         body {

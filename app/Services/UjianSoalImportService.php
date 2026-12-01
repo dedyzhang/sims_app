@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Ujian;
 use App\Models\UjianSoal;
 use App\Models\UjianSoalOpsi;
+use App\Support\MatchText;
 use App\Support\RichText;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -101,7 +102,8 @@ class UjianSoalImportService
             $poin = isset($s['poin']) && is_numeric($s['poin']) ? max(1, (int) $s['poin']) : 1;
             $skorMode = ($s['skor_mode'] ?? 'all_or_nothing') === 'proporsional' ? 'proporsional' : 'all_or_nothing';
             $penjelasan = !empty($s['penjelasan']) ? RichText::clean($s['penjelasan']) : null;
-            $meta = is_array($s['meta'] ?? null) ? $s['meta'] : null;
+            // Pasangan match dari JSON dulu disimpan MENTAH (sumber HTML Word di DB, bug PAS019 01-12-2026).
+            $meta = MatchText::bersihkanMeta(is_array($s['meta'] ?? null) ? $s['meta'] : null, $tipe);
 
             $opsi = [];
             if (in_array($tipe, ['mcq', 'mcq_complex', 'true_false'], true) && !empty($s['opsi']) && is_array($s['opsi'])) {
@@ -157,7 +159,7 @@ class UjianSoalImportService
                     'teks_soal'  => $s->teks_soal,
                     'poin'       => $s->poin,
                     'urutan'     => $urutan,
-                    'meta'       => $s->meta,
+                    'meta'       => MatchText::bersihkanMeta($s->meta, $s->tipe),
                     'penjelasan' => $s->penjelasan,
                     'skor_mode'  => $s->skor_mode,
                 ]);
@@ -323,8 +325,8 @@ class UjianSoalImportService
 
                     if ($kiri !== '' && $kanan !== '') {
                         $pairs[] = [
-                            'left'  => RichText::clean($kiri),
-                            'right' => RichText::clean($kanan),
+                            'left'  => MatchText::bersihkanHtml($kiri),
+                            'right' => MatchText::bersihkanHtml($kanan),
                         ];
                     }
                 }

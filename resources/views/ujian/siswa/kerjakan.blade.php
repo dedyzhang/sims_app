@@ -22,6 +22,7 @@
         soal: {{ Js::from($soalTampil) }},
         jawabanAwal: {{ Js::from($initJawaban) }},
         batasWaktu: {{ Js::from($attempt->batas_waktu_pada?->toIso8601String()) }},
+        waktuServer: {{ \App\Http\Controllers\UjianSiswaController::waktuServerMs() }},
         urlJawab: {{ Js::from(route('ujian.siswa.jawab', [$ujian, $attempt])) }},
         urlSinkronBatch: {{ Js::from(route('ujian.siswa.sinkronBatch', [$ujian, $attempt])) }},
         urlStatus: {{ Js::from(route('ujian.siswa.status', [$ujian, $attempt])) }},
@@ -56,6 +57,9 @@
         <div class="min-w-0">
             <p class="text-xs text-slate-400 truncate">{{ $ujian->judul }}</p>
             <p class="text-[11px]" x-show="simpanStatus" x-text="simpanStatus" :class="simpanError ? 'text-rose-500' : 'text-emerald-500'"></p>
+            {{-- Jam perangkat beda ≥2 menit dari server: beri tahu (pengawas bisa membetulkan jamnya). Sisa waktu tetap benar. --}}
+            <p class="text-[11px] text-amber-600 dark:text-amber-400" x-show="selisihJamMenit >= 2" x-cloak
+               x-text="'Jam perangkat tidak sesuai (selisih ' + selisihJamMenit + ' menit) — sisa waktu mengikuti jam server'"></p>
         </div>
         <div class="flex items-center gap-1.5 font-mono font-bold text-sm px-3 py-1.5 rounded-lg flex-shrink-0"
              :class="sisaDetik <= 60 ? 'bg-rose-100 dark:bg-rose-950/40 text-rose-600' : 'bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200'">
@@ -330,16 +334,67 @@ function ujianKerjakan(cfg) {
         // Server menolak sinkron secara FINAL (422: sudah dikumpulkan / waktu habis) — berhenti
         // mencoba, mengulang tak akan pernah berhasil.
         _sinkronDitutup: false,
+        // Sinkron terakhir ditolak VALIDASI (422 + `errors`) — mengirim ulang data yg sama pasti
+        // ditolak lagi, jadi kumpul() tak boleh menunggunya (siswa bisa terjebak tak bisa kumpul).
+        _sinkronDitolakValidasi: false,
         // Sinkron terakhir menjelang waktu habis sudah dikirim (lihat tickCountdown()).
         _flushAkhirDikirim: false,
         // Kumpul otomatis (waktu habis) yg gagal: dicoba ulang dgn jeda bertingkat, BUKAN tiap
         // detik spt dulu (dulu: 1 HP sampai 201 kali "kumpul" dlm beberapa menit).
         _kumpulGagalBeruntun: 0,
         pesanKumpul: '',
+        // Selisih jam server − jam perangkat (ms) & versi menitnya utk peringatan — lihat setelSelisihJam().
+        _selisihJam: 0,
+        selisihJamMenit: 0,
 
         triggerBlock() {
             this.loadingBlock = true;
             setTimeout(() => { this.loadingBlock = false; }, 1500);
+        },
+
+        /*
+         * Jam perangkat siswa bisa salah (jam komputer lab / HP yg diatur manual). Dulu hitung
+         * mundur = batas waktu − jam PERANGKAT, sehingga perangkat yg jamnya 1 jam kecepatan
+         * melihat sisa waktu 1 jam lebih sedikit & ujiannya terkumpul otomatis lebih awal
+         * (laporan FL 01-12-2026). Sekarang dipakai JAM SERVER: selisih server−perangkat dicatat
+         * saat halaman dimuat & dikoreksi lagi tiap sinkron berhasil, lalu dipakai sekarang().
+         */
+        setelSelisihJam(waktuServerMs, saatKirim) {
+            if (!Number.isFinite(waktuServerMs)) return;
+            let saatTerima = Date.now();
+            if (saatKirim) {
+                // Titik tengah perjalanan request ≈ saat server membaca jamnya.
+                saatTerima = (saatKirim + saatTerima) / 2;
+            } else {
+                // Halaman: pakai saat respons mulai diterima (lebih tepat dari saat skrip jalan).
+                try {
+                    const nav = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
+                    if (nav && nav.responseStart > 0 && performance.timeOrigin) {
+                        saatTerima = performance.timeOrigin + nav.responseStart;
+                    }
+                } catch (e) {}
+            }
+            this._selisihJam = waktuServerMs - saatTerima;
+            this.selisihJamMenit = Math.round(Math.abs(this._selisihJam) / 60000);
+        },
+
+        sekarang() {
+            return Date.now() + this._selisihJam;
+        },
+
+        // Timer sinkron batch berkala tiap 90–120 dtk (acak agar ratusan siswa tak serentak).
+        // Dulu 25–30 dtk: Hostinger membatasi 20 koneksi MySQL BARU per detik per akun, dan
+        // tiap sinkron = 1 koneksi baru → 600 siswa saja sudah ±20/dtk (log 30-11-2026).
+        // Jawaban tetap aman: tersimpan di perangkat seketika & dikirim lengkap saat Kumpulkan,
+        // pindah tab/tutup halaman, dan di 60 dtk terakhir.
+        mulaiTimerSinkron() {
+            clearInterval(this._syncTimer);
+            const syncIntervalMs = 90000 + Math.floor(Math.random() * 30000);
+            this._syncTimer = setInterval(() => {
+                if (Object.keys(this._dirtyQueue).length > 0) {
+                    this.flushPendingAnswers();
+                }
+            }, syncIntervalMs);
         },
         
         _statusHandle: null,
@@ -380,20 +435,10 @@ function ujianKerjakan(cfg) {
                 }
             } catch (e) {}
 
+            this.setelSelisihJam(cfg.waktuServer, null);
             this.tickCountdown();
             this._timerHandle = setInterval(() => this.tickCountdown(), 1000);
-
-            // Timer sinkron batch berkala tiap 90–120 dtk (acak agar ratusan siswa tak serentak).
-            // Dulu 25–30 dtk: Hostinger membatasi 20 koneksi MySQL BARU per detik per akun, dan
-            // tiap sinkron = 1 koneksi baru → 600 siswa saja sudah ±20/dtk (log 30-11-2026).
-            // Jawaban tetap aman: tersimpan di perangkat seketika & dikirim lengkap saat Kumpulkan,
-            // pindah tab/tutup halaman, dan di 60 dtk terakhir.
-            const syncIntervalMs = 90000 + Math.floor(Math.random() * 30000);
-            this._syncTimer = setInterval(() => {
-                if (Object.keys(this._dirtyQueue).length > 0) {
-                    this.flushPendingAnswers();
-                }
-            }, syncIntervalMs);
+            this.mulaiTimerSinkron();
 
             const syncFs = () => {
                 const on = !!(document.fullscreenElement || document.webkitFullscreenElement);
@@ -480,7 +525,7 @@ function ujianKerjakan(cfg) {
 
         tickCountdown() {
             if (!this.batasWaktu) return;
-            this.sisaDetik = Math.max(0, Math.round((this.batasWaktu - Date.now()) / 1000));
+            this.sisaDetik = Math.max(0, Math.round((this.batasWaktu - this.sekarang()) / 1000));
             // Kirim jawaban tertunda SEBELUM waktu habis: begitu lewat batas waktu, server menolak
             // sinkron (422 "Waktu ujian sudah habis"), jadi jawaban terakhir harus sudah terkirim.
             if (this.sisaDetik > 0 && this.sisaDetik <= 5 && !this._flushAkhirDikirim && Object.keys(this._dirtyQueue).length > 0) {
@@ -589,7 +634,7 @@ function ujianKerjakan(cfg) {
             }, tundaSinkron);
         },
 
-        async flushPendingAnswers(forceWait = false) {
+        async flushPendingAnswers(forceWait = false, maksPercobaan = null) {
             if (this.terkunci || this._sinkronDitutup) return;
             const keys = Object.keys(this._dirtyQueue);
             if (keys.length === 0) return;
@@ -606,11 +651,13 @@ function ujianKerjakan(cfg) {
             // Sinkron biasa cukup 1x percobaan — kalau gagal, TIDAK diulang rapat-rapat (dulu
             // 3x dgn jeda 0,35/0,7 dtk = makin membebani server yg sedang penuh); cukup tunggu
             // jeda acak lalu biarkan timer berkala mencoba lagi. Saat kumpul (forceWait) tetap
-            // dicoba s/d 3x krn siswa sedang menunggu hasilnya.
-            const maxPercobaan = forceWait ? 3 : 1;
+            // dicoba s/d 3x krn siswa sedang menunggu hasilnya — kecuali pemanggil membatasi
+            // (kumpul otomatis yg sedang DIULANG: 1x per putaran, jedanya sudah bertingkat).
+            const maxPercobaan = maksPercobaan ?? (forceWait ? 3 : 1);
             let success = false;
             for (let attempt = 0; attempt < maxPercobaan; attempt++) {
                 let res = null;
+                const saatKirim = Date.now();
                 try {
                     res = await fetch(cfg.urlSinkronBatch, {
                         method: 'POST',
@@ -626,6 +673,11 @@ function ujianKerjakan(cfg) {
                 }
 
                 if (res && res.ok) {
+                    // Koreksi ulang selisih jam perangkat dari jam server (lihat setelSelisihJam()).
+                    try {
+                        const data = await res.clone().json();
+                        if (data && data.waktu_server) this.setelSelisihJam(data.waktu_server, saatKirim);
+                    } catch (e) {}
                     keys.forEach(k => {
                         if (this._dirtyQueue[k] && this._dirtyQueue[k].id_soal === k) {
                             delete this._dirtyQueue[k];
@@ -635,6 +687,7 @@ function ujianKerjakan(cfg) {
                     this.simpanError = false;
                     this._syncJedaSampai = 0;
                     this._syncGagalBeruntun = 0;
+                    this._sinkronDitolakValidasi = false;
                     success = true;
                     break;
                 }
@@ -646,6 +699,8 @@ function ujianKerjakan(cfg) {
                     const errData = await res.clone().json().catch(() => ({}));
                     if (!errData.errors) {
                         this._sinkronDitutup = true;
+                    } else {
+                        this._sinkronDitolakValidasi = true;
                     }
                     break;
                 }
@@ -793,6 +848,11 @@ function ujianKerjakan(cfg) {
                 },
             });
         },
+        /** Salinan jawaban di perangkat HANYA dihapus bila semuanya sudah masuk server (FL 01-12-2026). */
+        hapusSimpananLokalBilaTersinkron() {
+            if (Object.keys(this._dirtyQueue).length > 0) return;
+            try { this._storage.removeItem(this._storageKey); } catch (e) {}
+        },
         /**
          * Penanganan gagal kumpul. Kumpul OTOMATIS (waktu habis) dulu memicu loop: gagal →
          * timer per-detik dinyalakan lagi → tickCountdown() melihat sisa 0 → kumpul lagi ~1 dtk
@@ -829,12 +889,30 @@ function ujianKerjakan(cfg) {
         },
 
         async kumpulkan(otomatis) {
-            // 1. Pastikan seluruh jawaban tertunda di dirtyQueue telah disinkronkan ke server.
-            //    Kumpul otomatis yg sedang DIULANG tak perlu sinkron lagi: waktu sudah habis, jadi
-            //    server pasti menolaknya — sinkron terakhir sudah dikirim menjelang batas waktu.
-            if (Object.keys(this._dirtyQueue).length > 0 && !(otomatis && this._kumpulGagalBeruntun > 0)) {
+            // 1. Jawaban tertunda (dirtyQueue) WAJIB masuk server dulu — kumpul TIDAK boleh jalan
+            //    selama sinkron gagal (FL 01-12-2026): attempt yg sudah terkumpul menolak sinkron,
+            //    jadi jawaban yg belum terkirim akan hilang. Pengecualian: server sudah menolak
+            //    sinkron secara FINAL (_sinkronDitutup: waktu habis / sudah dikumpulkan) — mengulang
+            //    tak mungkin berhasil, jadi kumpul tetap dilanjutkan (server juga punya cron
+            //    ujian:auto-submit). Jawaban di perangkat TIDAK dihapus selama belum tersinkron.
+            if (Object.keys(this._dirtyQueue).length > 0 && !this._sinkronDitutup) {
                 this.simpanStatus = 'Menyinkronkan jawaban akhir...';
-                await this.flushPendingAnswers(true);
+                this._sinkronDitolakValidasi = false;
+                // Kumpul otomatis yg sedang DIULANG (server sempat sibuk): cukup 1 sinkron per putaran
+                // (jeda 15→30→60 dtk dari gagalKumpul) — sama banyaknya dgn 1 "kumpul" per putaran dulu.
+                await this.flushPendingAnswers(true, (otomatis && this._kumpulGagalBeruntun > 0) ? 1 : null);
+                if (Object.keys(this._dirtyQueue).length > 0 && !this._sinkronDitutup && !this._sinkronDitolakValidasi && !this.terkunci) {
+                    // Timer hitung mundur dimatikan dulu — gagalKumpul() menyalakannya lagi (utk
+                    // kumpul manual), jadi tanpa ini akan ada 2 timer berjalan.
+                    clearInterval(this._timerHandle);
+                    this.simpanStatus = 'Jawaban belum terkirim — ujian belum dikumpulkan';
+                    this.simpanError = true;
+                    if (!otomatis) this.intentional = false;
+                    this.gagalKumpul(otomatis, 'Jawaban Belum Terkirim',
+                        'Sebagian jawaban Anda belum berhasil dikirim ke server (koneksi terganggu atau server sedang sibuk), jadi ujian BELUM dikumpulkan. Jawaban tetap aman di perangkat ini. Periksa koneksi, tunggu sebentar, lalu tekan Kumpulkan Ujian sekali lagi.',
+                        'orange');
+                    return;
+                }
             }
 
             // SENGAJA tak pakai kunci() di sini ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â kunci() menyalakan `terkunci` yg
@@ -859,11 +937,15 @@ function ujianKerjakan(cfg) {
             // Kumpul otomatis yg sedang DIULANG cukup 1 percobaan per putaran — jedanya sudah
             // diatur bertingkat oleh gagalKumpul().
             const maksPercobaan = (otomatis && this._kumpulGagalBeruntun > 0) ? 1 : 3;
+            let saatKirimKumpul = Date.now();
             for (let submitAttempt = 0; submitAttempt < maksPercobaan; submitAttempt++) {
                 try {
+                    saatKirimKumpul = Date.now();
                     res = await fetch(cfg.urlSubmit, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': this._csrf },
+                        // otomatis=true → server menolak (409) bila menurut JAM SERVER waktunya belum habis.
+                        body: JSON.stringify({ otomatis: !!otomatis }),
                     });
 
                     isWafBlock = res.status === 403 && !res.headers.get('content-type')?.includes('application/json');
@@ -892,6 +974,28 @@ function ujianKerjakan(cfg) {
                     throw new Error('Gagal menghubungi server.');
                 }
 
+                // 409 belum_habis: hitung mundur di perangkat ini terlalu cepat (jam perangkat salah).
+                // Server TIDAK mengumpulkan — samakan jam dgn server, tutup overlay, lanjutkan ujian.
+                if (res.status === 409) {
+                    let data = null;
+                    try { data = await res.json(); } catch (e) {}
+                    if (data && data.belum_habis) {
+                        this.setelSelisihJam(data.waktu_server, saatKirimKumpul);
+                        if (data.batas_waktu_pada) this.batasWaktu = new Date(data.batas_waktu_pada).getTime();
+                        this.mengumpulkan = false;
+                        this.mengumpulkanOtomatis = false;
+                        this.intentional = false;
+                        this._kumpulGagalBeruntun = 0;
+                        this._flushAkhirDikirim = false;
+                        this.pesanKumpul = '';
+                        this.simpanStatus = 'Waktu disesuaikan dengan jam server';
+                        this.tickCountdown();
+                        this._timerHandle = setInterval(() => this.tickCountdown(), 1000);
+                        this.mulaiTimerSinkron();
+                        return;
+                    }
+                }
+
                 // Server padat (408/429/5xx/508) ATAU 403 HTML (diblokir WAF/ModSecurity hosting)
                 if (serverSibuk) {
                     this.gagalKumpul(otomatis, 'Server Sedang Sibuk',
@@ -905,13 +1009,13 @@ function ujianKerjakan(cfg) {
                 }
                 
                 if (res.redirected) { 
-                    try { this._storage.removeItem(this._storageKey); } catch (e) {}
+                    this.hapusSimpananLokalBilaTersinkron();
                     window.location.href = res.url; 
                     return; 
                 }
                 
                 if (res.ok) {
-                    try { this._storage.removeItem(this._storageKey); } catch (e) {}
+                    this.hapusSimpananLokalBilaTersinkron();
                     try {
                         const data = await res.json();
                         if (data && data.redirect) {

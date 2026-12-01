@@ -130,7 +130,10 @@ class UjianSoal extends Model
             return in_array($item['opsi_uuid'], $jawaban->opsi_dipilih_multi ?? [], true);
         }
         if ($this->tipe === 'match') {
-            return ($jawaban->jawaban_pasangan[$item['left']] ?? null) === $item['right'];
+            // Teks ternormalisasi, bukan === — sama dgn UjianGrader::scoreMatch (bug PAS019 01-12-2026).
+            $peta = \App\Support\MatchText::petaJawaban($jawaban->jawaban_pasangan ?? []);
+
+            return \App\Support\MatchText::sama(\App\Support\MatchText::jawabanUntuk($peta, (string) $item['left']), (string) $item['right']);
         }
         return false;
     }

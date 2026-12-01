@@ -313,7 +313,12 @@ class UjianController extends Controller implements HasMiddleware
         $this->authorize('manage', $ujian);
         $ujian->load(['soal.opsi', 'pelajaran']);
 
-        return view('ujian.edit', compact('ujian'));
+        // Draf yg sudah dikerjakan siswa tetap TERKUNCI soalnya (bug PAS019 01-12-2026, lihat
+        // UjianSoalController::tolakBilaSudahDikerjakan) — dicek hanya utk draf (1 query EXISTS).
+        $soalTerkunci = $ujian->status === 'draft' && $ujian->sudahDikerjakan();
+        $bisaUbahSoal = $ujian->status === 'draft' && ! $soalTerkunci;
+
+        return view('ujian.edit', compact('ujian', 'soalTerkunci', 'bisaUbahSoal'));
     }
 
     /**

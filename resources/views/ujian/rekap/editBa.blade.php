@@ -54,14 +54,20 @@
                 <label class="block text-xs font-medium text-slate-500 mb-1">Jam Selesai Aktual</label>
                 <input type="time" name="jam_selesai_aktual" value="{{ old('jam_selesai_aktual', $ba->jam_selesai_aktual ? substr($ba->jam_selesai_aktual, 0, 5) : ($ba->sesi?->jam_selesai ? substr($ba->sesi->jam_selesai, 0, 5) : '')) }}" class="form-input">
             </div>
+            {{-- Kosong di BA (mis. BA terbentuk otomatis dari scan QR pengawas) → isi dari daftar hadir ujian. --}}
             <div>
                 <label class="block text-xs font-medium text-slate-500 mb-1">Jumlah Hadir</label>
-                <input type="number" min="0" name="jumlah_hadir" value="{{ old('jumlah_hadir', $ba->jumlah_hadir) }}" class="form-input">
+                <input type="number" min="0" name="jumlah_hadir" value="{{ old('jumlah_hadir', $ba->jumlah_hadir ?? $kehadiran['hadir']) }}" class="form-input">
             </div>
             <div>
                 <label class="block text-xs font-medium text-slate-500 mb-1">Jumlah Tidak Hadir</label>
-                <input type="number" min="0" name="jumlah_tidak_hadir" value="{{ old('jumlah_tidak_hadir', $ba->jumlah_tidak_hadir) }}" class="form-input">
+                <input type="number" min="0" name="jumlah_tidak_hadir" value="{{ old('jumlah_tidak_hadir', $ba->jumlah_tidak_hadir ?? $kehadiran['tidak_hadir']) }}" class="form-input">
             </div>
+            <p class="col-span-2 text-xs text-slate-400 -mt-1">
+                Daftar hadir ujian: <span class="font-semibold">{{ $kehadiran['hadir'] }}</span> hadir dari
+                <span class="font-semibold">{{ $kehadiran['seharusnya'] }}</span> peserta seharusnya
+                @if($ba->jumlah_hadir === null) — angka di atas terisi otomatis dari sini, sesuaikan bila perlu. @endif
+            </p>
         </div>
 
         <div>

@@ -254,6 +254,61 @@ class UjianBebanPuncakTest extends TestCase
         $this->actingAs($siswaLain)->postJson(route('ujian.siswa.submit', [$this->ujian, $attempt]))->assertForbidden();
     }
 
+    /**
+     * Laporan FL 01-12-2026: sebagian siswa melihat sisa waktu "cuma 1 jam / 15 menit" & ujiannya
+     * terkumpul otomatis lebih awal — jam perangkatnya kecepatan. Server menolak kumpul OTOMATIS
+     * yg menurut jam server belum waktunya, dan halaman memakai jam server (waktu_server).
+     */
+    public function test_kumpul_otomatis_ditolak_kalau_menurut_server_waktu_belum_habis(): void
+    {
+        $siswa = $this->buatSiswa('siswa_jam_hp_cepat');
+        $this->actingAs($siswa)->post(route('ujian.siswa.start', $this->ujian), ['token' => '1111']);
+        $attempt = UjianAttempt::where('id_siswa', $siswa->uuid)->firstOrFail();
+
+        $res = $this->actingAs($siswa)->postJson(route('ujian.siswa.submit', [$this->ujian, $attempt]), ['otomatis' => true]);
+        $res->assertStatus(409)->assertJson(['ok' => false, 'belum_habis' => true]);
+        $this->assertIsInt($res->json('waktu_server'));
+        $this->assertEqualsWithDelta(now()->valueOf(), $res->json('waktu_server'), 5000);
+        $this->assertSame(UjianAttempt::STATUS_IN_PROGRESS, $attempt->fresh()->status, 'tak boleh terkumpul');
+
+        // Tombol "Kumpulkan" MANUAL oleh siswa tetap diterima kapan pun.
+        $this->actingAs($siswa)->postJson(route('ujian.siswa.submit', [$this->ujian, $attempt]))
+            ->assertOk()->assertJsonStructure(['redirect']);
+        $this->assertNotSame(UjianAttempt::STATUS_IN_PROGRESS, $attempt->fresh()->status);
+    }
+
+    public function test_kumpul_otomatis_diterima_kalau_waktu_server_hampir_atau_sudah_habis(): void
+    {
+        $siswa = $this->buatSiswa('siswa_waktu_habis');
+        $this->actingAs($siswa)->post(route('ujian.siswa.start', $this->ujian), ['token' => '1111']);
+        $attempt = UjianAttempt::where('id_siswa', $siswa->uuid)->firstOrFail();
+
+        // Sisa 20 dtk menurut server (≤ toleransi 30 dtk) → diterima.
+        $attempt->update(['batas_waktu_pada' => now()->addSeconds(20)]);
+        $this->actingAs($siswa)->postJson(route('ujian.siswa.submit', [$this->ujian, $attempt]), ['otomatis' => true])
+            ->assertOk()->assertJsonStructure(['redirect']);
+        $this->assertNotSame(UjianAttempt::STATUS_IN_PROGRESS, $attempt->fresh()->status);
+    }
+
+    public function test_halaman_kerjakan_dan_sinkron_membawa_jam_server(): void
+    {
+        $siswa = $this->buatSiswa('siswa_jam_server');
+        $this->actingAs($siswa)->post(route('ujian.siswa.start', $this->ujian), ['token' => '1111']);
+        $attempt = UjianAttempt::where('id_siswa', $siswa->uuid)->firstOrFail();
+
+        $this->actingAs($siswa)->get(route('ujian.siswa.kerjakan', [$this->ujian, $attempt]))
+            ->assertOk()
+            ->assertSee('waktuServer:', false)
+            ->assertSee('Jam perangkat tidak sesuai', false)
+            ->assertSee('this.sekarang()', false);
+
+        $res = $this->actingAs($siswa)->postJson(route('ujian.siswa.sinkronBatch', [$this->ujian, $attempt]), [
+            'jawaban' => [['id_soal' => $this->ujian->soal()->first()->uuid, 'id_opsi_dipilih' => null]],
+        ]);
+        $res->assertOk();
+        $this->assertEqualsWithDelta(now()->valueOf(), $res->json('waktu_server'), 5000);
+    }
+
     public function test_respons_server_sibuk_membawa_retry_after(): void
     {
         Route::middleware('web')->get('/_uji/db-sibuk', function () {

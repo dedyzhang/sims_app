@@ -11,8 +11,8 @@ use Illuminate\Database\Eloquent\Model;
  * dicakup ada di relasi many-to-many `ujianList()`, dicetak sbg satu dokumen
  * gabungan (bukan banyak dokumen terpisah per mapel). Dokumen PERSISTEN, BUKAN
  * sekadar view cetak sekali pakai spt Rapat::cetak(). `id_guru_pengawas` otomatis
- * terisi dari siapa yg scan QR ruangan saat sesi itu aktif (lihat
- * UjianRuanganScanController::scan()), bisa dikoreksi manual lewat form.
+ * terisi dari guru PERTAMA yg scan QR ruangan saat sesi itu aktif (scan berikutnya tak
+ * menimpa — lihat UjianRuanganScanController::scan()), bisa dikoreksi manual lewat form.
  */
 class UjianBeritaAcara extends Model
 {

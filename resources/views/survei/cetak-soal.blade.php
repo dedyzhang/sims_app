@@ -13,7 +13,7 @@
 
         @page {
             size: A4 portrait;
-            margin: 12mm 14mm 14mm 14mm;
+            margin: 7mm 14mm 14mm 14mm; /* atas dikurangi (permintaan FL 01-12-2026): kop surat tak terlalu turun */
         }
 
         body {

@@ -282,20 +282,84 @@ class UjianRuanganScanTest extends TestCase
         ]);
     }
 
-    /** Guru KEDUA yg scan (mis. pergantian pengawas) — catatan pindah ke yg TERAKHIR scan. */
-    public function test_scan_guru_kedua_menimpa_pengawas_tercatat_dgn_yang_terbaru(): void
+    /**
+     * Guru KEDUA yg scan TIDAK menimpa pengawas yg sudah tersimpan (permintaan FL 01-12-2026 —
+     * dulu yg terakhir scan menimpa). Pergantian pengawas diubah lewat dropdown di Berita Acara.
+     */
+    public function test_scan_guru_kedua_tidak_menimpa_pengawas_yang_sudah_tersimpan(): void
     {
         $sesi = $this->beriJadwalHariIni();
         $guru1User = User::create(['username' => 'guru_scan_1', 'password' => Hash::make('rahasia123'), 'access' => 'guru']);
-        Guru::create(['id_login' => $guru1User->uuid, 'nama' => 'Guru Scan Satu', 'nik' => '9111100001', 'jk' => 'L', 'face_descriptor' => [0.1, 0.2]]);
+        $guru1 = Guru::create(['id_login' => $guru1User->uuid, 'nama' => 'Guru Scan Satu', 'nik' => '9111100001', 'jk' => 'L', 'face_descriptor' => [0.1, 0.2]]);
         $guru2User = User::create(['username' => 'guru_scan_2', 'password' => Hash::make('rahasia123'), 'access' => 'guru']);
-        $guru2 = Guru::create(['id_login' => $guru2User->uuid, 'nama' => 'Guru Scan Dua', 'nik' => '9222200002', 'jk' => 'L', 'face_descriptor' => [0.1, 0.2]]);
+        Guru::create(['id_login' => $guru2User->uuid, 'nama' => 'Guru Scan Dua', 'nik' => '9222200002', 'jk' => 'L', 'face_descriptor' => [0.1, 0.2]]);
 
         $this->actingAs($guru1User)->get(route('ujian.ruangan.scan', $this->ruangan));
-        $this->actingAs($guru2User)->get(route('ujian.ruangan.scan', $this->ruangan));
+        $this->actingAs($guru2User)->get(route('ujian.ruangan.scan', $this->ruangan))
+            ->assertRedirect(route('ujian.ruangan.monitor', $this->ruangan)); // tetap boleh masuk monitor
 
         $this->assertSame(1, \App\Models\UjianBeritaAcara::where('id_ruangan', $this->ruangan->uuid)->where('id_sesi', $sesi->uuid)->count());
-        $this->assertDatabaseHas('ujian_berita_acara', ['id_ruangan' => $this->ruangan->uuid, 'id_sesi' => $sesi->uuid, 'id_guru_pengawas' => $guru2->uuid]);
+        $this->assertDatabaseHas('ujian_berita_acara', ['id_ruangan' => $this->ruangan->uuid, 'id_sesi' => $sesi->uuid, 'id_guru_pengawas' => $guru1->uuid]);
+    }
+
+    /**
+     * Bug report FL 01-12-2026: pengawas sesi 2 datang lebih awal & scan saat sesi 1 MASIH
+     * berjalan (09:10) → nama pengawas di Berita Acara sesi 1 ikut berganti. Kini tetap.
+     */
+    public function test_scan_pengawas_sesi_2_saat_sesi_1_masih_berjalan_tak_mengubah_ba_sesi_1(): void
+    {
+        $admin = User::first();
+        $sesi = [];
+        foreach ([['Bahasa Indonesia', '08:00', '09:15', '1'], ['IPS', '09:25', '10:40', '2']] as [$mapel, $mulai, $selesai, $label]) {
+            $ujian = \App\Models\Ujian::create([
+                'id_pelajaran' => \App\Models\Pelajaran::create(['nama' => $mapel, 'kkm' => 75])->uuid,
+                'created_by' => $admin->uuid, 'id_ujian_paket' => $this->paket->uuid,
+                'judul' => "PAS $mapel", 'jenis' => 'pas', 'target_nilai' => 'pas', 'durasi_menit' => 60,
+            ]);
+            $sesi[$label] = UjianSesi::create(['id_ujian_paket' => $this->paket->uuid, 'tanggal' => now()->toDateString(), 'jam_mulai' => $mulai, 'jam_selesai' => $selesai, 'label' => $label]);
+            UjianJadwal::create([
+                'id_ujian_paket' => $this->paket->uuid, 'id_ujian' => $ujian->uuid, 'id_sesi' => $sesi[$label]->uuid,
+                'tanggal' => now()->toDateString(), 'jam_mulai' => $mulai, 'jam_selesai' => $selesai,
+            ]);
+        }
+        $userSesi1 = User::create(['username' => 'pengawas_sesi_1', 'password' => Hash::make('rahasia123'), 'access' => 'guru']);
+        $guruSesi1 = Guru::create(['id_login' => $userSesi1->uuid, 'nama' => 'Pengawas Sesi Satu', 'nik' => '9444400004', 'jk' => 'P', 'face_descriptor' => [0.1, 0.2]]);
+        $userSesi2 = User::create(['username' => 'pengawas_sesi_2', 'password' => Hash::make('rahasia123'), 'access' => 'guru']);
+        $guruSesi2 = Guru::create(['id_login' => $userSesi2->uuid, 'nama' => 'Pengawas Sesi Dua', 'nik' => '9555500005', 'jk' => 'L', 'face_descriptor' => [0.1, 0.2]]);
+        $pengawas = fn (string $label) => \App\Models\UjianBeritaAcara::where('id_ruangan', $this->ruangan->uuid)
+            ->where('id_sesi', $sesi[$label]->uuid)->value('id_guru_pengawas');
+
+        $this->travelTo(now()->setTime(8, 5));
+        $this->actingAs($userSesi1)->get(route('ujian.ruangan.scan', $this->ruangan))->assertRedirect();
+        $this->assertSame($guruSesi1->uuid, $pengawas('1'));
+
+        // Pengawas sesi 2 datang lebih awal — sesi 1 masih berjalan.
+        $this->travelTo(now()->setTime(9, 10));
+        $this->actingAs($userSesi2)->get(route('ujian.ruangan.scan', $this->ruangan))->assertRedirect();
+        $this->assertSame($guruSesi1->uuid, $pengawas('1'), 'Pengawas sesi 1 yg sudah tersimpan tak boleh berganti.');
+
+        // Scan lagi setelah sesi 2 mulai → tercatat di sesi 2; sesi 1 tetap.
+        $this->travelTo(now()->setTime(9, 30));
+        $this->actingAs($userSesi2)->get(route('ujian.ruangan.scan', $this->ruangan))->assertRedirect();
+        $this->assertSame($guruSesi2->uuid, $pengawas('2'));
+        $this->assertSame($guruSesi1->uuid, $pengawas('1'));
+    }
+
+    /** BA sesi aktif sudah ada tapi pengawasnya masih KOSONG (mis. dibuat dari form tanpa memilih) → scan mengisinya. */
+    public function test_scan_guru_mengisi_pengawas_ba_yang_masih_kosong(): void
+    {
+        $sesi = $this->beriJadwalHariIni();
+        \App\Models\UjianBeritaAcara::create(['id_ruangan' => $this->ruangan->uuid, 'id_sesi' => $sesi->uuid, 'tanggal' => now()->toDateString(), 'catatan_kejadian' => 'Isian awal.']);
+        $guruUser = User::create(['username' => 'guru_isi_kosong', 'password' => Hash::make('rahasia123'), 'access' => 'guru']);
+        $guru = Guru::create(['id_login' => $guruUser->uuid, 'nama' => 'Guru Isi Kosong', 'nik' => '9666600006', 'jk' => 'L', 'face_descriptor' => [0.1, 0.2]]);
+
+        $this->actingAs($guruUser)->get(route('ujian.ruangan.scan', $this->ruangan))->assertRedirect();
+
+        $this->assertSame(1, \App\Models\UjianBeritaAcara::where('id_ruangan', $this->ruangan->uuid)->where('id_sesi', $sesi->uuid)->count());
+        $this->assertDatabaseHas('ujian_berita_acara', [
+            'id_ruangan' => $this->ruangan->uuid, 'id_sesi' => $sesi->uuid,
+            'id_guru_pengawas' => $guru->uuid, 'catatan_kejadian' => 'Isian awal.',
+        ]);
     }
 
     /** Scan di luar jam SEMUA sesi hari ini (jadwal ada tapi jamnya sudah lewat) — no-op, tak bikin berita_acara sembarangan. */

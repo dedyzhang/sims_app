@@ -11,7 +11,7 @@
         .page {
             position: relative;
             width: 210mm; min-height: 297mm;
-            padding: 14mm 16mm;
+            padding: 8mm 16mm 14mm; /* atas dikurangi (permintaan FL 01-12-2026): kop surat tak terlalu turun */
             background: #fff;
             page-break-after: always;
         }

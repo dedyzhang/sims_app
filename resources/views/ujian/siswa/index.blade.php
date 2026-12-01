@@ -62,7 +62,7 @@
         @empty
         <div class="card p-10 text-center text-slate-400">
             <i data-lucide="file-check-2" class="w-10 h-10 mx-auto mb-2 opacity-30"></i>
-            <p class="text-sm font-medium">Belum ada ujian untuk kelas Anda.</p>
+            <p class="text-sm font-medium">Tidak ada ujian untuk kelas Anda hari ini.</p>
         </div>
         @endforelse
     </div>

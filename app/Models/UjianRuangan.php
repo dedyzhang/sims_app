@@ -27,6 +27,20 @@ class UjianRuangan extends Model
         return ['kapasitas' => 'integer'];
     }
 
+    /**
+     * Urutan ALAMI nama ruangan: "Ruang 1, Ruang 2, … Ruang 10" — bukan urutan huruf dari
+     * database (orderBy('nama')) yg menghasilkan "Ruang 1, Ruang 10, Ruang 2" (laporan FL 01-12-2026).
+     */
+    public static function urutkan(\Illuminate\Support\Collection $ruangan): \Illuminate\Support\Collection
+    {
+        return $ruangan->sortBy(fn ($r) => (string) $r->nama, SORT_NATURAL | SORT_FLAG_CASE)->values();
+    }
+
+    public static function bandingkanNama(?string $a, ?string $b): int
+    {
+        return strnatcasecmp((string) $a, (string) $b);
+    }
+
     public function paket()
     {
         return $this->belongsTo(UjianPaket::class, 'id_ujian_paket', 'uuid');

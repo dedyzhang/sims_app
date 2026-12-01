@@ -51,8 +51,10 @@ class UjianPaketTest extends TestCase
             'nama' => 'PAS Semester 1 2026/2027',
             'jenis' => 'pas',
             'id_semester' => $semester->id,
-            'tanggal_mulai' => '2026-12-01',
-            'tanggal_selesai' => '2026-12-10',
+            // Relatif thd hari ini: status paket otomatis 'berjalan' bila hari ini masuk rentangnya
+            // — dulu tanggal tetap 2026-12-01 → test ini mulai gagal sendiri tepat di tanggal itu.
+            'tanggal_mulai' => now()->addDays(10)->toDateString(),
+            'tanggal_selesai' => now()->addDays(20)->toDateString(),
         ]);
         $res->assertRedirect();
 

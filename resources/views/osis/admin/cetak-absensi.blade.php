@@ -9,7 +9,7 @@
 
         {{-- dompdf TIDAK menghormati box-sizing:border-box utk width — width di sini HARUS
              lebar KONTEN saja (170mm), bukan 210mm penuh (lihat catatan sama di beritaAcaraCetak). --}}
-        .page { width: 170mm; padding: 14mm 20mm; background: #fff; }
+        .page { width: 170mm; padding: 8mm 20mm 14mm; background: #fff; } /* atas dikurangi (permintaan FL 01-12-2026): kop surat tak terlalu turun */
 
         .kop { border-bottom: 3.5px double #000; padding-bottom: 8px; margin-bottom: 4mm; }
         .kop table { width: 100%; border-collapse: collapse; }

@@ -25,6 +25,15 @@ class UjianSiswaController extends Controller implements HasMiddleware
 {
     use RetriesOnDbBusy;
 
+    /** Kumpul otomatis diterima bila sisa waktu menurut server ≤ ini (detik) — lihat submit(). */
+    public const TOLERANSI_KUMPUL_OTOMATIS_DETIK = 30;
+
+    /** Jam server (epoch ms) — halaman ujian memakainya utk mengoreksi jam perangkat siswa yg salah. */
+    public static function waktuServerMs(): int
+    {
+        return (int) floor(microtime(true) * 1000);
+    }
+
     public static function middleware(): array
     {
         return [
@@ -121,26 +130,40 @@ class UjianSiswaController extends Controller implements HasMiddleware
                     ->flip();
             }
 
-            $ujianKelasList = $ujianKelasList->filter(function($uk) use ($siswa, $susulanIds, $paketSudahHadir) {
+            // Jadwal per ujian (SATU query) — dasar aturan "hanya ujian HARI INI" di bawah.
+            $jadwalPerUjian = \App\Models\UjianJadwal::whereIn('id_ujian', $ujianKelasList->pluck('id_ujian')->unique())
+                ->get(['id_ujian', 'tanggal'])->groupBy('id_ujian');
+
+            /*
+             * Permintaan FL 01-12-2026: siswa hanya melihat ujian HARI INI — dulu ujian hari-hari
+             * sebelumnya ikut tampil (aturan lama cuma menyembunyikan yg BELUM dibuka). Urutan:
+             *  1. Susulan yg tanggalnya hari ini → tampil (melewati aturan tanggal & scan QR).
+             *  2. Masih SEDANG dikerjakan (mis. dibuka kembali guru) → tetap tampil agar bisa dilanjutkan.
+             *  3. Ujian berjadwal → tampil HANYA di tanggal jadwalnya.
+             *     Ujian tanpa jadwal (mis. harian) → tampil selama hari ini masuk jendela buka–tutupnya.
+             *  4. Paket wajib scan QR → baru tampil setelah siswa scan QR ruangan hari ini.
+             */
+            $ujianKelasList = $ujianKelasList->filter(function ($uk) use ($susulanIds, $paketSudahHadir, $attempts, $jadwalPerUjian) {
                 $ujian = $uk->ujian;
-                if ($ujian && $ujian->id_ujian_paket) {
-                    $paket = $ujian->paket;
-                    
-                    if (in_array($ujian->uuid, $susulanIds)) {
-                        return true; // Susulan meng-override syarat jadwal & QR
-                    }
-
-                    // Kalau bukan susulan, terapkan aturan standar Paket
-                    if ($uk->dibuka_mulai && now()->startOfDay()->lt($uk->dibuka_mulai->startOfDay())) {
-                        return false;
-                    }
-
-                    if ($paket && $paket->wajib_scan_qr) {
-                        if (!$paketSudahHadir->has($paket->uuid)) {
-                            return false;
-                        }
-                    }
+                if (! $ujian) {
+                    return false;
                 }
+
+                if (in_array($ujian->uuid, $susulanIds)) {
+                    return true; // Susulan meng-override syarat jadwal & QR
+                }
+
+                $attempt = $attempts->get($uk->uuid);
+                $sedangDikerjakan = $attempt && $attempt->status === UjianAttempt::STATUS_IN_PROGRESS;
+                if (! $sedangDikerjakan && ! $this->ujianTampilHariIni($uk, $jadwalPerUjian->get($uk->id_ujian))) {
+                    return false;
+                }
+
+                $paket = $ujian->id_ujian_paket ? $ujian->paket : null;
+                if ($paket && $paket->wajib_scan_qr && ! $paketSudahHadir->has($paket->uuid)) {
+                    return false;
+                }
+
                 return true;
             });
 
@@ -156,6 +179,29 @@ class UjianSiswaController extends Controller implements HasMiddleware
 
             return view('ujian.siswa.index', compact('groupedUjianKelas', 'attempts', 'susulanIds'));
         });
+    }
+
+    /**
+     * Ujian ini tampil di daftar siswa HARI INI? Berjadwal → hanya di tanggal jadwalnya (besok
+     * muncul ujian besok). Tanpa jadwal → selama hari ini masuk jendela dibuka_mulai–dibuka_sampai
+     * (null = tak dibatasi). Susulan & ujian yg sedang dikerjakan ditangani pemanggil (index()).
+     */
+    private function ujianTampilHariIni(UjianKelas $uk, ?\Illuminate\Support\Collection $jadwal): bool
+    {
+        $hariIni = now()->toDateString();
+
+        if ($jadwal && $jadwal->isNotEmpty()) {
+            return $jadwal->contains(fn ($j) => $j->tanggal?->toDateString() === $hariIni);
+        }
+
+        if ($uk->dibuka_mulai && $uk->dibuka_mulai->toDateString() > $hariIni) {
+            return false;
+        }
+        if ($uk->dibuka_sampai && $uk->dibuka_sampai->toDateString() < $hariIni) {
+            return false;
+        }
+
+        return true;
     }
 
     public function gate(Request $request, Ujian $ujian)
@@ -586,7 +632,8 @@ class UjianSiswaController extends Controller implements HasMiddleware
                 );
             }
 
-            return response()->json(['ok' => true, 'count' => count($rows)]);
+            // waktu_server: halaman ujian mengoreksi selisih jam perangkat siswa tiap sinkron berhasil.
+            return response()->json(['ok' => true, 'count' => count($rows), 'waktu_server' => self::waktuServerMs()]);
         });
     }
 
@@ -624,6 +671,21 @@ class UjianSiswaController extends Controller implements HasMiddleware
 
             abort_if($attempt->isLocked(), 403, 'Ujian terkunci — hubungi guru/panitia untuk membuka kembali.');
             abort_unless($attempt->status === UjianAttempt::STATUS_IN_PROGRESS, 422, 'Ujian ini sudah dikumpulkan.');
+
+            // Kumpul OTOMATIS (hitung mundur di layar habis) ditolak kalau menurut JAM SERVER waktunya
+            // belum habis (sisa > 30 dtk). Laporan FL 01-12-2026: siswa dgn jam HP/komputer yg
+            // kecepatan (mis. +1 jam) melihat sisa waktu 1 jam lebih sedikit & ujiannya terkumpul
+            // otomatis lebih awal. Halaman menyesuaikan jamnya dari `waktu_server` lalu lanjut.
+            // Tombol "Kumpulkan" manual oleh siswa TIDAK terpengaruh.
+            if ($request->boolean('otomatis') && $attempt->batas_waktu_pada
+                && now()->lt($attempt->batas_waktu_pada->copy()->subSeconds(self::TOLERANSI_KUMPUL_OTOMATIS_DETIK))) {
+                return response()->json([
+                    'ok'               => false,
+                    'belum_habis'      => true,
+                    'batas_waktu_pada' => $attempt->batas_waktu_pada->toIso8601String(),
+                    'waktu_server'     => self::waktuServerMs(),
+                ], 409);
+            }
 
             DB::transaction(function () use ($attempt) {
                 $attempt = UjianAttempt::where('uuid', $attempt->uuid)->lockForUpdate()->first();

@@ -12,7 +12,7 @@
              SAJA (210mm kertas − 20mm×2 padding kiri/kanan = 170mm), BUKAN 210mm penuh,
              kalau tidak box totalnya jadi 250mm & overflow parah ke luar kertas. Height
              sengaja auto (tanpa min-height) — sama alasannya, biar tak overflow ke hal. 2. --}}
-        .page { width: 170mm; padding: 18mm 20mm; background: #fff; }
+        .page { width: 170mm; padding: 8mm 20mm 18mm; background: #fff; } /* atas 8mm (dulu 18mm): kop surat tak terlalu turun — permintaan FL 01-12-2026 */
 
         {{-- dompdf flexbox tak bisa diandalkan utk row 3-kolom (logo/ident/logo) —
              terbukti lewat render nyata: kedua logo malah numpuk vertikal di kiri,

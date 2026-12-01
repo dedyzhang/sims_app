@@ -93,15 +93,9 @@ class SoalValidator
                 abort(422, 'Pilihan Ganda Kompleks wajib punya minimal satu opsi benar.');
             }
         } elseif ($data['tipe'] === 'match') {
-            $validPairs = collect($data['pasangan'] ?? [])
-                ->map(fn ($p) => [
-                    'left'  => RichText::clean($p['kiri'] ?? $p['left'] ?? ''),
-                    'right' => RichText::clean($p['kanan'] ?? $p['right'] ?? ''),
-                ])
-                ->filter(fn ($p) => $p['left'] !== '' || $p['right'] !== '')
-                ->values();
-
-            $data['meta'] = ['pairs' => $validPairs->all()];
+            // MatchText::bersihkanHtml (bukan RichText::clean polos): sisa HTML Word dibuang TANPA
+            // menghilangkan spasi pemisah kata — teks tersimpan = persis yg dikirim ke siswa (bug PAS019).
+            $data['meta'] = MatchText::bersihkanMeta(['pairs' => $data['pasangan'] ?? []], 'match');
         } elseif ($data['tipe'] === 'essay' && !empty($data['kunci_esai'])) {
             $data['meta'] = ['kunci_jawaban' => $data['kunci_esai']];
         }

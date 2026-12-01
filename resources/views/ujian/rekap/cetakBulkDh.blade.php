@@ -7,7 +7,7 @@
         * { box-sizing: border-box; }
         body { font-family: "Times New Roman", Georgia, serif; color: #000; margin: 0; font-size: 12.5px; }
 
-        .page { width: 170mm; padding: 18mm 20mm; background: #fff; }
+        .page { width: 170mm; padding: 8mm 20mm 18mm; background: #fff; } /* atas 8mm (dulu 18mm): kop surat tak terlalu turun — permintaan FL 01-12-2026 */
 
         .kop { border-bottom: 3.5px double #000; padding-bottom: 8px; margin-bottom: 4mm; }
         .kop table { width: 100%; border-collapse: collapse; }

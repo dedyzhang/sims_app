@@ -6,6 +6,7 @@ use App\Models\Ujian;
 use App\Models\UjianAttempt;
 use App\Models\UjianJawaban;
 use App\Models\UjianSoal;
+use App\Support\MatchText;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -104,9 +105,13 @@ class UjianGrader
 
         $jawabanPasangan = $jawaban->jawaban_pasangan ?? [];
         $dijawab = !empty($jawabanPasangan);
+        // Dicocokkan lewat teks TERNORMALISASI, bukan === (bug PAS019 01-12-2026): kunci jawaban
+        // siswa = versi RichText::clean() yg dikirim ke browser, sedangkan meta.pairs di DB bisa
+        // HTML Word mentah — lihat App\Support\MatchText.
+        $petaJawaban = MatchText::petaJawaban($jawabanPasangan);
         $benarCount = 0;
         foreach ($pairs as $p) {
-            if (($jawabanPasangan[$p['left']] ?? null) === $p['right']) {
+            if (MatchText::sama(MatchText::jawabanUntuk($petaJawaban, $p['left']), $p['right'])) {
                 $benarCount++;
             }
         }
@@ -347,6 +352,21 @@ class UjianGrader
             : ($totalPoin > 0 ? round($skorMentah / $totalPoin * 100, 2) : 0);
     }
 
+    /**
+     * Mode skor efektif ujian: mode_skor ujian, KECUALI 'rata_rata' (bawaan) yg ditimpa
+     * setting per-mapel Pelajaran::mode_skor_ujian bila ada. Dipisah dari finalisasi() (isi
+     * sama persis) supaya command ujian:regrade-match memakai aturan yg IDENTIK.
+     */
+    public static function modeSkorUjian(Ujian $ujian): string
+    {
+        $modeSkor = $ujian->mode_skor ?? 'rata_rata';
+        if ($modeSkor === 'rata_rata' && ($pelajaranMode = $ujian->pelajaran?->mode_skor_ujian)) {
+            $modeSkor = $pelajaranMode;
+        }
+
+        return $modeSkor;
+    }
+
     /** Hitung total_skor final, tutup attempt, transfer nilai otomatis. */
     private function finalisasi(UjianAttempt $attempt, $soalById = null, $jawabanList = null): void
     {
@@ -355,10 +375,7 @@ class UjianGrader
 
         $skorTotal = $jawabanList->sum(fn ($j) => (float) $j->skor_diperoleh);
         $totalPoin = (int) $soalById->sum(fn (UjianSoal $s) => $s->poinEfektif());
-        $modeSkor = $attempt->ujianKelas->ujian->mode_skor ?? 'rata_rata';
-        if ($modeSkor === 'rata_rata' && ($pelajaranMode = $attempt->ujianKelas->ujian->pelajaran?->mode_skor_ujian)) {
-            $modeSkor = $pelajaranMode;
-        }
+        $modeSkor = self::modeSkorUjian($attempt->ujianKelas->ujian);
 
         $totalSkorFinal = self::normalisasiSkor($skorTotal, $totalPoin, $modeSkor);
 
