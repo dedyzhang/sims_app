@@ -25,12 +25,15 @@
                 </p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
+                {{-- Paket PTS/PAS/UAS: terbitkan khusus admin & pemegang izin ujian (FL 01-12-2026, UjianPaketController::publishAll). --}}
+                @if($paket->jenis === 'harian' || auth()->user()->canAccess('manage_ujian'))
                 <form method="POST" action="{{ route('ujian.paket.publishAll', $paket) }}" onsubmit="return confirmAction(this, 'Terbitkan SEMUA ujian draf dalam paket ini (yang sudah punya soal & kelas)?')">
                     @csrf
                     <button type="submit" class="px-4 py-2 rounded-xl text-sm font-bold bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm">
                         <i data-lucide="send" class="w-4 h-4 inline mr-1"></i> Terbitkan Semua
                     </button>
                 </form>
+                @endif
                 <button @click="editOpen = true" class="px-4 py-2 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700">
                     <i data-lucide="pencil" class="w-4 h-4 inline"></i> Edit
                 </button>

@@ -435,14 +435,17 @@
                                         </form>
                                         @endif
 
-                                        @can('close', $ujian)
+                                        {{-- Sudah di dalam @can('manage') → cukup cek aturan PTS/PAS/UAS (UjianPolicy::ubahStatus)
+                                             tanpa menilai ulang manage() per baris (hindari query berulang; 'paket' sudah eager-load;
+                                             canAccess() di-memo per request). --}}
+                                        @if(auth()->user()->canAccess('manage_ujian') || ! $ujian->statusKhususAdmin())
                                         <form method="POST" action="{{ route('ujian.close', $ujian) }}" onsubmit="return confirmAction(this, 'Tutup ujian ini? Siswa tidak bisa lagi memulai/melanjutkan.', 'red')">
                                             @csrf
                                             <button type="submit" class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-rose-600 text-white hover:bg-rose-700">
                                                 Tutup
                                             </button>
                                         </form>
-                                        @endcan
+                                        @endif
                                     @endif
                                 @endcan
 

@@ -178,9 +178,16 @@ class UjianPaketController extends Controller implements HasMiddleware
     public function publishAll(Request $request, UjianPaket $paket)
     {
         abort_unless($this->bolehKelola($request->user(), $paket), 403);
-        
+        // Paket PTS/PAS/UAS khusus admin & pemegang izin ujian (FL 01-12-2026, = UjianPolicy::ubahStatus).
+        $pengelolaUjian = $request->user()->canAccess('manage_ujian');
+        abort_if($paket->jenis !== 'harian' && ! $pengelolaUjian, 403, 'Paket PTS/PAS/UAS hanya bisa diterbitkan admin atau pengelola ujian.');
+
         $count = 0;
         foreach ($paket->ujian as $ujian) {
+            // Ujian non-harian di dalam paket harian pun tetap khusus admin/pengelola ujian.
+            if (! $pengelolaUjian && $ujian->jenis !== 'harian') {
+                continue;
+            }
             if ($ujian->status === 'draft' && $ujian->soal()->exists() && $ujian->kelas()->exists()) {
                 $ujian->update(['status' => 'published']);
                 $count++;

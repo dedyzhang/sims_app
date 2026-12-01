@@ -31,25 +31,6 @@ class UjianSoalController extends Controller
     /** Lebar maks gambar soal — cukup utk dibuka jelas di HP (bukan resolusi kamera/asli), supaya ringan lewat data seluler. */
     private const MAX_LEBAR_GAMBAR = 900;
 
-    public const PESAN_SOAL_TERKUNCI = 'Soal tidak bisa diubah karena sudah ada siswa yang mengerjakan ujian ini. Mengubah, menambah, atau menghapus soal setelah ujian dimulai membuat jawaban siswa tidak cocok lagi dengan soal (nilainya bisa menjadi 0). Kesalahan soal atau kunci jawaban yang ditemukan setelah ujian dimulai belum bisa diperbaiki dari halaman ini — catat dan laporkan ke admin/kurikulum.';
-
-    /**
-     * Pencegahan bug PAS019 (FL 01-12-2026): soal tak boleh diubah selama ada attempt
-     * in_progress/submitted/dinilai — walau ujian dikembalikan ke draf. Edit soal mengganti teks
-     * pasangan & uuid opsi (opsi dihapus lalu dibuat ulang), sehingga jawaban tersimpan tak
-     * cocok lagi. null = boleh; selain itu = respons penolakan (flash utk form, 422 utk JSON).
-     */
-    private function tolakBilaSudahDikerjakan(Request $request, Ujian $ujian): ?\Symfony\Component\HttpFoundation\Response
-    {
-        if (! $ujian->sudahDikerjakan()) {
-            return null;
-        }
-
-        return $request->expectsJson()
-            ? response()->json(['message' => self::PESAN_SOAL_TERKUNCI], 422)
-            : back()->with('error', self::PESAN_SOAL_TERKUNCI);
-    }
-
     /**
      * Endpoint upload gambar utk TinyMCE (teks_soal & opsi jawaban) — dipanggil
      * langsung oleh editor lewat images_upload_handler, bukan terikat ke satu soal.
@@ -92,9 +73,6 @@ class UjianSoalController extends Controller
     {
         $this->authorize('manage', $ujian);
         abort_if($ujian->isPublished() || $ujian->isClosed(), 422, 'Ujian yang sudah terbit/ditutup tidak bisa diubah soalnya — tutup dulu jadi draf kalau perlu revisi besar.');
-        if ($tolak = $this->tolakBilaSudahDikerjakan($request, $ujian)) {
-            return $tolak;
-        }
 
         $data = SoalValidator::validate($request);
 
@@ -124,9 +102,6 @@ class UjianSoalController extends Controller
         $this->authorize('manage', $ujian);
         abort_unless($soal->id_ujian === $ujian->uuid, 404);
         abort_if($ujian->isPublished() || $ujian->isClosed(), 422, 'Ujian yang sudah terbit/ditutup tidak bisa diubah soalnya.');
-        if ($tolak = $this->tolakBilaSudahDikerjakan($request, $ujian)) {
-            return $tolak;
-        }
 
         $data = SoalValidator::validate($request);
 
@@ -153,9 +128,6 @@ class UjianSoalController extends Controller
         $this->authorize('manage', $ujian);
         abort_unless($soal->id_ujian === $ujian->uuid, 404);
         abort_if($ujian->isPublished() || $ujian->isClosed(), 422, 'Ujian yang sudah terbit/ditutup tidak bisa diubah soalnya.');
-        if ($tolak = $this->tolakBilaSudahDikerjakan($request, $ujian)) {
-            return $tolak;
-        }
 
         $soal->delete();
         $ujian->clearSoalCache();
@@ -223,9 +195,6 @@ class UjianSoalController extends Controller
     {
         $this->authorize('manage', $ujian);
         abort_if($ujian->isPublished() || $ujian->isClosed(), 422, 'Ujian yang sudah terbit/ditutup tidak bisa diubah soalnya.');
-        if ($tolak = $this->tolakBilaSudahDikerjakan($request, $ujian)) {
-            return $tolak;
-        }
 
         $data = $request->validate([
             'soal'   => 'required|array|min:1',
@@ -445,9 +414,6 @@ class UjianSoalController extends Controller
     {
         $this->authorize('manage', $ujian);
         abort_if($ujian->isPublished() || $ujian->isClosed(), 422, 'Ujian yang sudah terbit/ditutup tidak bisa diubah soalnya.');
-        if ($tolak = $this->tolakBilaSudahDikerjakan($request, $ujian)) {
-            return $tolak;
-        }
 
         $request->validate([
             'file' => 'required|file|max:10240', // Maks 10MB
@@ -520,9 +486,6 @@ class UjianSoalController extends Controller
     {
         $this->authorize('manage', $ujian);
         abort_if($ujian->isPublished() || $ujian->isClosed(), 422, 'Ujian yang sudah terbit/ditutup tidak bisa diubah soalnya.');
-        if ($tolak = $this->tolakBilaSudahDikerjakan($request, $ujian)) {
-            return $tolak;
-        }
 
         $request->validate([
             'id_ujian_sumber' => 'required|uuid|different:' . $ujian->uuid,

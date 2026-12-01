@@ -230,13 +230,14 @@
                         
                         <div class="space-y-3">
                             {{-- Header Kartu Ruangan --}}
+                            {{-- min-w-0 + shrink-0: nama ruangan panjang dipotong (…), lencana "Ujian Hari Ini" tetap di dalam kotak (FL 01-12-2026). --}}
                             <div class="flex items-center justify-between gap-2">
-                                <div class="flex items-center gap-2">
-                                    <div class="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center font-black">
+                                <div class="flex items-center gap-2 min-w-0">
+                                    <div class="w-10 h-10 shrink-0 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center font-black">
                                         <i data-lucide="door-open" class="w-5 h-5"></i>
                                     </div>
-                                    <div>
-                                        <h3 class="font-black text-base text-slate-800 dark:text-slate-100 group-hover:text-primary transition">
+                                    <div class="min-w-0">
+                                        <h3 class="font-black text-base text-slate-800 dark:text-slate-100 group-hover:text-primary transition truncate" title="{{ $r->nama }}">
                                             {{ $r->nama }}
                                         </h3>
                                         <p class="text-xs text-slate-400 truncate max-w-[200px]" title="{{ $r->paket?->nama }}">
@@ -245,8 +246,8 @@
                                     </div>
                                 </div>
 
-                                <div>
-                                    <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-300">
+                                <div class="shrink-0">
+                                    <span class="inline-flex items-center gap-1 whitespace-nowrap px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-300">
                                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping"></span>
                                         Ujian Hari Ini
                                     </span>

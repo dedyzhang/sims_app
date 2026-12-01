@@ -50,7 +50,7 @@
         <div class="card p-5 border border-slate-200 dark:border-slate-700/60 rounded-2xl flex flex-col justify-between hover:shadow-md hover:border-primary/50 transition overflow-hidden">
             <div class="space-y-2.5">
                 <div class="flex items-center justify-between gap-2">
-                    <span class="inline-block px-2.5 py-1 rounded-lg bg-primary/10 text-primary font-bold text-base">
+                    <span class="inline-block min-w-0 truncate px-2.5 py-1 rounded-lg bg-primary/10 text-primary font-bold text-base">
                         Kelas {{ $c['kelas']?->tingkat }}{{ $c['kelas']?->kelas }}
                     </span>
                     <span class="shrink-0 whitespace-nowrap text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">

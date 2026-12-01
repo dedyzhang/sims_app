@@ -8,6 +8,7 @@ use App\Models\Ujian;
 use App\Models\UjianAttempt;
 use App\Models\UjianKelas;
 use App\Models\User;
+use Illuminate\Auth\Access\Response;
 
 /**
  * Ujian modul terpisah dari Ruang Kelas/Arena Belajar — akses guru ditentukan
@@ -178,19 +179,34 @@ class UjianPolicy
     }
 
     /**
-     * Menutup ujian berstatus published. Hanya admin/pengelola yang berwenang
-     * menutup ujian agar guru tidak sengaja menutup ujian di tengah pengerjaan siswa.
+     * Terbitkan / tutup / buka kembali (FL 01-12-2026): ujian PTS/PAS/UAS — atau ujian dlm paket
+     * non-harian — HANYA admin & peran yg diberi izin ujian (manage_ujian, diatur di Pengaturan).
+     * Ujian HARIAN: siapa pun yg boleh mengelolanya (guru pembuat/pengampu juga).
      */
-    public function close(User $user, Ujian $ujian): bool
+    public function ubahStatus(User $user, Ujian $ujian): Response
     {
-        return $user->isAdmin() || $user->canAccess('manage_ujian');
+        if ($user->canAccess('manage_ujian')) { // admin selalu true di canAccess()
+            return Response::allow();
+        }
+        if ($ujian->statusKhususAdmin()) {
+            return Response::deny('Status ujian PTS/PAS/UAS hanya bisa diubah admin atau pengelola ujian.');
+        }
+
+        return $this->manage($user, $ujian) ? Response::allow() : Response::deny();
     }
 
-    /**
-     * Membuka kembali ujian yang sudah ditutup. Hanya admin/pengelola yang berwenang.
-     */
-    public function reopen(User $user, Ujian $ujian): bool
+    public function publish(User $user, Ujian $ujian): Response
     {
-        return $user->isAdmin() || $user->canAccess('manage_ujian');
+        return $this->ubahStatus($user, $ujian);
+    }
+
+    public function close(User $user, Ujian $ujian): Response
+    {
+        return $this->ubahStatus($user, $ujian);
+    }
+
+    public function reopen(User $user, Ujian $ujian): Response
+    {
+        return $this->ubahStatus($user, $ujian);
     }
 }

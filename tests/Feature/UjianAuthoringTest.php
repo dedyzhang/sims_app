@@ -149,9 +149,11 @@ class UjianAuthoringTest extends TestCase
         [$user, $guru] = $this->buatGuru('guru_ujian4');
         $this->ngajarMilik($guru);
 
+        // Ujian HARIAN: sejak 01-12-2026 (permintaan FL) guru tak boleh menerbitkan PTS/PAS/UAS sama
+        // sekali (lihat UjianStatusAksesTest) — yg diuji di sini syarat terbit: punya soal & kelas.
         $ujian = Ujian::create([
             'id_pelajaran' => $this->pelajaran->uuid, 'created_by' => $user->uuid,
-            'judul' => 'PTS Kosong', 'jenis' => 'pts', 'target_nilai' => 'pts', 'durasi_menit' => 90,
+            'judul' => 'Harian Kosong', 'jenis' => 'harian', 'target_nilai' => 'harian', 'durasi_menit' => 90,
         ]);
 
         $this->actingAs($user)->post(route('ujian.publish', $ujian))

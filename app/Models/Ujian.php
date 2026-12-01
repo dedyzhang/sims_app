@@ -233,9 +233,23 @@ class Ujian extends Model
     }
 
     /**
+     * Terbitkan/tutup/buka kembali ujian ini KHUSUS admin & pemegang izin ujian (manage_ujian)?
+     * (FL 01-12-2026) Ya utk ujian non-harian (PTS/PAS/UAS) atau ujian yg masuk paket non-harian.
+     * Paket hanya dibaca bila ujiannya harian & memang punya paket (daftar ujian eager-load 'paket').
+     */
+    public function statusKhususAdmin(): bool
+    {
+        if ($this->jenis !== 'harian') {
+            return true;
+        }
+
+        return $this->id_ujian_paket !== null && ($this->paket?->jenis ?? 'harian') !== 'harian';
+    }
+
+    /**
      * Sudah ada siswa yg sedang/sudah mengerjakan (attempt in_progress/submitted/dinilai)?
-     * Attempt DIBATALKAN (reset guru) tak dihitung. Dipakai utk mengunci perubahan soal
-     * (UjianSoalController, bug PAS019 01-12-2026) — SATU query EXISTS (subquery, tanpa memuat data).
+     * Attempt DIBATALKAN (reset guru) tak dihitung. Dipakai utk PERINGATAN di halaman Susun Soal
+     * (bukan blokir — keputusan FL 01-12-2026) — SATU query EXISTS (subquery, tanpa memuat data).
      */
     public function sudahDikerjakan(): bool
     {

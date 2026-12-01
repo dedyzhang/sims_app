@@ -40,9 +40,10 @@
         @foreach($kelasSummary as $c)
         <div class="card p-5 border border-slate-200 dark:border-slate-700/60 rounded-2xl flex flex-col justify-between hover:shadow-md hover:border-primary/50 transition">
             <div class="space-y-3">
+                {{-- min-w-0 + shrink-0: nama pengampu panjang dipotong (…), lencana tetap di dalam kotak (FL 01-12-2026). --}}
                 <div class="flex items-start justify-between gap-2">
-                    <div>
-                        <span class="inline-block px-2.5 py-1 rounded-lg bg-primary/10 text-primary font-bold text-base">
+                    <div class="min-w-0 flex-1">
+                        <span class="inline-block max-w-full truncate px-2.5 py-1 rounded-lg bg-primary/10 text-primary font-bold text-base">
                             Kelas {{ $c['kelas']?->tingkat }}{{ $c['kelas']?->kelas }}
                         </span>
                         @if($c['ujianKelas']->guruPengampu)
@@ -52,11 +53,11 @@
                         @endif
                     </div>
                     @if($c['butuh_dinilai'] > 0)
-                    <span class="text-xs font-bold px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400">
+                    <span class="shrink-0 whitespace-nowrap text-xs font-bold px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400">
                         {{ $c['butuh_dinilai'] }} Menunggu
                     </span>
                     @else
-                    <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400">
+                    <span class="shrink-0 whitespace-nowrap text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400">
                         Selesai
                     </span>
                     @endif

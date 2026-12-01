@@ -313,12 +313,11 @@ class UjianController extends Controller implements HasMiddleware
         $this->authorize('manage', $ujian);
         $ujian->load(['soal.opsi', 'pelajaran']);
 
-        // Draf yg sudah dikerjakan siswa tetap TERKUNCI soalnya (bug PAS019 01-12-2026, lihat
-        // UjianSoalController::tolakBilaSudahDikerjakan) — dicek hanya utk draf (1 query EXISTS).
-        $soalTerkunci = $ujian->status === 'draft' && $ujian->sudahDikerjakan();
-        $bisaUbahSoal = $ujian->status === 'draft' && ! $soalTerkunci;
+        // Draf yg sudah dikerjakan siswa TETAP bisa diedit (keputusan FL 01-12-2026, kunci dicabut) —
+        // cuma diberi PERINGATAN. Dicek hanya utk draf (1 query EXISTS).
+        $sudahDikerjakan = $ujian->status === 'draft' && $ujian->sudahDikerjakan();
 
-        return view('ujian.edit', compact('ujian', 'soalTerkunci', 'bisaUbahSoal'));
+        return view('ujian.edit', compact('ujian', 'sudahDikerjakan'));
     }
 
     /**
@@ -664,7 +663,8 @@ class UjianController extends Controller implements HasMiddleware
 
     public function publish(Request $request, Ujian $ujian)
     {
-        $this->authorize('manage', $ujian);
+        // PTS/PAS/UAS (atau dlm paket non-harian) khusus admin — lihat UjianPolicy::ubahStatus.
+        $this->authorize('publish', $ujian);
 
         if ($ujian->soal()->count() === 0) {
             return back()->with('error', 'Ujian belum punya soal.');

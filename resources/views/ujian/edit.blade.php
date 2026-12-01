@@ -49,7 +49,7 @@
                     </div>
                 </div>
 
-                @if($bisaUbahSoal)
+                @if($ujian->status === 'draft')
                 {{-- Tombol Impor / Salin Soal --}}
                 <button type="button" @click="$dispatch('buka-modal-import')" class="px-3.5 py-2 rounded-xl text-xs font-semibold border border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 flex items-center gap-1.5">
                     <i data-lucide="upload" class="w-4 h-4"></i> Impor / Salin
@@ -72,7 +72,7 @@
     @endif
 
     {{-- Modal Impor / Salin Soal --}}
-    @if($bisaUbahSoal)
+    @if($ujian->status === 'draft')
     <div x-data="modalImportSoal({{ Js::from(route('ujian.soal.sumber', $ujian)) }})"
          x-show="open" x-cloak
          @buka-modal-import.window="buka()"
@@ -229,7 +229,7 @@
 
     {{-- Modal "Sisipkan dari Bank Soal" — muat daftar soal bank mapel ini via fetch JSON
          (bukan Blade) begitu dibuka, supaya tak perlu reload halaman ujian utk pilih soal. --}}
-    @if($bisaUbahSoal && $ujian->pelajaran)
+    @if($ujian->status === 'draft' && $ujian->pelajaran)
     <div x-data="bankSoalPicker({{ Js::from(route('bank-soal.pilih', $ujian->pelajaran)) }}, {{ Js::from(route('ujian.soal.sisipkanBank', $ujian)) }})"
          x-show="open" x-cloak
          @buka-bank-soal.window="buka()"
@@ -275,16 +275,19 @@
     </div>
     @endif
 
-    @if($soalTerkunci)
+    @if($ujian->status !== 'draft')
     <div class="card p-4 text-sm text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/20 border-l-4 !border-l-amber-500">
-        <p class="font-semibold">Soal terkunci — sudah ada siswa yang mengerjakan ujian ini.</p>
-        <p class="mt-1">Mengubah, menambah, atau menghapus soal setelah ujian dimulai membuat jawaban siswa tidak cocok lagi dengan soal (nilainya bisa menjadi 0). Kesalahan soal atau kunci jawaban yang ditemukan setelah ujian dimulai belum bisa diperbaiki dari halaman ini — catat dan laporkan ke admin/kurikulum.</p>
-    </div>
-    @elseif($ujian->status !== 'draft')
-    <div class="card p-4 text-sm text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/20 border-l-4 !border-l-amber-500">
-        Ujian ini sudah {{ $ujian->statusLabel() }} — soal tidak bisa diubah. Tutup ulang ke draf lewat admin bila perlu revisi.
+        Ujian ini sudah {{ $ujian->statusLabel() }} — soal tidak bisa diubah. Bila perlu revisi: Tutup ujian lalu Buka Kembali (status kembali draf){{ $ujian->statusKhususAdmin() ? ' — untuk ujian PTS/PAS/UAS dilakukan oleh admin atau pengelola ujian' : '' }}.
     </div>
     @else
+
+    @if($sudahDikerjakan)
+    {{-- Peringatan saja, BUKAN blokir (keputusan FL 01-12-2026). --}}
+    <div class="card p-4 text-sm text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/20 border-l-4 !border-l-amber-500">
+        <p class="font-semibold">Perhatian — sudah ada siswa yang mengerjakan ujian ini.</p>
+        <p class="mt-1">Soal tetap bisa diubah, tetapi mengubah soal/pilihan jawaban, atau menambah/menghapus soal, bisa membuat jawaban yang sudah tersimpan tidak cocok lagi (nilai siswa bisa berubah atau menjadi 0). Ubah hanya bila perlu, lalu periksa kembali nilai di halaman Hasil.</p>
+    </div>
+    @endif
 
     {{-- Daftar soal --}}
     <div class="space-y-3">
