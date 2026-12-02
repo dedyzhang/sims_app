@@ -21,6 +21,7 @@ class EnforceLangganan
     /** Route yang selalu boleh diakses meski lisensi kadaluarsa. */
     private const ROUTE_DIKECUALIKAN = [
         'login', 'login.post', 'login.pin', 'logout', 'password.request',
+        'mobile.auth.show', 'mobile.auth.preview', 'mobile.auth.confirm',
         'langganan.berakhir',
     ];
 

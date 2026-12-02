@@ -121,6 +121,12 @@ Route::get('/logout', [LoginController::class, 'logoutFallback']);
 Route::post('/logout', [LoginController::class, 'logout'])->name('logout');
 Route::post('/password/request', [LoginController::class, 'requestResetPassword'])->middleware('throttle:6,1')->name('password.request');
 
+Route::prefix('mobile/auth')->name('mobile.auth.')->controller(LoginController::class)->group(function () {
+    Route::get('/continue', 'showMobileLogin')->name('show');
+    Route::post('/preview', 'previewMobileLogin')->name('preview');
+    Route::post('/confirm', 'confirmMobileLogin')->name('confirm');
+});
+
 // Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬ Unduh Aplikasi dari halaman login Ã¢â‚¬â€ SEBELUM login, jadi tanpa 'auth'. Controller
 //     yang sama dgn menu sidebar (app.download.*) Ã¢â‚¬â€ download()/page() di sana murni baca
 //     Setting/Storage, tak pernah menyentuh auth()->user(), aman diekspos publik juga. Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
@@ -170,7 +176,7 @@ Route::middleware(['auth'])->prefix('admin/kegiatan')->name('kegiatan.')->group(
     Route::delete('/{kegiatan}', [App\Http\Controllers\EventKegiatanController::class, 'destroy'])->name('destroy');
     Route::get('/{kegiatan}/qr', [App\Http\Controllers\EventKegiatanController::class, 'printQr'])->name('qr');
     Route::get('/{kegiatan}/pdf', [App\Http\Controllers\EventKegiatanController::class, 'printPdf'])->name('pdf');
-    
+
     // Kelola Peserta
     Route::get('/peserta/{peserta}/edit', [App\Http\Controllers\EventPesertaController::class, 'edit'])->name('peserta.edit');
     Route::put('/peserta/{peserta}', [App\Http\Controllers\EventPesertaController::class, 'update'])->name('peserta.update');
@@ -1238,7 +1244,7 @@ Route::middleware(['auth', EnsureFaceRegistered::class])->group(function () {
         Route::post('/paket/{paket}/terbitkan-semua', [UjianPaketController::class, 'publishAll'])->name('paket.publishAll');
         Route::post('/paket/{paket}/tambah-ujian', [UjianPaketController::class, 'tambahUjian'])->name('paket.tambahUjian');
         Route::post('/paket/{paket}/lepas-ujian/{ujian}', [UjianPaketController::class, 'lepasUjian'])->name('paket.lepasUjian');
-        
+
         // Rekap Harian Berita Acara (seluruh ruangan)
         Route::get('/rekap', [\App\Http\Controllers\UjianRekapController::class, 'index'])->name('rekap.index');
         Route::get('/rekap/cetak', [\App\Http\Controllers\UjianRekapController::class, 'cetak'])->name('rekap.cetak');

@@ -25,6 +25,9 @@ class EnforceModeUjian
         'logout',
         'login',
         'login.post',
+        'mobile.auth.show',
+        'mobile.auth.preview',
+        'mobile.auth.confirm',
     ];
 
     public function handle(Request $request, Closure $next): Response

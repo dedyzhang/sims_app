@@ -5,12 +5,16 @@ namespace App\Http\Controllers;
 use App\Models\Guru;
 use App\Models\Siswa;
 use App\Models\User;
+use App\Models\UserFcmToken;
+use App\Support\MobileLoginGrant;
 use App\Survei\Periode;
 use Illuminate\Database\QueryException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\Response;
 
 class LoginController extends Controller
 {
@@ -43,7 +47,7 @@ class LoginController extends Controller
             return back()->withErrors(['credential' => $this->dbBusyMessage()])->withInput(['credential' => $credential]);
         }
 
-        if (!$user || !Hash::check($request->password, $user->password)) {
+        if (! $this->credentialMatches($user, $request->password)) {
             $this->tandaiGagalKredensial($request);
 
             return back()->withErrors(['credential' => 'Username / NIK / NIS atau password salah.'])->withInput(['credential' => $credential]);
@@ -78,7 +82,7 @@ class LoginController extends Controller
             return response()->json(['message' => $this->dbBusyMessage()], 503);
         }
 
-        if (!$user || !$user->pin || !Hash::check($request->pin, $user->pin)) {
+        if (! $this->credentialMatches($user, $request->pin, usingPin: true)) {
             $this->tandaiGagalKredensial($request);
 
             return response()->json(['message' => 'Kredensial atau PIN salah.'], 401);
@@ -96,6 +100,175 @@ class LoginController extends Controller
             'message'  => 'Login berhasil.',
             'redirect' => $this->getRedirectUrl($user),
         ]);
+    }
+
+    public function mobileLogin(Request $request): JsonResponse
+    {
+        if (! $request->isJson() || ! $request->expectsJson()) {
+            return response()->json(['message' => 'Gunakan format JSON.'], 415);
+        }
+
+        $data = $request->validate([
+            'credential' => ['required', 'string', 'max:255'],
+            'method' => ['required', 'in:password,pin'],
+            'password' => ['exclude_unless:method,password', 'required', 'string', 'max:4096'],
+            'pin' => ['exclude_unless:method,pin', 'required', 'string', 'regex:/^[0-9]{6}$/'],
+            'remember' => ['sometimes', 'boolean'],
+            // Token FCM perangkat Android (opsional). Didaftarkan di sini, setelah kredensial
+            // terverifikasi, karena sesi web hidup di Chrome dan tak bisa dipakai aplikasi.
+            'fcm_token' => ['sometimes', 'nullable', 'string', 'max:512'],
+        ]);
+
+        $usingPin = $data['method'] === 'pin';
+
+        try {
+            $user = $this->resolveUserByCredentialResilient(trim($data['credential']));
+
+            if (! $this->credentialMatches($user, $data[$data['method']], $usingPin)) {
+                $this->tandaiGagalKredensial($request);
+
+                return response()->json([
+                    'message' => $usingPin ? 'Kredensial atau PIN salah.' : 'Username / NIK / NIS atau password salah.',
+                ], 401);
+            }
+
+            $code = MobileLoginGrant::issue($user, ! $usingPin && $request->boolean('remember'));
+        } catch (QueryException $e) {
+            return response()->json(['message' => $this->dbBusyMessage()], 503);
+        }
+
+        if ($code === null) {
+            return response()->json(['message' => $this->dbBusyMessage()], 503);
+        }
+
+        $this->registerMobileFcmToken($user, $data['fcm_token'] ?? null);
+
+        return response()->json(['code' => $code])->header('Cache-Control', 'no-store');
+    }
+
+    public function showMobileLogin(): Response
+    {
+        return $this->mobileLoginPage();
+    }
+
+    public function previewMobileLogin(Request $request): Response
+    {
+        $code = $request->input('code');
+        try {
+            $user = $this->mobileGrantUser(MobileLoginGrant::find($code));
+        } catch (QueryException $e) {
+            return $this->busyMobileLogin();
+        }
+
+        if (! $user) {
+            return $this->expiredMobileLogin();
+        }
+
+        if ($this->mobileAccountConflicts($user)) {
+            return $this->mobileAccountConflict();
+        }
+
+        $suffix = Str::substr($user->username, Str::length($user->username) > 4 ? -4 : -2);
+
+        return $this->mobileLoginPage(['code' => $code, 'accountHint' => '••••'.$suffix]);
+    }
+
+    public function confirmMobileLogin(Request $request): Response
+    {
+        try {
+            $grant = MobileLoginGrant::consume($request->input('code'));
+            $user = $this->mobileGrantUser($grant);
+
+            if (! $user) {
+                return $this->expiredMobileLogin();
+            }
+
+            if ($this->mobileAccountConflicts($user)) {
+                return $this->mobileAccountConflict();
+            }
+
+            $this->loginResilient($user, $grant['remember']);
+            $request->session()->regenerateToken();
+
+            return $this->redirectAfterLogin($user)->header('Cache-Control', 'no-store');
+        } catch (QueryException $e) {
+            return $this->busyMobileLogin();
+        }
+    }
+
+    /**
+     * Simpan token FCM perangkat untuk user yang kredensialnya sudah terverifikasi.
+     * Upsert per token: bila HP yang sama dipakai login akun lain, token pindah ke akun itu.
+     * Best-effort — kegagalan simpan token tidak boleh menggagalkan login.
+     */
+    private function registerMobileFcmToken(User $user, ?string $token): void
+    {
+        $token = trim((string) $token);
+        if ($token === '') {
+            return;
+        }
+
+        try {
+            UserFcmToken::updateOrCreate(
+                ['token' => $token],
+                ['user_uuid' => $user->uuid, 'device_type' => 'android'],
+            );
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('FCM token mobile gagal disimpan: '.$e->getMessage(), ['user_uuid' => $user->uuid]);
+        }
+    }
+
+    private function credentialMatches(?User $user, string $secret, bool $usingPin = false): bool
+    {
+        $hash = $usingPin ? $user?->pin : $user?->getAuthPassword();
+
+        return is_string($hash) && $hash !== '' && Hash::check($secret, $hash);
+    }
+
+    private function mobileGrantUser(?array $grant): ?User
+    {
+        if ($grant === null) {
+            return null;
+        }
+
+        $user = User::find($grant['user']);
+
+        return $user && MobileLoginGrant::matchesUser($grant, $user) ? $user : null;
+    }
+
+    private function mobileAccountConflicts(User $user): bool
+    {
+        return Auth::check() && Auth::id() !== $user->getAuthIdentifier();
+    }
+
+    private function expiredMobileLogin(): Response
+    {
+        return $this->mobileLoginPage([
+            'message' => 'Tautan masuk sudah digunakan atau kedaluwarsa. Buka aplikasi Android dan masuk lagi.',
+        ], 410);
+    }
+
+    private function busyMobileLogin(): Response
+    {
+        return $this->mobileLoginPage([
+            'message' => 'Server sedang sibuk. Buka aplikasi Android dan coba masuk lagi.',
+        ], 503);
+    }
+
+    private function mobileAccountConflict(): Response
+    {
+        return $this->mobileLoginPage([
+            'message' => 'Browser sudah masuk dengan akun lain. Keluar dari akun itu di portal, lalu masuk lagi dari aplikasi Android.',
+        ], 409);
+    }
+
+    private function mobileLoginPage(array $data = [], int $status = 200): Response
+    {
+        $nonce = Str::random(24);
+
+        return response()->view('auth.mobile-continue', $data + ['nonce' => $nonce], $status)
+            ->header('Cache-Control', 'no-store')
+            ->header('Content-Security-Policy', "default-src 'none'; script-src 'nonce-{$nonce}'; style-src 'nonce-{$nonce}'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
     }
 
     public function logout(Request $request)

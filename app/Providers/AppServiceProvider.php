@@ -60,7 +60,8 @@ class AppServiceProvider extends ServiceProvider
         // limiter baru nyala kalau ADA yang berulang kali salah password di SATU akun
         // yang sama (brute force), bukan soal banyaknya user serentak.
         RateLimiter::for('login', function (Request $request) {
-            $credential = Str::lower((string) $request->input('credential'));
+            $rawCredential = $request->input('credential');
+            $credential = is_string($rawCredential) ? Str::lower(trim($rawCredential)) : '';
 
             // after(): HANYA percobaan dgn kredensial/PIN SALAH yg dihitung (penanda dipasang
             // LoginController::tandaiGagalKredensial). Login sukses & klik ulang saat server
