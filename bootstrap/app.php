@@ -25,6 +25,10 @@ return Application::configure(basePath: dirname(__DIR__))
         // → URL form jadi https, tak ada peringatan "not secure".
         $middleware->trustProxies(at: '*');
 
+        // Gerbang fcm-token (FL 03-12-2026): APK Android mengirimnya di SETIAP halaman — saat Mode
+        // Ujian / toggle "Pendaftaran HP" OFF ditolak di sini, SEBELUM sesi & cek login dibuka.
+        $middleware->prepend(\App\Http\Middleware\TolakFcmTokenDini::class);
+
         // Kiosk absensi: bebaskan CSRF untuk endpoint presensi live (karena diproteksi EnsureKioskOrPermission / token _kiosk dan agar kios berjalan nonstop tanpa terkena 419 Page Expired).
         $middleware->validateCsrfTokens(except: [
             'absensi/match-face',

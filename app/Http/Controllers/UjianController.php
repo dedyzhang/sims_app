@@ -931,6 +931,59 @@ class UjianController extends Controller implements HasMiddleware
         return back()->with('success', 'Transfer nilai dicoba ulang — status: ' . $attempt->fresh()->status_transfer_nilai);
     }
 
+    /**
+     * Nilai ulang SATU siswa dari jawaban yg tersimpan sekarang (permintaan FL 03-12-2026) — utk kasus
+     * "sudah menjawab tapi nilainya 0": attempt sempat dinilai saat jawabannya belum terbaca (mis.
+     * tersimpan belakangan / bug soal mencocokkan), sedangkan penilaian otomatis di halaman Hasil
+     * hanya memproses attempt yg BELUM pernah dinilai. Memakai UjianGrader::finalisasiObjektif yg
+     * SAMA dgn penilaian biasa: soal objektif dihitung ulang, skor esai yg sudah diberi guru tak
+     * diubah; tanpa esai yg menunggu → "Selesai Dinilai" & total dihitung ulang. TIDAK transfer
+     * otomatis — bila nilai berubah setelah tertransfer, status transfer kembali "Belum".
+     */
+    public function nilaiUlang(Request $request, Ujian $ujian, UjianAttempt $attempt)
+    {
+        $this->authorize('manage', $ujian);
+        abort_unless($attempt->ujianKelas->id_ujian === $ujian->uuid, 404);
+        abort_unless(
+            in_array($attempt->status, [UjianAttempt::STATUS_SUBMITTED, UjianAttempt::STATUS_DINILAI], true),
+            422,
+            'Hanya ujian yang sudah dikumpulkan yang bisa dinilai ulang.'
+        );
+
+        $hasil = DB::transaction(function () use ($attempt) {
+            $terkunci = UjianAttempt::where('uuid', $attempt->uuid)->lockForUpdate()->first();
+            if (! $terkunci || ! in_array($terkunci->status, [UjianAttempt::STATUS_SUBMITTED, UjianAttempt::STATUS_DINILAI], true)) {
+                return null;
+            }
+            $sebelum = [(string) $terkunci->skor_objektif, (string) $terkunci->total_skor];
+
+            app(\App\Services\UjianGrader::class)->finalisasiObjektif($terkunci);
+
+            $sesudah = $terkunci->fresh();
+            $berubah = $sebelum !== [(string) $sesudah->skor_objektif, (string) $sesudah->total_skor];
+            if ($berubah && $sesudah->status_transfer_nilai === 'berhasil') {
+                $sesudah->update(['status_transfer_nilai' => 'belum']); // buku nilai masih berisi angka lama
+            }
+
+            return ['berubah' => $berubah, 'attempt' => $sesudah, 'perluTransfer' => $berubah && $terkunci->status_transfer_nilai === 'berhasil'];
+        });
+
+        if ($hasil === null) {
+            return back()->with('error', 'Status ujian siswa berubah saat diproses — muat ulang halaman lalu coba lagi.');
+        }
+
+        $a = $hasil['attempt'];
+        $nilai = $a->status === UjianAttempt::STATUS_DINILAI
+            ? 'Nilai akhir: ' . number_format((float) $a->total_skor, 1) . '.'
+            : 'Skor objektif diperbarui; masih menunggu penilaian esai oleh guru.';
+        $pesan = $hasil['berubah'] ? 'Nilai ulang selesai — ' . $nilai : 'Nilai ulang selesai — nilai tidak berubah. ' . $nilai;
+        if ($hasil['perluTransfer']) {
+            $pesan .= ' Nilai di buku nilai BELUM ikut berubah: tekan Transfer Ulang / Transfer Semua.';
+        }
+
+        return back()->with('success', $pesan);
+    }
+
     public function paksaSelesai(Request $request, Ujian $ujian, UjianAttempt $attempt)
     {
         $this->authorize('manage', $ujian);

@@ -217,6 +217,14 @@
                         </form>
                         @endif
                         @if($attempt && in_array($attempt->status, ['submitted', 'dinilai']))
+                        {{-- Nilai Ulang (FL 03-12-2026): "sudah menjawab tapi nilainya 0" — hitung ulang dari jawaban tersimpan. --}}
+                        <form method="POST" action="{{ route('ujian.hasil.nilaiUlang', [$ujian, $attempt]) }}" class="inline"
+                              onsubmit="return confirmAction(this, 'Nilai ulang ujian {{ $siswa->nama }} dari jawaban yang tersimpan sekarang? Skor esai yang sudah dinilai guru tidak berubah.{{ $attempt->status_transfer_nilai === 'berhasil' ? ' Bila nilainya berubah, nilai di buku nilai perlu ditransfer ulang.' : '' }}', 'orange')">
+                            @csrf
+                            <button type="submit" title="Nilai Ulang" aria-label="Nilai Ulang" class="inline-flex p-1.5 rounded-lg text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/30">
+                                <i data-lucide="calculator" class="w-4 h-4"></i>
+                            </button>
+                        </form>
                         <form method="POST" action="{{ route('ujian.hasil.bukaAkses', [$ujian, $attempt]) }}" class="inline"
                               onsubmit="return confirmAction(this, 'Buka kembali akses ujian ini utk {{ $siswa->nama }}? {{ $attempt->status_transfer_nilai === 'berhasil' ? 'NILAI YANG SUDAH TERTRANSFER ke buku nilai ikut terhapus. ' : '' }}Jawaban yang sudah tersimpan TETAP ADA, siswa lanjut dari titik terakhir dengan waktu pengerjaan baru — siswa tetap harus masukkan token lagi demi keamanan.', 'orange')">
                             @csrf
