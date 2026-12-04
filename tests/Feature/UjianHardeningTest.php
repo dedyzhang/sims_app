@@ -576,4 +576,15 @@ class UjianHardeningTest extends TestCase
         $att3 = $this->attempt($bebas, $soal3);
         $this->actingAs($this->siswaUser)->postJson(route('ujian.siswa.seb', [$bebas, $att3]), ['bukti_seb' => $this->buktiSeb($bebas, $att3)])->assertOk();
     }
+
+    public function test_exam_key_lewat_cookie_httponly_dan_tidak_dibocorkan_ke_halaman(): void
+    {
+        [$ujian, $soal] = $this->buatUjian('bebas', 2, 'wajib_shell_android');
+        $att = $this->attempt($ujian, $soal);
+        $key = $this->handshake($ujian, $att)->json('exam_key');
+
+        $res = $this->actingAs($this->siswaUser)->withCookie('sims_ek', $key)->withHeader('X-Sims-Exam-Key', '')
+            ->get(route('ujian.siswa.kerjakan', [$ujian, $att]))->assertOk()->assertSee('Soal dummy nomor 1')->assertDontSee($key, false);
+        $this->assertTrue($res->viewData('klienTerkunci'));
+    }
 }

@@ -527,7 +527,6 @@ class UjianSiswaController extends Controller implements HasMiddleware
                 'ujian' => $ujian, 'attempt' => $attempt, 'soalTampil' => $soalTampil, 'jawabanTersimpan' => $jawabanTersimpan,
                 'perangkatToken' => $perangkat['token'],
                 'versiJawaban' => UjianHeartbeat::versi($attempt->uuid),
-                'examKey' => $klien ? $this->kunciKlien($request) : null,
                 'klienTerkunci' => (bool) $klien,
                 'satuArah' => $satuArah,
                 'nomorSoal' => $satuArah ? min((int) $attempt->posisi_soal, max(count($attempt->urutan_soal ?? []) - 1, 0)) + 1 : 1,
@@ -1018,9 +1017,14 @@ class UjianSiswaController extends Controller implements HasMiddleware
     /** Exam Key dari header (fetch) atau cookie HttpOnly (muat halaman). */
     private function kunciKlien(Request $request): ?string
     {
-        $k = $request->header('X-Sims-Exam-Key') ?? $request->cookie('sims_ek');
+        // Header kosong dianggap tak ada → jatuh ke cookie HttpOnly sims_ek (jalur utama klien).
+        foreach ([$request->header('X-Sims-Exam-Key'), $request->cookie('sims_ek')] as $k) {
+            if (is_string($k) && $k !== '') {
+                return $k;
+            }
+        }
 
-        return is_string($k) ? $k : null;
+        return null;
     }
 
     /** @return array{perangkat: string, versi: int, flavor: string}|null */

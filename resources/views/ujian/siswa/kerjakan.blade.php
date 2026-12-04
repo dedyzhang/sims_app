@@ -44,7 +44,6 @@
         klienTerkunci: {{ Js::from((bool) ($klienTerkunci ?? false)) }},
         urlShell: {{ Js::from(route('ujian.siswa.shell', [$ujian, $attempt])) }},
         urlSeb: {{ Js::from(route('ujian.siswa.seb', [$ujian, $attempt])) }},
-        examKey: {{ Js::from($examKey ?? null) }},
      })"
      x-init="init()"
      @copy.prevent @cut.prevent @paste.prevent @contextmenu.prevent
@@ -690,7 +689,7 @@ function ujianKerjakan(cfg) {
             try {
                 res = await fetch(cfg.urlLanjut, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': this._csrf, 'X-Perangkat-Token': cfg.perangkatToken, 'X-Sims-Exam-Key': cfg.examKey || '' },
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': this._csrf, 'X-Perangkat-Token': cfg.perangkatToken },
                     body: JSON.stringify({ dari: this.nomor - 1, jawaban: payload }),
                 });
             } catch (e) { res = null; }
@@ -846,7 +845,7 @@ function ujianKerjakan(cfg) {
                             'Content-Type': 'application/json',
                             'Accept': 'application/json',
                             'X-CSRF-TOKEN': this._csrf,
-                            'X-Perangkat-Token': cfg.perangkatToken, 'X-Sims-Exam-Key': cfg.examKey || '',
+                            'X-Perangkat-Token': cfg.perangkatToken,
                         },
                         body: JSON.stringify({ jawaban: itemsToSend }),
                     });
@@ -961,7 +960,7 @@ function ujianKerjakan(cfg) {
                         'Content-Type': 'application/json',
                         'Accept': 'application/json',
                         'X-CSRF-TOKEN': this._csrf,
-                        'X-Perangkat-Token': cfg.perangkatToken, 'X-Sims-Exam-Key': cfg.examKey || ''
+                        'X-Perangkat-Token': cfg.perangkatToken
                     },
                     body: payload
                 }).catch(() => {});
@@ -995,7 +994,7 @@ function ujianKerjakan(cfg) {
             try {
                 fetch(cfg.urlKeluar, {
                     method: 'POST', keepalive: true,
-                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': this._csrf, 'X-Perangkat-Token': cfg.perangkatToken, 'X-Sims-Exam-Key': cfg.examKey || '' },
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': this._csrf, 'X-Perangkat-Token': cfg.perangkatToken },
                     body: payload,
                 }).then((res) => {
                     // 200 = tercatat/sudah terkunci; 403/404/409/422 = final (bukan milik/perangkat lain/selesai).
@@ -1134,7 +1133,7 @@ function ujianKerjakan(cfg) {
             try {
                 const url = cfg.urlStatus + (this._tanpaFs ? '?tf=1' : '');
                 const res = await fetch(url, {
-                    headers: { 'Accept': 'application/json', 'X-Perangkat-Token': cfg.perangkatToken, 'X-Sims-Exam-Key': cfg.examKey || '' },
+                    headers: { 'Accept': 'application/json', 'X-Perangkat-Token': cfg.perangkatToken },
                 });
                 if (!res.ok) return;
                 const d = await res.json();
@@ -1297,7 +1296,7 @@ function ujianKerjakan(cfg) {
                     saatKirimKumpul = Date.now();
                     res = await fetch(cfg.urlSubmit, {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': this._csrf, 'X-Perangkat-Token': cfg.perangkatToken, 'X-Sims-Exam-Key': cfg.examKey || '' },
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': this._csrf, 'X-Perangkat-Token': cfg.perangkatToken },
                         // otomatis=true → server menolak (409) bila menurut JAM SERVER waktunya belum habis.
                         body: JSON.stringify({ otomatis: !!otomatis, perangkat_token: cfg.perangkatToken }),
                     });
