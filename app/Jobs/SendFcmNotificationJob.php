@@ -51,7 +51,7 @@ class SendFcmNotificationJob implements ShouldQueue
         }
 
         $tokens = UserFcmToken::where('user_uuid', $this->userUuid)->get();
-        $androidDataOnly = (bool) config('services.firebase.android_data_only', true);
+        $androidDataOnly = (bool) config('services.firebase.android_data_only', false);
 
         foreach ($tokens as $row) {
             try {

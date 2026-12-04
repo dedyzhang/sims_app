@@ -40,9 +40,10 @@ return [
         // ada, FcmService->enabled() = false dan push FCM dilewati diam-diam.
         'credentials' => env('FIREBASE_CREDENTIALS', storage_path('app/firebase/service-account.json')),
 
-        // Token Android dikirim DATA-ONLY agar app (SimsMessagingService) bisa menahan notifikasi
-        // selama ujian. Set false bila ada APK lama yg hanya mengandalkan notification-message.
-        'android_data_only' => (bool) env('FCM_ANDROID_DATA_ONLY', true),
+        // Token Android dikirim DATA-ONLY (app yg menampilkan, sehingga bisa menahan notifikasi saat
+        // ujian). Default false agar APK lama tetap menerima push; nyalakan via .env setelah semua
+        // APK diperbarui. Penahanan server (FcmTertahan) berlaku di kedua mode.
+        'android_data_only' => (bool) env('FCM_ANDROID_DATA_ONLY', false),
 
         // Batas umur penahanan push ke siswa yg sedang ujian (menit); setelahnya dilepas.
         'tahan_ujian_maks_menit' => (int) env('FCM_TAHAN_UJIAN_MAKS_MENIT', 240),

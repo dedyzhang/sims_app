@@ -93,9 +93,9 @@ class FcmTahanUjianTest extends TestCase
 
         $this->assertCount(1, $this->terkirim);
         $this->assertNull(FcmTertahan::tertahan($this->siswa->uuid));
-        // Android selalu payload generik (tanpa isi notifikasi apa pun) dan data-only.
+        // Android selalu payload generik (tanpa isi notifikasi apa pun); default bukan data-only.
         $this->assertSame('Notifikasi SIMS', $this->terkirim[0]['payload']['title']);
-        $this->assertTrue($this->terkirim[0]['dataOnly']);
+        $this->assertFalse($this->terkirim[0]['dataOnly']);
     }
 
     public function test_ringkasan_web_tidak_membocorkan_isi_dan_satu_tertahan_dikirim_apa_adanya(): void
@@ -173,14 +173,35 @@ class FcmTahanUjianTest extends TestCase
         UserFcmToken::create(['user_uuid' => $this->siswa->uuid, 'token' => 'dummy-web-siswa', 'device_type' => 'web']);
         $this->kirim($this->siswa);
 
+        // Default (flag tidak diisi) = false: APK lama tetap menerima notification-message.
+        $byToken = collect($this->terkirim)->keyBy('token');
+        $this->assertFalse($byToken['dummy-android-siswa']['dataOnly']);
+        $this->assertFalse($byToken['dummy-web-siswa']['dataOnly']);
+
+        config(['services.firebase.android_data_only' => true]);
+        $this->terkirim = [];
+        $this->kirim($this->siswa);
         $byToken = collect($this->terkirim)->keyBy('token');
         $this->assertTrue($byToken['dummy-android-siswa']['dataOnly']);
         $this->assertFalse($byToken['dummy-web-siswa']['dataOnly']);
+    }
 
-        config(['services.firebase.android_data_only' => false]);
-        $this->terkirim = [];
+    #[\PHPUnit\Framework\Attributes\DataProvider('modeDataOnly')]
+    public function test_penahanan_siswa_ujian_berlaku_di_kedua_mode(bool $dataOnly): void
+    {
+        config(['services.firebase.android_data_only' => $dataOnly]);
+        $att = $this->attempt();
         $this->kirim($this->siswa);
-        $this->assertFalse(collect($this->terkirim)->keyBy('token')['dummy-android-siswa']['dataOnly']);
+        $this->assertSame([], $this->terkirim);
+
+        $att->update(['status' => UjianAttempt::STATUS_SUBMITTED]);
+        $this->assertCount(1, $this->terkirim);
+        $this->assertSame($dataOnly, $this->terkirim[0]['dataOnly']);
+    }
+
+    public static function modeDataOnly(): array
+    {
+        return ['flag false (default)' => [false], 'flag true' => [true]];
     }
 
     public function test_pesan_android_data_only_tanpa_blok_notification(): void
