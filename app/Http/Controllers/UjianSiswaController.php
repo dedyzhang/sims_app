@@ -847,9 +847,14 @@ class UjianSiswaController extends Controller implements HasMiddleware
 
     public function laporKeluar(Request $request, Ujian $ujian, UjianAttempt $attempt)
     {
-        return $this->retryOnDbBusy(function () use ($request, $attempt) {
+        return $this->retryOnDbBusy(function () use ($request, $ujian, $attempt) {
             $this->pastikanMilikSiswa($request, $attempt);
-            $this->pastikanPerangkatAktif($request, $attempt);
+            // Shell Android/SEB melapor tanpa token perangkat halaman (skrip native, bukan JS halaman).
+            // Exam Key sah yg terikat ke perangkat AKTIF attempt (klienSah cekPerangkat) sudah
+            // membuktikan perangkat pengirim; tanpa itu tetap wajib token perangkat seperti biasa.
+            if (! $this->klienSah($request, $ujian, $attempt)) {
+                $this->pastikanPerangkatAktif($request, $attempt);
+            }
 
             $data = $request->validate([
                 'tipe'     => 'required|in:' . implode(',', self::TIPE_LAPORAN_KLIEN),

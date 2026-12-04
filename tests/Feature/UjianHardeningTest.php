@@ -478,6 +478,25 @@ class UjianHardeningTest extends TestCase
 
     // ── fase 5: kontrak shell Android ───────────────────────────────────────────
 
+    public function test_laporan_shell_diterima_dgn_exam_key_walau_perangkat_halaman_terdaftar(): void
+    {
+        // Temuan uji live: skrip shell tak mengirim X-Perangkat-Token → sebelumnya 409 "perangkat lain"
+        // sehingga pelanggaran dari shell tak pernah mengunci attempt.
+        [$ujian, $soal] = $this->buatUjian('bebas', 3, 'wajib_shell_android');
+        $att = $this->attempt($ujian, $soal);
+        \App\Services\UjianHeartbeat::daftarkanPerangkat($att, 'browser-dummy', 'perangkat-dummy-01'); // perangkat halaman aktif + bertoken
+        $key = $this->handshake($ujian, $att)->json('key') ?? \App\Support\ExamKey::terbitkan($att, 'perangkat-dummy-01', 1, 'play');
+        $ev = '7b1c4a52-3d0e-4c57-9a55-0f6a1d2e3b44';
+
+        // Tanpa Exam Key & tanpa token perangkat: tetap ditolak 409.
+        $this->actingAs($this->siswaUser)->postJson(route('ujian.siswa.keluar', [$ujian, $att]), ['tipe' => 'pin_dilepas', 'event_id' => $ev])->assertStatus(409);
+        // Dengan Exam Key sah (cookie sims_ek / header): diterima dan mengunci.
+        $this->actingAs($this->siswaUser)->withHeader('X-Sims-Exam-Key', $key)
+            ->postJson(route('ujian.siswa.keluar', [$ujian, $att]), ['tipe' => 'pin_dilepas', 'event_id' => $ev])
+            ->assertOk()->assertJson(['ok' => true, 'event_id' => $ev]);
+        $this->assertTrue($att->fresh()->isLocked());
+    }
+
     public function test_laporan_shell_menggemakan_event_id_dan_idempoten(): void
     {
         [$ujian, $soal] = $this->buatUjian();
