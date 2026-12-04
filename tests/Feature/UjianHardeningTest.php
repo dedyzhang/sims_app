@@ -339,11 +339,13 @@ class UjianHardeningTest extends TestCase
 
     // ── 10 layar penuh + kebijakan klien (fase 3-4) ──────────────────────────────
 
-    public function test_ujian_bebas_masih_punya_jalan_pintas_dan_ujian_wajib_shell_tidak(): void
+    public function test_tanpa_jalan_pintas_di_ujian_bebas_dan_wajib_shell(): void
     {
+        // Keputusan FL: ujian 'bebas' pun TANPA jalan pintas (browser biasa tak bisa mulai tanpa layar penuh).
         [$bebas, $soalB] = $this->buatUjian();
-        $this->actingAs($this->siswaUser)->get(route('ujian.siswa.kerjakan', [$bebas, $this->attempt($bebas, $soalB)]))
-            ->assertOk()->assertSee('Lanjutkan tanpa layar penuh');
+        $res = $this->actingAs($this->siswaUser)->get(route('ujian.siswa.kerjakan', [$bebas, $this->attempt($bebas, $soalB)]))
+            ->assertOk()->assertDontSee('Lanjutkan tanpa layar penuh')->assertSee('Gunakan aplikasi ujian SIMS (Android)');
+        $this->assertFalse($res->viewData('klienTerkunci'));
 
         [$wajib, $soalW] = $this->buatUjian('bebas', 2, 'wajib_shell_android');
         $att = $this->attempt($wajib, $soalW);
@@ -389,6 +391,17 @@ class UjianHardeningTest extends TestCase
         $this->actingAs($this->siswaUser)->withHeader('X-Sims-Shell', '1')
             ->get(route('ujian.siswa.kerjakan', [$ujian, $att]) . '?klien_terkunci=1')
             ->assertSee('Gunakan Aplikasi Ujian SIMS')->assertDontSee('Soal dummy nomor 1');
+    }
+
+    public function test_shell_di_ujian_bebas_mendapat_klien_terkunci_setelah_handshake(): void
+    {
+        [$ujian, $soal] = $this->buatUjian();
+        $att = $this->attempt($ujian, $soal);
+        $key = $this->handshake($ujian, $att)->assertOk()->json('exam_key');
+
+        $res = $this->actingAs($this->siswaUser)->withHeader('X-Sims-Exam-Key', $key)
+            ->get(route('ujian.siswa.kerjakan', [$ujian, $att]))->assertOk();
+        $this->assertTrue($res->viewData('klienTerkunci'));
     }
 
     public function test_handshake_menolak_versi_lama_siswa_lain_dan_kiosk_play(): void

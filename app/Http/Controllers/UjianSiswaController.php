@@ -524,7 +524,6 @@ class UjianSiswaController extends Controller implements HasMiddleware
                 'ujian' => $ujian, 'attempt' => $attempt, 'soalTampil' => $soalTampil, 'jawabanTersimpan' => $jawabanTersimpan,
                 'perangkatToken' => $perangkat['token'],
                 'versiJawaban' => UjianHeartbeat::versi($attempt->uuid),
-                'kebijakanBebas' => ! $ujian->wajibShell(),
                 'examKey' => $klien ? $this->kunciKlien($request) : null,
                 'klienTerkunci' => (bool) $klien,
                 'satuArah' => $satuArah,

@@ -42,7 +42,7 @@
         totalSoal: {{ (int) ($totalSoal ?? count($soalTampil)) }},
         urlLanjut: {{ Js::from(route('ujian.siswa.lanjut', [$ujian, $attempt])) }},
         klienTerkunci: {{ Js::from((bool) ($klienTerkunci ?? false)) }},
-        kebijakanBebas: {{ Js::from((bool) ($kebijakanBebas ?? true)) }},
+        urlShell: {{ Js::from(route('ujian.siswa.shell', [$ujian, $attempt])) }},
         examKey: {{ Js::from($examKey ?? null) }},
      })"
      x-init="init()"
@@ -61,21 +61,16 @@
             <button type="button" @click="masukLayarPenuh()" class="btn-primary px-6 py-3 rounded-xl text-sm font-bold inline-flex items-center gap-2">
                 <i data-lucide="maximize" class="w-4 h-4"></i> Masuk Layar Penuh
             </button>
-            {{-- Temuan uji 10 + kebijakan per ujian: ujian 'bebas' memakai perilaku lama; ujian yg
-                 mewajibkan aplikasi ujian TIDAK punya jalan pintas (hanya shell/Exam Key sah). --}}
-            @if($kebijakanBebas ?? true)
-            <button type="button" x-show="!fsDidukung" @click="lanjutTanpaLayarPenuh()" class="block mx-auto text-xs text-slate-400 hover:text-slate-200 underline">
-                HP tidak bisa masuk layar penuh? Lanjutkan tanpa layar penuh
-            </button>
-            @endif
-            <button type="button" x-show="!!window.SimsExamShell" x-cloak @click="lanjutTanpaLayarPenuh()" class="block mx-auto text-xs text-slate-400 hover:text-slate-200 underline">
+            {{-- Temuan uji 10 (keputusan FL final): tanpa layar penuh TIDAK bisa memulai ujian di
+                 kebijakan apa pun. Jalan pintas HANYA utk klien terkunci yg diverifikasi server
+                 (Exam Key shell Android / BEK Safe Exam Browser) — cfg.klienTerkunci dari server. --}}
+            <button type="button" x-show="bolehTanpaLayarPenuh()" x-cloak @click="lanjutTanpaLayarPenuh()" class="block mx-auto text-xs text-slate-400 hover:text-slate-200 underline">
                 Lanjutkan di aplikasi ujian
             </button>
-            @unless($kebijakanBebas ?? true)
-            <p x-show="!fsDidukung && !bolehTanpaLayarPenuh()" x-cloak class="text-amber-300 text-xs m-0 leading-relaxed">
-                Ujian ini hanya bisa dikerjakan di aplikasi ujian SIMS.
+            <p x-show="!fsDidukung && !bolehTanpaLayarPenuh()" x-cloak class="text-amber-300 text-xs m-0 leading-relaxed" x-text="adaShell ? 'Memverifikasi aplikasi ujian...' : ''"></p>
+            <p x-show="!fsDidukung && !bolehTanpaLayarPenuh() && !adaShell" x-cloak class="text-amber-300 text-xs m-0 leading-relaxed">
+                Perangkat ini tidak bisa masuk layar penuh, jadi ujian tidak bisa dimulai di sini. Gunakan aplikasi ujian SIMS (Android), Safe Exam Browser (iPhone/iPad), atau laptop/komputer dengan layar penuh.
             </p>
-            @endunless
         </div>
     </div>
 
@@ -346,6 +341,7 @@ function ujianKerjakan(cfg) {
         soal: cfg.soal,
         jawaban: cfg.jawabanAwal || {},
         satuArah: !!cfg.satuArah,
+        adaShell: !!window.SimsExamShell,
         nomor: cfg.nomorSoal || 1,
         total: cfg.totalSoal || (cfg.soal || []).length,
         _sedangLanjut: false,
@@ -500,6 +496,17 @@ function ujianKerjakan(cfg) {
 
             this.setelSelisihJam(cfg.waktuServer, null);
 
+            // Dibuka di shell Android tapi belum memegang Exam Key (ujian kebijakan 'bebas' tak lewat
+            // gerbang): handshake lalu muat ulang agar server mengirim cfg.klienTerkunci.
+            if (window.SimsExamShell && !cfg.klienTerkunci) {
+                const sh = window.SimsExamShell;
+                fetch(cfg.urlShell, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': this._csrf },
+                    body: JSON.stringify({ device_id: String(sh.deviceId || ''), app_version: Number(sh.appVersion || 0), flavor: String(sh.flavor || '') }),
+                }).then((r) => { if (r.ok) window.location.reload(); }).catch(() => {});
+            }
+
             // Laporan pelanggaran yg BELUM dikonfirmasi server (jaringan putus / app ditutup):
             // kunci tampilan seketika & kirim ulang sampai server mengonfirmasi.
             try {
@@ -592,10 +599,11 @@ function ujianKerjakan(cfg) {
         // fsActive=true supaya syncFs() (yg jalan lewat event fullscreenchange kalau memang
         // sempat browser sempat masuk fullscreen sebentar lalu gagal) tak salah lapor
         // "keluar_fullscreen" akibat aksi ini sendiri.
-        // Hanya aplikasi ujian SIMS (window.SimsExamShell disuntik shell Android) atau klien
+        // Hanya klien terkunci yg DIVERIFIKASI SERVER (Exam Key / BEK) — window.SimsExamShell saja
+        // tidak cukup krn bisa dipalsukan; shell tanpa key menjalankan handshake dulu (init).
         // terkunci yg diverifikasi server (cfg.klienTerkunci, mis. Safe Exam Browser).
         bolehTanpaLayarPenuh() {
-            return !!window.SimsExamShell || !!cfg.klienTerkunci || !!cfg.kebijakanBebas;
+            return !!cfg.klienTerkunci;
         },
 
         lanjutTanpaLayarPenuh() {
