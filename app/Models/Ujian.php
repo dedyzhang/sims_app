@@ -27,7 +27,9 @@ class Ujian extends Model
     public const KLIEN_SHELL_ANDROID = 'wajib_shell_android';
     public const KLIEN_KIOSK_ANDROID = 'wajib_kiosk_android';
     public const KLIEN_SEB_IOS = 'wajib_seb_ios';
-    public const KEBIJAKAN_KLIEN = [self::KLIEN_BEBAS, self::KLIEN_SHELL_ANDROID, self::KLIEN_KIOSK_ANDROID, self::KLIEN_SEB_IOS];
+    /** Gabungan utk kelas campuran: Android SIMS (play/kiosk) ATAU SEB (iPhone/iPad). */
+    public const KLIEN_TERKUNCI = 'wajib_klien_terkunci';
+    public const KEBIJAKAN_KLIEN = [self::KLIEN_BEBAS, self::KLIEN_SHELL_ANDROID, self::KLIEN_KIOSK_ANDROID, self::KLIEN_SEB_IOS, self::KLIEN_TERKUNCI];
 
     /** Mode navigasi soal (temuan uji 01). */
     public const NAVIGASI_BEBAS = 'bebas';
@@ -333,7 +335,7 @@ class Ujian extends Model
     /** Kebijakan selain 'bebas': isi soal hanya utk klien terkunci terverifikasi (Exam Key). */
     public function wajibShell(): bool
     {
-        return in_array($this->kebijakan_klien, [self::KLIEN_SHELL_ANDROID, self::KLIEN_KIOSK_ANDROID, self::KLIEN_SEB_IOS], true);
+        return in_array($this->kebijakan_klien, [self::KLIEN_SHELL_ANDROID, self::KLIEN_KIOSK_ANDROID, self::KLIEN_SEB_IOS, self::KLIEN_TERKUNCI], true);
     }
 
     /** Flavor Exam Key yg diterima kebijakan ini; null = semua klien terkunci (kebijakan bebas). */
@@ -343,6 +345,7 @@ class Ujian extends Model
             self::KLIEN_SHELL_ANDROID => ['play', 'kiosk'],
             self::KLIEN_KIOSK_ANDROID => ['kiosk'],
             self::KLIEN_SEB_IOS       => ['seb'],
+            self::KLIEN_TERKUNCI      => ['play', 'kiosk', 'seb'],
             default                   => null,
         };
     }

@@ -478,7 +478,9 @@ class UjianSiswaController extends Controller implements HasMiddleware
 
             // Kebijakan klien (fase 3-4): ujian yg mewajibkan aplikasi ujian TIDAK mengirim isi soal
             // sebelum handshake shell menghasilkan Exam Key sah (cookie sims_ek).
-            $klien = $this->klienSah($request, $ujian, $attempt);
+            // Render = saat perangkat ini DIDAFTARKAN sbg perangkat aktif → pengikatan perangkat
+            // belum dicek di sini (perangkat baru sah mengambil alih; bentrok dicatat perangkat_ganda).
+            $klien = $this->klienSah($request, $ujian, $attempt, false);
             if ($ujian->wajibShell() && ! $klien) {
                 return self::noStore(view('ujian.siswa.kerjakan-klien', [
                     'ujian' => $ujian, 'attempt' => $attempt,
@@ -515,7 +517,7 @@ class UjianSiswaController extends Controller implements HasMiddleware
             // Cookie per-browser (sama utk semua tab di browser yg sama) membedakan "tab baru di
             // browser yg sama" dari "perangkat lain" (HP vs laptop).
             $idBrowser = $request->cookie('sims_pid') ?: Str::random(40);
-            $perangkat = UjianHeartbeat::daftarkanPerangkat($attempt, $idBrowser);
+            $perangkat = UjianHeartbeat::daftarkanPerangkat($attempt, $idBrowser, $klien['perangkat'] ?? null);
             if ($perangkat['bentrok']) {
                 \App\Models\UjianPelanggaran::create([
                     'id_attempt' => $attempt->uuid, 'id_siswa' => $attempt->id_siswa,
@@ -1028,11 +1030,17 @@ class UjianSiswaController extends Controller implements HasMiddleware
     }
 
     /** @return array{perangkat: string, versi: int, flavor: string}|null */
-    private function klienSah(Request $request, Ujian $ujian, UjianAttempt $attempt): ?array
+    private function klienSah(Request $request, Ujian $ujian, UjianAttempt $attempt, bool $cekPerangkat = true): ?array
     {
         $info = ExamKey::periksa($this->kunciKlien($request), $attempt);
         $izin = $ujian->flavorKlienDiizinkan();
         if ($info && $izin !== null && ! in_array($info['flavor'], $izin, true)) {
+            return null;
+        }
+        // MEDIUM #4: Exam Key harus milik perangkat AKTIF attempt (yg terdaftar saat membuka halaman
+        // kerjakan). Token perangkat cocok tapi Exam Key dari perangkat lain = klien dimanipulasi →
+        // diperlakukan sbg Exam Key tak sah (pastikanKlienSah: bukti_shell_hilang + kunci).
+        if ($info && $cekPerangkat && ! UjianHeartbeat::klienCocok($attempt->uuid, $info['perangkat'])) {
             return null;
         }
 

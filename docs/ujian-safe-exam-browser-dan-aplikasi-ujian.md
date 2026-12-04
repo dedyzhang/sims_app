@@ -19,6 +19,9 @@ Berlaku sejak exam hardening 2026-12-04. Tujuannya: soal hanya tampil di klien y
 | `wajib_shell_android` | Aplikasi Ujian SIMS Android (play atau kiosk) | Tanpa Exam Key: gerbang tanpa soal. |
 | `wajib_kiosk_android` | Aplikasi Ujian SIMS flavor kiosk (device owner) | Untuk PTS/PAS formal di perangkat sekolah. |
 | `wajib_seb_ios` | Safe Exam Browser dengan BEK disetujui | iPhone/iPad/laptop dengan profil SEB sekolah. |
+| `wajib_klien_terkunci` | Aplikasi Ujian SIMS (play/kiosk) **atau** SEB dengan BEK disetujui | **Rekomendasi PTS/PAS kelas campuran** (Android + iPhone). Browser biasa ditolak. |
+
+Exam Key terikat ke perangkat aktif attempt: perangkat yang terakhir membuka halaman kerjakan dengan Exam Key-nya. Permintaan isi ujian yang membawa Exam Key milik perangkat lain diperlakukan sebagai klien tidak sah (pelanggaran `bukti_shell_hilang`, ujian dikunci). Perangkat lain yang mengambil alih ujian tetap dicatat sebagai `perangkat_ganda`, dan perangkat lama menerima 409.
 
 Kebijakan tidak bisa diubah selama ada siswa yang sedang mengerjakan. Untuk ujian formal, gabungkan dengan **Navigasi Soal: Satu arah** agar isi soal tidak dikirim sekaligus.
 

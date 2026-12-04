@@ -587,4 +587,66 @@ class UjianHardeningTest extends TestCase
             ->get(route('ujian.siswa.kerjakan', [$ujian, $att]))->assertOk()->assertSee('Soal dummy nomor 1')->assertDontSee($key, false);
         $this->assertTrue($res->viewData('klienTerkunci'));
     }
+
+    // ── revisi akhir: kebijakan gabungan + Exam Key terikat perangkat aktif ─────
+
+    public function test_kebijakan_wajib_klien_terkunci_menerima_android_dan_seb_menolak_browser(): void
+    {
+        config(['ujian_shell.seb_browser_exam_keys' => self::BEK]);
+        [$ujian, $soal] = $this->buatUjian('bebas', 2, 'wajib_klien_terkunci');
+        $this->assertTrue($ujian->wajibShell());
+
+        // Browser biasa: gerbang tanpa soal.
+        $attB = $this->attempt($ujian, $soal);
+        $this->actingAs($this->siswaUser)->get(route('ujian.siswa.kerjakan', [$ujian, $attB]))
+            ->assertOk()->assertSee('Safe Exam Browser (iPhone/iPad)')->assertDontSee('Soal dummy nomor 1');
+
+        // Android play.
+        $attP = $this->attempt($ujian, $soal);
+        $keyP = $this->handshake($ujian, $attP)->assertOk()->json('exam_key');
+        $this->actingAs($this->siswaUser)->withHeader('X-Sims-Exam-Key', $keyP)
+            ->get(route('ujian.siswa.kerjakan', [$ujian, $attP]))->assertSee('Soal dummy nomor 1');
+
+        // SEB.
+        $attS = $this->attempt($ujian, $soal);
+        $keyS = $this->actingAs($this->siswaUser)->postJson(route('ujian.siswa.seb', [$ujian, $attS]), ['bukti_seb' => $this->buktiSeb($ujian, $attS)])->assertOk()->json('exam_key');
+        $this->actingAs($this->siswaUser)->withHeader('X-Sims-Exam-Key', $keyS)
+            ->get(route('ujian.siswa.kerjakan', [$ujian, $attS]))->assertSee('Soal dummy nomor 1');
+
+        // Kiosk-only tetap menolak play; pengaturan menerima nilai baru.
+        [$kiosk, $soalK] = $this->buatUjian('bebas', 2, 'wajib_kiosk_android');
+        $this->handshake($kiosk, $this->attempt($kiosk, $soalK))->assertForbidden();
+        [$u2] = $this->buatUjian();
+        $this->actingAs($this->admin)->post(route('ujian.update', $u2), ['judul' => 'PAS IPA', 'jenis' => 'pas', 'durasi_menit' => 60, 'mode_skor' => 'rata_rata', 'kebijakan_klien' => 'wajib_klien_terkunci'])->assertSessionHasNoErrors();
+        $this->assertSame('wajib_klien_terkunci', $u2->fresh()->kebijakan_klien);
+    }
+
+    public function test_exam_key_terikat_perangkat_aktif_attempt(): void
+    {
+        [$ujian, $soal] = $this->buatUjian('bebas', 2, 'wajib_shell_android');
+        $att = $this->attempt($ujian, $soal);
+        $jawab = ['jawaban' => [['id_soal' => $soal[0]->uuid, 'id_opsi_dipilih' => $this->opsiBenar($soal[0])]]];
+        $sinkron = fn (string $token, string $key) => $this->actingAs($this->siswaUser)
+            ->withHeaders(['X-Perangkat-Token' => $token, 'X-Sims-Exam-Key' => $key])
+            ->postJson(route('ujian.siswa.sinkronBatch', [$ujian, $att]), $jawab);
+
+        // Perangkat A membuka halaman → perangkat aktif terikat ke Exam Key A.
+        $keyA = $this->handshake($ujian, $att, ['device_id' => 'perangkat-dummy-A'])->json('exam_key');
+        $tokenA = $this->actingAs($this->siswaUser)->withHeader('X-Sims-Exam-Key', $keyA)
+            ->get(route('ujian.siswa.kerjakan', [$ujian, $att]))->viewData('perangkatToken');
+        $sinkron($tokenA, $keyA)->assertOk();
+
+        // Perangkat B (Exam Key sendiri) mengambil alih → perangkat A ditolak 409 (alur perangkat ganda).
+        $keyB = $this->handshake($ujian, $att, ['device_id' => 'perangkat-dummy-B'])->json('exam_key');
+        $tokenB = $this->actingAs($this->siswaUser)->withHeader('X-Sims-Exam-Key', $keyB)
+            ->get(route('ujian.siswa.kerjakan', [$ujian, $att]))->viewData('perangkatToken');
+        $sinkron($tokenA, $keyA)->assertStatus(409);
+        $sinkron($tokenB, $keyB)->assertOk();
+        $this->assertFalse($att->fresh()->isLocked());
+
+        // Sesi perangkat B memakai Exam Key milik A = klien dimanipulasi → bukti_shell_hilang + kunci.
+        $sinkron($tokenB, $keyA)->assertForbidden();
+        $this->assertTrue($att->fresh()->isLocked());
+        $this->assertSame(1, UjianPelanggaran::where('id_attempt', $att->uuid)->where('tipe', 'bukti_shell_hilang')->count());
+    }
 }

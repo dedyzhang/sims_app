@@ -8,6 +8,7 @@
     $pesanKlien = match ($kebijakan) {
         \App\Models\Ujian::KLIEN_KIOSK_ANDROID => 'aplikasi ujian SIMS pada perangkat kiosk milik sekolah',
         \App\Models\Ujian::KLIEN_SEB_IOS       => 'Safe Exam Browser dengan profil ujian dari sekolah',
+        \App\Models\Ujian::KLIEN_TERKUNCI      => 'aplikasi ujian SIMS (Android) atau Safe Exam Browser (iPhone/iPad) dengan profil dari sekolah',
         default                                => 'aplikasi ujian SIMS (Android)',
     };
 @endphp

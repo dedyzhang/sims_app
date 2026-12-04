@@ -74,7 +74,7 @@ class UjianHeartbeat
      *
      * @return array{token: string, bentrok: bool}
      */
-    public static function daftarkanPerangkat(UjianAttempt $attempt, string $idBrowser): array
+    public static function daftarkanPerangkat(UjianAttempt $attempt, string $idBrowser, ?string $idKlien = null): array
     {
         $lama = Cache::get(self::kunci($attempt->uuid, 'perangkat'));
         $terlihat = (int) Cache::get(self::kunci($attempt->uuid, 'terlihat'), 0);
@@ -90,6 +90,8 @@ class UjianHeartbeat
         Cache::put(self::kunci($attempt->uuid, 'perangkat'), [
             'token'   => $token,
             'browser' => $idBrowser,
+            // ID perangkat Exam Key (shell Android/SEB) yg membuka halaman; null = browser biasa.
+            'klien'   => $idKlien,
             'sejak'   => now()->getTimestamp(),
         ], self::TTL_PANJANG);
         Cache::put(self::kunci($attempt->uuid, 'terlihat'), now()->getTimestamp(), self::TTL_PANJANG);
@@ -121,6 +123,21 @@ class UjianHeartbeat
         }
 
         return is_string($token) && hash_equals((string) $aktif['token'], $token);
+    }
+
+    /**
+     * Exam Key milik perangkat $idKlien boleh dipakai utk attempt ini? Ya bila perangkat aktif
+     * tercatat dgn klien yg sama, atau belum ada catatan klien (cache kosong / entri sebelum
+     * fitur ini → kompatibel mundur).
+     */
+    public static function klienCocok(string $idAttempt, string $idKlien): bool
+    {
+        $aktif = Cache::get(self::kunci($idAttempt, 'perangkat'));
+        if (! is_array($aktif) || ! array_key_exists('klien', $aktif)) {
+            return true;
+        }
+
+        return is_string($aktif['klien']) && hash_equals($aktif['klien'], $idKlien);
     }
 
     /** Perangkat AKTIF pertama kali tercatat utk attempt ini (buat dedup pencatatan tanpa layar penuh). */
