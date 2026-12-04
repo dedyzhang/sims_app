@@ -68,13 +68,13 @@ class UjianHardeningTest extends TestCase
     }
 
     /** @return array{0: Ujian, 1: list<UjianSoal>} */
-    private function buatUjian(string $navigasi = 'bebas', int $jumlahSoal = 3): array
+    private function buatUjian(string $navigasi = 'bebas', int $jumlahSoal = 3, string $kebijakan = 'bebas'): array
     {
         $ujian = Ujian::create([
             'id_pelajaran' => Pelajaran::create(['nama' => 'IPA ' . uniqid(), 'kkm' => 75])->uuid,
             'created_by' => $this->admin->uuid, 'id_ujian_paket' => $this->paket->uuid,
             'judul' => 'PAS IPA', 'jenis' => 'pas', 'target_nilai' => 'pas',
-            'durasi_menit' => 60, 'status' => 'published', 'navigasi' => $navigasi,
+            'durasi_menit' => 60, 'status' => 'published', 'navigasi' => $navigasi, 'kebijakan_klien' => $kebijakan,
         ]);
         $soal = [];
         for ($i = 1; $i <= $jumlahSoal; $i++) {
@@ -337,16 +337,129 @@ class UjianHardeningTest extends TestCase
         $this->assertDatabaseCount('ujian_ruangan_pengawas', 0);
     }
 
-    // ── 10 layar penuh ───────────────────────────────────────────────────────────
+    // ── 10 layar penuh + kebijakan klien (fase 3-4) ──────────────────────────────
 
-    public function test_jalan_pintas_tanpa_layar_penuh_tidak_tersedia_di_browser_biasa(): void
+    public function test_ujian_bebas_masih_punya_jalan_pintas_dan_ujian_wajib_shell_tidak(): void
+    {
+        [$bebas, $soalB] = $this->buatUjian();
+        $this->actingAs($this->siswaUser)->get(route('ujian.siswa.kerjakan', [$bebas, $this->attempt($bebas, $soalB)]))
+            ->assertOk()->assertSee('Lanjutkan tanpa layar penuh');
+
+        [$wajib, $soalW] = $this->buatUjian('bebas', 2, 'wajib_shell_android');
+        $att = $this->attempt($wajib, $soalW);
+        // Tanpa Exam Key: gerbang, TANPA isi soal.
+        $this->actingAs($this->siswaUser)->get(route('ujian.siswa.kerjakan', [$wajib, $att]))
+            ->assertOk()->assertSee('Gunakan Aplikasi Ujian SIMS')->assertDontSee('Soal dummy nomor 1')
+            ->assertDontSee('Lanjutkan tanpa layar penuh');
+    }
+
+    private function handshake(Ujian $ujian, UjianAttempt $att, array $extra = [])
+    {
+        return $this->actingAs($this->siswaUser)->postJson(route('ujian.siswa.shell', [$ujian, $att]), array_merge([
+            'device_id' => 'perangkat-dummy-01', 'app_version' => 1, 'flavor' => 'play',
+        ], $extra));
+    }
+
+    public function test_handshake_menerbitkan_exam_key_dan_soal_baru_terkirim(): void
+    {
+        [$ujian, $soal] = $this->buatUjian('bebas', 2, 'wajib_shell_android');
+        $att = $this->attempt($ujian, $soal);
+
+        $hs = $this->handshake($ujian, $att)->assertOk();
+        $key = $hs->json('exam_key');
+        $hs->assertCookie('sims_ek', $key); // cookie HttpOnly utk muat ulang halaman
+        $this->assertNotNull(\App\Support\ExamKey::periksa($key, $att), 'key sah');
+
+        $res = $this->actingAs($this->siswaUser)->withHeader('X-Sims-Exam-Key', $key)
+            ->get(route('ujian.siswa.kerjakan', [$ujian, $att]))->assertOk()->assertSee('Soal dummy nomor 1');
+        $this->assertTrue($res->viewData('klienTerkunci'));
+    }
+
+    public function test_exam_key_terikat_attempt_dan_tidak_bisa_dipalsukan(): void
+    {
+        [$ujian, $soal] = $this->buatUjian('bebas', 2, 'wajib_shell_android');
+        $att = $this->attempt($ujian, $soal);
+        $att2 = $this->attempt($ujian, $soal);
+        $key = $this->handshake($ujian, $att)->json('exam_key');
+
+        $this->assertNull(\App\Support\ExamKey::periksa($key, $att2), 'key attempt lain');
+        $this->assertNull(\App\Support\ExamKey::periksa($key . 'x', $att), 'tanda diubah');
+        $this->assertNull(\App\Support\ExamKey::periksa('palsu.palsu', $att));
+        // klienTerkunci tak bisa diaktifkan lewat parameter/header biasa.
+        $this->actingAs($this->siswaUser)->withHeader('X-Sims-Shell', '1')
+            ->get(route('ujian.siswa.kerjakan', [$ujian, $att]) . '?klien_terkunci=1')
+            ->assertSee('Gunakan Aplikasi Ujian SIMS')->assertDontSee('Soal dummy nomor 1');
+    }
+
+    public function test_handshake_menolak_versi_lama_siswa_lain_dan_kiosk_play(): void
+    {
+        config(['ujian_shell.versi_minimum' => 5]);
+        [$ujian, $soal] = $this->buatUjian('bebas', 2, 'wajib_kiosk_android');
+        $att = $this->attempt($ujian, $soal);
+
+        $this->handshake($ujian, $att, ['app_version' => 4, 'flavor' => 'kiosk'])->assertStatus(426);
+        $this->handshake($ujian, $att, ['app_version' => 5, 'flavor' => 'play'])->assertForbidden();
+        $this->handshake($ujian, $att, ['device_id' => 'x y!'])->assertStatus(422);
+        $this->handshake($ujian, $att, ['app_version' => 5, 'flavor' => 'kiosk'])->assertOk();
+
+        $lain = User::create(['username' => 'siswa_hd_h', 'password' => Hash::make('rahasia123'), 'access' => 'siswa']);
+        Siswa::create(['id_login' => $lain->uuid, 'id_kelas' => $this->kelas->uuid, 'nama' => 'Siswa Dummy H', 'nis' => '8803', 'jk' => 'L', 'face_descriptor' => [0.1, 0.2]]);
+        $this->actingAs($lain)->postJson(route('ujian.siswa.shell', [$ujian, $att]), ['device_id' => 'perangkat-dummy-02', 'app_version' => 5, 'flavor' => 'kiosk'])->assertForbidden();
+    }
+
+    public function test_key_play_ditolak_untuk_ujian_kiosk(): void
+    {
+        [$ujian, $soal] = $this->buatUjian('bebas', 2, 'wajib_kiosk_android');
+        $att = $this->attempt($ujian, $soal);
+        $keyPlay = \App\Support\ExamKey::terbitkan($att, 'perangkat-dummy-01', 1, 'play');
+
+        $this->actingAs($this->siswaUser)->withHeader('X-Sims-Exam-Key', $keyPlay)
+            ->get(route('ujian.siswa.kerjakan', [$ujian, $att]))->assertSee('Gunakan Aplikasi Ujian SIMS')->assertDontSee('Soal dummy nomor 1');
+    }
+
+    public function test_endpoint_isi_tanpa_exam_key_mengunci_dengan_bukti_shell_hilang(): void
+    {
+        [$ujian, $soal] = $this->buatUjian('bebas', 2, 'wajib_shell_android');
+        $att = $this->attempt($ujian, $soal);
+
+        $this->actingAs($this->siswaUser)->postJson(route('ujian.siswa.sinkronBatch', [$ujian, $att]), [
+            'jawaban' => [['id_soal' => $soal[0]->uuid, 'id_opsi_dipilih' => $this->opsiBenar($soal[0])]],
+        ])->assertForbidden();
+        $this->assertTrue($att->fresh()->isLocked());
+        $this->assertSame(1, UjianPelanggaran::where('id_attempt', $att->uuid)->where('tipe', 'bukti_shell_hilang')->count());
+        $this->assertDatabaseMissing('ujian_jawaban', ['id_attempt' => $att->uuid]);
+
+        // Dengan Exam Key sah (attempt baru) jawaban diterima.
+        $att2 = $this->attempt($ujian, $soal);
+        $key = $this->handshake($ujian, $att2)->json('exam_key');
+        $this->actingAs($this->siswaUser)->withHeader('X-Sims-Exam-Key', $key)->postJson(route('ujian.siswa.sinkronBatch', [$ujian, $att2]), [
+            'jawaban' => [['id_soal' => $soal[0]->uuid, 'id_opsi_dipilih' => $this->opsiBenar($soal[0])]],
+        ])->assertOk();
+    }
+
+    public function test_tipe_pelanggaran_shell_diterima_mengunci_dan_berlabel(): void
+    {
+        foreach (['keluar_aplikasi', 'layar_terbagi', 'aplikasi_melayang', 'pin_dilepas'] as $tipe) {
+            [$ujian, $soal] = $this->buatUjian();
+            $att = $this->attempt($ujian, $soal);
+            $this->actingAs($this->siswaUser)->postJson(route('ujian.siswa.keluar', [$ujian, $att]), ['tipe' => $tipe])->assertOk();
+            $this->assertTrue($att->fresh()->isLocked(), $tipe);
+            $p = UjianPelanggaran::where('id_attempt', $att->uuid)->firstOrFail();
+            $this->assertNotSame($tipe, $p->tipeLabel(), "label $tipe");
+        }
+        $this->assertNotSame('bukti_shell_hilang', (new UjianPelanggaran(['tipe' => 'bukti_shell_hilang']))->tipeLabel());
+    }
+
+    public function test_kebijakan_klien_diatur_di_pengaturan_dan_terkunci_saat_ada_yang_mengerjakan(): void
     {
         [$ujian, $soal] = $this->buatUjian();
-        $attempt = $this->attempt($ujian, $soal);
+        $form = ['judul' => 'PAS IPA', 'jenis' => 'pas', 'durasi_menit' => 60, 'mode_skor' => 'rata_rata'];
+        $this->actingAs($this->admin)->post(route('ujian.update', $ujian), $form + ['kebijakan_klien' => 'wajib_kiosk_android'])->assertSessionHasNoErrors();
+        $this->assertSame('wajib_kiosk_android', $ujian->fresh()->kebijakan_klien);
+        $this->actingAs($this->admin)->post(route('ujian.update', $ujian), $form + ['kebijakan_klien' => 'asal'])->assertSessionHasErrors('kebijakan_klien');
 
-        $this->actingAs($this->siswaUser)->get(route('ujian.siswa.kerjakan', [$ujian, $attempt]))
-            ->assertOk()
-            ->assertDontSee('Lanjutkan tanpa layar penuh')
-            ->assertSee('bolehTanpaLayarPenuh', false);
+        $this->attempt($ujian, $soal);
+        $this->actingAs($this->admin)->post(route('ujian.update', $ujian), $form + ['kebijakan_klien' => 'bebas'])->assertSessionHasErrors('navigasi');
+        $this->assertSame('wajib_kiosk_android', $ujian->fresh()->kebijakan_klien);
     }
 }

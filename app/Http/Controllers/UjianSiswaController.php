@@ -11,6 +11,7 @@ use App\Models\UjianKelas;
 use App\Models\UjianSoal;
 use App\Support\RichText;
 use App\Services\UjianHeartbeat;
+use App\Support\ExamKey;
 use App\Support\TokenRuangan;
 use Illuminate\Support\Str;
 use Illuminate\Http\Request;
@@ -27,6 +28,12 @@ use Illuminate\Support\Facades\DB;
 class UjianSiswaController extends Controller implements HasMiddleware
 {
     use RetriesOnDbBusy;
+
+    /** Tipe pelanggaran yg boleh dilaporkan klien (web + shell Android). Selain ini → 422. */
+    public const TIPE_LAPORAN_KLIEN = [
+        'keluar_fullscreen', 'ganti_tab', 'layar_berubah', 'blur_jendela',
+        'keluar_aplikasi', 'layar_terbagi', 'aplikasi_melayang', 'pin_dilepas',
+    ];
 
     /** Kumpul otomatis diterima bila sisa waktu menurut server ≤ ini (detik) — lihat submit(). */
     public const TOLERANSI_KUMPUL_OTOMATIS_DETIK = 30;
@@ -468,6 +475,17 @@ class UjianSiswaController extends Controller implements HasMiddleware
                 if ($request->wantsJson()) { return response()->json(['redirect' => route('ujian.siswa.hasil', [$ujian, $attempt])]); } return redirect()->route('ujian.siswa.hasil', [$ujian, $attempt]);
             }
 
+            // Kebijakan klien (fase 3-4): ujian yg mewajibkan aplikasi ujian TIDAK mengirim isi soal
+            // sebelum handshake shell menghasilkan Exam Key sah (cookie sims_ek).
+            $klien = $this->klienSah($request, $ujian, $attempt);
+            if ($ujian->wajibShell() && ! $klien) {
+                return self::noStore(view('ujian.siswa.kerjakan-klien', [
+                    'ujian' => $ujian, 'attempt' => $attempt,
+                    'urlShell' => route('ujian.siswa.shell', [$ujian, $attempt]),
+                    'kunciKiosk' => $ujian->kebijakan_klien === Ujian::KLIEN_KIOSK_ANDROID,
+                ]));
+            }
+
             // OPTIMASI: Muat HANYA kolom jawaban aktif siswa, hemat transfer memori dari DB
             $jawabanTersimpan = UjianJawaban::where('id_attempt', $attempt->uuid)
                 ->select(['id_soal', 'id_opsi_dipilih', 'opsi_dipilih_multi', 'jawaban_pasangan', 'jawaban_esai', 'dijawab_pada'])
@@ -506,6 +524,9 @@ class UjianSiswaController extends Controller implements HasMiddleware
                 'ujian' => $ujian, 'attempt' => $attempt, 'soalTampil' => $soalTampil, 'jawabanTersimpan' => $jawabanTersimpan,
                 'perangkatToken' => $perangkat['token'],
                 'versiJawaban' => UjianHeartbeat::versi($attempt->uuid),
+                'kebijakanBebas' => ! $ujian->wajibShell(),
+                'examKey' => $klien ? $this->kunciKlien($request) : null,
+                'klienTerkunci' => (bool) $klien,
                 'satuArah' => $satuArah,
                 'nomorSoal' => $satuArah ? min((int) $attempt->posisi_soal, max(count($attempt->urutan_soal ?? []) - 1, 0)) + 1 : 1,
                 'totalSoal' => count($attempt->urutan_soal ?? []),
@@ -583,6 +604,7 @@ class UjianSiswaController extends Controller implements HasMiddleware
             abort_if($attempt->isLocked(), 403, 'Ujian terkunci — hubungi guru/panitia untuk membuka kembali.');
             abort_unless($attempt->status === UjianAttempt::STATUS_IN_PROGRESS, 422, 'Ujian ini sudah dikumpulkan.');
             abort_if($attempt->isExpired(), 422, 'Waktu ujian sudah habis.');
+            $this->pastikanKlienSah($request, $ujian, $attempt);
 
             $data = $request->validate([
                 'id_soal'            => 'required|uuid',
@@ -635,6 +657,7 @@ class UjianSiswaController extends Controller implements HasMiddleware
             $this->pastikanMilikSiswa($request, $attempt);
             $this->pastikanPerangkatAktif($request, $attempt);
             abort_unless($ujian->navigasiSatuArah(), 422, 'Ujian ini tidak memakai navigasi satu arah.');
+            $this->pastikanKlienSah($request, $ujian, $attempt);
 
             $data = $request->validate([
                 'dari'                         => 'required|integer|min:0',
@@ -696,6 +719,7 @@ class UjianSiswaController extends Controller implements HasMiddleware
             abort_if($attempt->isLocked(), 403, 'Ujian terkunci — hubungi guru/panitia untuk membuka kembali.');
             abort_unless($attempt->status === UjianAttempt::STATUS_IN_PROGRESS, 422, 'Ujian ini sudah dikumpulkan.');
             abort_if($attempt->isExpired(), 422, 'Waktu ujian sudah habis.');
+            $this->pastikanKlienSah($request, $ujian, $attempt);
 
             $validated = $request->validate([
                 'jawaban'                        => 'required|array|max:200',
@@ -824,7 +848,7 @@ class UjianSiswaController extends Controller implements HasMiddleware
             $this->pastikanMilikSiswa($request, $attempt);
             $this->pastikanPerangkatAktif($request, $attempt);
 
-            $data = $request->validate(['tipe' => 'required|in:keluar_fullscreen,ganti_tab,layar_berubah,blur_jendela']);
+            $data = $request->validate(['tipe' => 'required|in:' . implode(',', self::TIPE_LAPORAN_KLIEN)]);
 
             // Temuan uji 03: pelanggaran + kunci dalam SATU transaksi, status dicek ulang di bawah
             // row lock — laporan ganda bersamaan (beacon + fetch, dua perangkat) tak dobel catat.
@@ -979,6 +1003,79 @@ class UjianSiswaController extends Controller implements HasMiddleware
         abort_if($baris->isExpired(), 422, 'Waktu ujian sudah habis.');
 
         return $baris;
+    }
+
+    /** Exam Key dari header (fetch) atau cookie HttpOnly (muat halaman). */
+    private function kunciKlien(Request $request): ?string
+    {
+        $k = $request->header('X-Sims-Exam-Key') ?? $request->cookie('sims_ek');
+
+        return is_string($k) ? $k : null;
+    }
+
+    /** @return array{perangkat: string, versi: int, flavor: string}|null */
+    private function klienSah(Request $request, Ujian $ujian, UjianAttempt $attempt): ?array
+    {
+        $info = ExamKey::periksa($this->kunciKlien($request), $attempt);
+        if ($info && $ujian->kebijakan_klien === Ujian::KLIEN_KIOSK_ANDROID && $info['flavor'] !== 'kiosk') {
+            return null;
+        }
+
+        return $info;
+    }
+
+    /**
+     * Endpoint isi ujian utk ujian yg mewajibkan shell: tanpa Exam Key sah → pelanggaran
+     * bukti_shell_hilang + kunci (satu transaksi) lalu 403 "terkunci" (klien menutup soal).
+     */
+    private function pastikanKlienSah(Request $request, Ujian $ujian, UjianAttempt $attempt): void
+    {
+        if (! $ujian->wajibShell() || $this->klienSah($request, $ujian, $attempt)) {
+            return;
+        }
+        DB::transaction(function () use ($attempt) {
+            $baris = UjianAttempt::query()->whereKey($attempt->uuid)->lockForUpdate()->first();
+            if (! $baris || $baris->status !== UjianAttempt::STATUS_IN_PROGRESS || $baris->isLocked()) {
+                return;
+            }
+            \App\Models\UjianPelanggaran::create([
+                'id_attempt' => $baris->uuid, 'id_siswa' => $baris->id_siswa, 'tipe' => 'bukti_shell_hilang',
+                'detail' => 'Permintaan tanpa Exam Key sah pada ujian yang mewajibkan aplikasi ujian',
+            ]);
+            $baris->update(['dikunci' => true]);
+        });
+        throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
+            'ok' => false, 'message' => 'Ujian terkunci — klien ujian tidak sah. Hubungi pengawas.',
+        ], 403));
+    }
+
+    /**
+     * Handshake shell Android: menukar identitas perangkat+versi dgn Exam Key (cookie HttpOnly
+     * sims_ek + body JSON). Hanya utk siswa pemilik attempt; versi di bawah minimum ditolak 426.
+     */
+    public function handshakeShell(Request $request, Ujian $ujian, UjianAttempt $attempt)
+    {
+        $this->pastikanMilikSiswa($request, $attempt);
+        abort_unless(UjianKelas::query()->whereKey($attempt->id_ujian_kelas)->value('id_ujian') === $ujian->uuid, 404);
+        abort_if($attempt->isLocked(), 403, 'Ujian terkunci — hubungi guru/panitia untuk membuka kembali.');
+        abort_unless($attempt->status === UjianAttempt::STATUS_IN_PROGRESS, 422, 'Ujian ini sudah dikumpulkan.');
+
+        $data = $request->validate([
+            'device_id'   => ['required', 'string', 'min:8', 'max:64', 'regex:/^[A-Za-z0-9_\-]+$/'],
+            'app_version' => 'required|integer|min:1',
+            'flavor'      => 'required|in:' . implode(',', ExamKey::FLAVOR),
+        ]);
+        if ($data['app_version'] < (int) config('ujian_shell.versi_minimum', 1)) {
+            return response()->json(['ok' => false, 'message' => 'Versi aplikasi ujian terlalu lama. Perbarui aplikasi.'], 426);
+        }
+        if ($ujian->kebijakan_klien === Ujian::KLIEN_KIOSK_ANDROID && $data['flavor'] !== 'kiosk') {
+            return response()->json(['ok' => false, 'message' => 'Ujian ini hanya untuk perangkat kiosk sekolah.'], 403);
+        }
+
+        $key = ExamKey::terbitkan($attempt, $data['device_id'], (int) $data['app_version'], $data['flavor']);
+
+        return response()->json(['ok' => true, 'exam_key' => $key])
+            ->withCookie(cookie('sims_ek', $key, 600, '/', null, $request->secure(), true, false, 'strict'));
     }
 
     /** uuid soal AKTIF utk mode satu arah (posisi_soal dibatasi ke rentang urutan_soal). */

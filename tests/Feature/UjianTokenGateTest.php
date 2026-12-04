@@ -188,12 +188,8 @@ class UjianTokenGateTest extends TestCase
             ->assertSee('qr-scanner@1.4.2', false);
     }
 
-    /**
-     * Dulu (bug report FL) ada tombol "lanjut tanpa layar penuh" utk HP tanpa Fullscreen API.
-     * Temuan uji 10 (2026-12-04): jalan pintas itu membuat soal terbaca tanpa layar penuh, jadi kini
-     * hanya aplikasi ujian SIMS / klien terkunci yg boleh; browser biasa mendapat petunjuk perangkat.
-     */
-    public function test_halaman_kerjakan_tanpa_jalan_pintas_layar_penuh_untuk_browser_biasa(): void
+    /** Bug report FL: sebagian HP siswa gagal masuk fullscreen (requestFullscreen() ditolak/tak didukung), siswa terjebak permanen di overlay wajib-fullscreen tanpa jalan keluar — perlu tombol lanjut tanpa fullscreen. */
+    public function test_halaman_kerjakan_menampilkan_tombol_lanjut_tanpa_layar_penuh(): void
     {
         $siswa = $this->buatSiswa('siswa_fs_escape', $this->kelas);
         $this->actingAs($siswa)->post(route('ujian.siswa.start', $this->ujian), ['token' => 'RAHASIA1'])->assertRedirect();
@@ -201,9 +197,8 @@ class UjianTokenGateTest extends TestCase
 
         $this->actingAs($siswa)->get(route('ujian.siswa.kerjakan', [$this->ujian, $attempt]))
             ->assertOk()
-            ->assertDontSee('Lanjutkan tanpa layar penuh')
-            ->assertSee('Browser ini tidak mendukung layar penuh')
-            ->assertSee('bolehTanpaLayarPenuh()', false);
+            ->assertSee('Lanjutkan tanpa layar penuh')
+            ->assertSee('lanjutTanpaLayarPenuh()', false);
     }
 
     public function test_index_siswa_mengabaikan_attempt_yang_dibatalkan(): void

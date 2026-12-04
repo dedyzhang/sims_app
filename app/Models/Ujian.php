@@ -19,8 +19,14 @@ class Ujian extends Model
     protected $fillable = [
         'id_pelajaran', 'id_materi', 'id_ujian_paket', 'created_by', 'judul', 'instruksi', 'jenis',
         'target_nilai', 'mode_skor', 'durasi_menit', 'acak_soal', 'acak_opsi', 'tampilkan_pembahasan', 'status',
-        'navigasi',
+        'navigasi', 'kebijakan_klien',
     ];
+
+    /** Kebijakan klien (fase 3-4); 'wajib_seb_ios' menyusul di fase 6. */
+    public const KLIEN_BEBAS = 'bebas';
+    public const KLIEN_SHELL_ANDROID = 'wajib_shell_android';
+    public const KLIEN_KIOSK_ANDROID = 'wajib_kiosk_android';
+    public const KEBIJAKAN_KLIEN = [self::KLIEN_BEBAS, self::KLIEN_SHELL_ANDROID, self::KLIEN_KIOSK_ANDROID];
 
     /** Mode navigasi soal (temuan uji 01). */
     public const NAVIGASI_BEBAS = 'bebas';
@@ -320,6 +326,12 @@ class Ujian extends Model
     public function navigasiSatuArah(): bool
     {
         return $this->navigasi === self::NAVIGASI_SATU_ARAH;
+    }
+
+    /** Ujian mewajibkan aplikasi ujian (shell/kiosk) → tanpa Exam Key sah, isi soal tidak dikirim. */
+    public function wajibShell(): bool
+    {
+        return in_array($this->kebijakan_klien, [self::KLIEN_SHELL_ANDROID, self::KLIEN_KIOSK_ANDROID], true);
     }
 
     public function isPublished(): bool

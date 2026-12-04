@@ -42,6 +42,8 @@
         totalSoal: {{ (int) ($totalSoal ?? count($soalTampil)) }},
         urlLanjut: {{ Js::from(route('ujian.siswa.lanjut', [$ujian, $attempt])) }},
         klienTerkunci: {{ Js::from((bool) ($klienTerkunci ?? false)) }},
+        kebijakanBebas: {{ Js::from((bool) ($kebijakanBebas ?? true)) }},
+        examKey: {{ Js::from($examKey ?? null) }},
      })"
      x-init="init()"
      @copy.prevent @cut.prevent @paste.prevent @contextmenu.prevent
@@ -59,15 +61,21 @@
             <button type="button" @click="masukLayarPenuh()" class="btn-primary px-6 py-3 rounded-xl text-sm font-bold inline-flex items-center gap-2">
                 <i data-lucide="maximize" class="w-4 h-4"></i> Masuk Layar Penuh
             </button>
-            {{-- Temuan uji 10: jalan pintas "lanjut tanpa layar penuh" HANYA utk aplikasi ujian SIMS
-                 (window.SimsExamShell) atau klien terkunci yg diverifikasi server (SEB). Browser biasa
-                 tanpa Fullscreen API (mis. Safari iPhone) tidak bisa memulai ujian. --}}
-            <button type="button" x-show="bolehTanpaLayarPenuh()" @click="lanjutTanpaLayarPenuh()" class="block mx-auto text-xs text-slate-400 hover:text-slate-200 underline">
+            {{-- Temuan uji 10 + kebijakan per ujian: ujian 'bebas' memakai perilaku lama; ujian yg
+                 mewajibkan aplikasi ujian TIDAK punya jalan pintas (hanya shell/Exam Key sah). --}}
+            @if($kebijakanBebas ?? true)
+            <button type="button" x-show="!fsDidukung" @click="lanjutTanpaLayarPenuh()" class="block mx-auto text-xs text-slate-400 hover:text-slate-200 underline">
+                HP tidak bisa masuk layar penuh? Lanjutkan tanpa layar penuh
+            </button>
+            @endif
+            <button type="button" x-show="!!window.SimsExamShell" x-cloak @click="lanjutTanpaLayarPenuh()" class="block mx-auto text-xs text-slate-400 hover:text-slate-200 underline">
                 Lanjutkan di aplikasi ujian
             </button>
+            @unless($kebijakanBebas ?? true)
             <p x-show="!fsDidukung && !bolehTanpaLayarPenuh()" x-cloak class="text-amber-300 text-xs m-0 leading-relaxed">
-                Browser ini tidak mendukung layar penuh, jadi ujian tidak bisa dikerjakan di sini. Gunakan aplikasi ujian SIMS (Android), Safe Exam Browser (iPhone/iPad), atau laptop/komputer.
+                Ujian ini hanya bisa dikerjakan di aplikasi ujian SIMS.
             </p>
+            @endunless
         </div>
     </div>
 
@@ -501,6 +509,12 @@ function ujianKerjakan(cfg) {
                     this.kirimLaporan(tertunda.tipe);
                 }
             } catch (e) {}
+            // Shell Android (disuntik via WebViewCompat.addDocumentStartJavaScript) mengirim event
+            // 'sims-exam-shell' {detail:{tipe}} utk pelanggaran yg hanya diketahui native.
+            window.addEventListener('sims-exam-shell', (e) => {
+                const tipe = e && e.detail && e.detail.tipe;
+                if (['keluar_aplikasi', 'layar_terbagi', 'aplikasi_melayang', 'pin_dilepas'].includes(tipe)) this.laporKeluar(tipe);
+            });
             window.addEventListener('online', () => {
                 if (this._storage.getItem(this._laporanKey)) {
                     try { this.kirimLaporan(JSON.parse(this._storage.getItem(this._laporanKey)).tipe); } catch (e) {}
@@ -581,7 +595,7 @@ function ujianKerjakan(cfg) {
         // Hanya aplikasi ujian SIMS (window.SimsExamShell disuntik shell Android) atau klien
         // terkunci yg diverifikasi server (cfg.klienTerkunci, mis. Safe Exam Browser).
         bolehTanpaLayarPenuh() {
-            return !!window.SimsExamShell || !!cfg.klienTerkunci;
+            return !!window.SimsExamShell || !!cfg.klienTerkunci || !!cfg.kebijakanBebas;
         },
 
         lanjutTanpaLayarPenuh() {
@@ -645,7 +659,7 @@ function ujianKerjakan(cfg) {
             try {
                 res = await fetch(cfg.urlLanjut, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': this._csrf, 'X-Perangkat-Token': cfg.perangkatToken },
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': this._csrf, 'X-Perangkat-Token': cfg.perangkatToken, 'X-Sims-Exam-Key': cfg.examKey || '' },
                     body: JSON.stringify({ dari: this.nomor - 1, jawaban: payload }),
                 });
             } catch (e) { res = null; }
@@ -801,7 +815,7 @@ function ujianKerjakan(cfg) {
                             'Content-Type': 'application/json',
                             'Accept': 'application/json',
                             'X-CSRF-TOKEN': this._csrf,
-                            'X-Perangkat-Token': cfg.perangkatToken,
+                            'X-Perangkat-Token': cfg.perangkatToken, 'X-Sims-Exam-Key': cfg.examKey || '',
                         },
                         body: JSON.stringify({ jawaban: itemsToSend }),
                     });
@@ -916,7 +930,7 @@ function ujianKerjakan(cfg) {
                         'Content-Type': 'application/json',
                         'Accept': 'application/json',
                         'X-CSRF-TOKEN': this._csrf,
-                        'X-Perangkat-Token': cfg.perangkatToken
+                        'X-Perangkat-Token': cfg.perangkatToken, 'X-Sims-Exam-Key': cfg.examKey || ''
                     },
                     body: payload
                 }).catch(() => {});
@@ -947,7 +961,7 @@ function ujianKerjakan(cfg) {
             try {
                 fetch(cfg.urlKeluar, {
                     method: 'POST', keepalive: true,
-                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': this._csrf, 'X-Perangkat-Token': cfg.perangkatToken },
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': this._csrf, 'X-Perangkat-Token': cfg.perangkatToken, 'X-Sims-Exam-Key': cfg.examKey || '' },
                     body: payload,
                 }).then((res) => {
                     // 200 = tercatat/sudah terkunci; 403/404/409/422 = final (bukan milik/perangkat lain/selesai).
@@ -1086,7 +1100,7 @@ function ujianKerjakan(cfg) {
             try {
                 const url = cfg.urlStatus + (this._tanpaFs ? '?tf=1' : '');
                 const res = await fetch(url, {
-                    headers: { 'Accept': 'application/json', 'X-Perangkat-Token': cfg.perangkatToken },
+                    headers: { 'Accept': 'application/json', 'X-Perangkat-Token': cfg.perangkatToken, 'X-Sims-Exam-Key': cfg.examKey || '' },
                 });
                 if (!res.ok) return;
                 const d = await res.json();
@@ -1249,7 +1263,7 @@ function ujianKerjakan(cfg) {
                     saatKirimKumpul = Date.now();
                     res = await fetch(cfg.urlSubmit, {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': this._csrf, 'X-Perangkat-Token': cfg.perangkatToken },
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': this._csrf, 'X-Perangkat-Token': cfg.perangkatToken, 'X-Sims-Exam-Key': cfg.examKey || '' },
                         // otomatis=true → server menolak (409) bila menurut JAM SERVER waktunya belum habis.
                         body: JSON.stringify({ otomatis: !!otomatis, perangkat_token: cfg.perangkatToken }),
                     });

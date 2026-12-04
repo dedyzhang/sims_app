@@ -38,6 +38,11 @@ class UjianPelanggaran extends Model
             'layar_berubah'     => 'Layar Berubah Ukuran',
             'blur_jendela'      => 'Berpindah Jendela',
             'tanpa_layar_penuh' => 'Perangkat Tanpa Layar Penuh',
+            'keluar_aplikasi'   => 'Keluar dari Aplikasi Ujian',
+            'layar_terbagi'     => 'Layar Terbagi / Jendela Mengambang',
+            'aplikasi_melayang' => 'Aplikasi/Notifikasi Melayang di Atas Ujian',
+            'pin_dilepas'       => 'Penyematan Layar Dilepas',
+            'bukti_shell_hilang' => 'Bukti Aplikasi Ujian Tidak Sah',
             default             => $this->tipe,
         };
     }
