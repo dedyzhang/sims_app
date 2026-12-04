@@ -511,4 +511,69 @@ class UjianHardeningTest extends TestCase
         $this->actingAs($this->siswaUser)->withHeader('X-Sims-Exam-Key', $key)
             ->get(route('ujian.siswa.kerjakan', [$ujian, $att]))->assertSee('window.SimsExamPage', false)->assertSee('klienTerkunci: true', false);
     }
+
+    // ── fase 6: Safe Exam Browser (iPhone/iPad) ─────────────────────────────────
+
+    private const BEK = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+
+    private function buktiSeb(Ujian $ujian, UjianAttempt $att, string $bek = self::BEK): string
+    {
+        return hash('sha256', route('ujian.siswa.kerjakan', [$ujian, $att]) . $bek);
+    }
+
+    public function test_seb_bek_sah_menerbitkan_exam_key_seb_dan_membuka_soal(): void
+    {
+        config(['ujian_shell.seb_browser_exam_keys' => self::BEK . ' ' . str_repeat('c', 64)]);
+        [$ujian, $soal] = $this->buatUjian('bebas', 2, 'wajib_seb_ios');
+        $att = $this->attempt($ujian, $soal);
+
+        $this->actingAs($this->siswaUser)->get(route('ujian.siswa.kerjakan', [$ujian, $att]))
+            ->assertSee('Gunakan Safe Exam Browser')->assertDontSee('Soal dummy nomor 1');
+
+        $res = $this->actingAs($this->siswaUser)->postJson(route('ujian.siswa.seb', [$ujian, $att]), ['bukti_seb' => $this->buktiSeb($ujian, $att)])->assertOk();
+        $key = $res->json('exam_key');
+        $this->assertSame('seb', \App\Support\ExamKey::periksa($key, $att)['flavor']);
+
+        $view = $this->actingAs($this->siswaUser)->withHeader('X-Sims-Exam-Key', $key)
+            ->get(route('ujian.siswa.kerjakan', [$ujian, $att]))->assertOk()->assertSee('Soal dummy nomor 1');
+        $this->assertTrue($view->viewData('klienTerkunci'));
+    }
+
+    public function test_seb_bek_salah_attempt_lain_atau_belum_dikonfigurasi_ditolak(): void
+    {
+        [$ujian, $soal] = $this->buatUjian('bebas', 2, 'wajib_seb_ios');
+        $att = $this->attempt($ujian, $soal);
+        $att2 = $this->attempt($ujian, $soal);
+
+        // Belum dikonfigurasi → jalur SEB nonaktif.
+        $this->actingAs($this->siswaUser)->postJson(route('ujian.siswa.seb', [$ujian, $att]), ['bukti_seb' => $this->buktiSeb($ujian, $att)])->assertForbidden();
+
+        config(['ujian_shell.seb_browser_exam_keys' => self::BEK]);
+        $this->actingAs($this->siswaUser)->postJson(route('ujian.siswa.seb', [$ujian, $att]), ['bukti_seb' => $this->buktiSeb($ujian, $att, str_repeat('d', 64))])->assertForbidden();
+        // Bukti utk attempt lain tak berlaku di attempt ini.
+        $this->actingAs($this->siswaUser)->postJson(route('ujian.siswa.seb', [$ujian, $att]), ['bukti_seb' => $this->buktiSeb($ujian, $att2)])->assertForbidden();
+        $this->actingAs($this->siswaUser)->postJson(route('ujian.siswa.seb', [$ujian, $att]), ['bukti_seb' => 'bukan-hex'])->assertStatus(422);
+    }
+
+    public function test_kebijakan_seb_dan_android_saling_menolak_klien_lain(): void
+    {
+        config(['ujian_shell.seb_browser_exam_keys' => self::BEK]);
+        [$sebOnly, $soal] = $this->buatUjian('bebas', 2, 'wajib_seb_ios');
+        $att = $this->attempt($sebOnly, $soal);
+        $this->handshake($sebOnly, $att)->assertForbidden();
+        $keyPlay = \App\Support\ExamKey::terbitkan($att, 'perangkat-dummy-01', 1, 'play');
+        $this->actingAs($this->siswaUser)->withHeader('X-Sims-Exam-Key', $keyPlay)
+            ->get(route('ujian.siswa.kerjakan', [$sebOnly, $att]))->assertDontSee('Soal dummy nomor 1');
+
+        [$android, $soal2] = $this->buatUjian('bebas', 2, 'wajib_shell_android');
+        $att2 = $this->attempt($android, $soal2);
+        $this->actingAs($this->siswaUser)->postJson(route('ujian.siswa.seb', [$android, $att2]), ['bukti_seb' => $this->buktiSeb($android, $att2)])->assertForbidden();
+        // Handshake Android tak bisa menerbitkan flavor 'seb'.
+        $this->handshake($android, $att2, ['flavor' => 'seb'])->assertStatus(422);
+
+        // Ujian 'bebas': SEB terverifikasi = klien terkunci (iPhone wajib SEB utk semua ujian).
+        [$bebas, $soal3] = $this->buatUjian();
+        $att3 = $this->attempt($bebas, $soal3);
+        $this->actingAs($this->siswaUser)->postJson(route('ujian.siswa.seb', [$bebas, $att3]), ['bukti_seb' => $this->buktiSeb($bebas, $att3)])->assertOk();
+    }
 }

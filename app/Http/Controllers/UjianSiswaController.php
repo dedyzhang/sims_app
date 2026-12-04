@@ -12,6 +12,7 @@ use App\Models\UjianSoal;
 use App\Support\RichText;
 use App\Services\UjianHeartbeat;
 use App\Support\ExamKey;
+use App\Support\SebUjian;
 use App\Support\TokenRuangan;
 use Illuminate\Support\Str;
 use Illuminate\Http\Request;
@@ -482,6 +483,8 @@ class UjianSiswaController extends Controller implements HasMiddleware
                 return self::noStore(view('ujian.siswa.kerjakan-klien', [
                     'ujian' => $ujian, 'attempt' => $attempt,
                     'urlShell' => route('ujian.siswa.shell', [$ujian, $attempt]),
+                    'urlSeb' => route('ujian.siswa.seb', [$ujian, $attempt]),
+                    'kebijakan' => $ujian->kebijakan_klien,
                     'kunciKiosk' => $ujian->kebijakan_klien === Ujian::KLIEN_KIOSK_ANDROID,
                 ]));
             }
@@ -1024,7 +1027,8 @@ class UjianSiswaController extends Controller implements HasMiddleware
     private function klienSah(Request $request, Ujian $ujian, UjianAttempt $attempt): ?array
     {
         $info = ExamKey::periksa($this->kunciKlien($request), $attempt);
-        if ($info && $ujian->kebijakan_klien === Ujian::KLIEN_KIOSK_ANDROID && $info['flavor'] !== 'kiosk') {
+        $izin = $ujian->flavorKlienDiizinkan();
+        if ($info && $izin !== null && ! in_array($info['flavor'], $izin, true)) {
             return null;
         }
 
@@ -1070,7 +1074,7 @@ class UjianSiswaController extends Controller implements HasMiddleware
         $data = $request->validate([
             'device_id'   => ['required', 'string', 'min:8', 'max:64', 'regex:/^[A-Za-z0-9_\-]+$/'],
             'app_version' => 'required|integer|min:1',
-            'flavor'      => 'required|in:' . implode(',', ExamKey::FLAVOR),
+            'flavor'      => 'required|in:' . implode(',', ExamKey::FLAVOR_ANDROID),
             // Hasil cek lokal shell (root/emulator/USB debugging/opsi developer). Klaim klien —
             // lapisan tambahan saja; verifikasi kuat = Play Integrity (fitur-flag, belum aktif).
             'integritas'   => 'nullable|array|max:8',
@@ -1086,11 +1090,41 @@ class UjianSiswaController extends Controller implements HasMiddleware
         if ($data['app_version'] < (int) config('ujian_shell.versi_minimum', 1)) {
             return response()->json(['ok' => false, 'message' => 'Versi aplikasi ujian terlalu lama. Perbarui aplikasi.'], 426);
         }
-        if ($ujian->kebijakan_klien === Ujian::KLIEN_KIOSK_ANDROID && $data['flavor'] !== 'kiosk') {
-            return response()->json(['ok' => false, 'message' => 'Ujian ini hanya untuk perangkat kiosk sekolah.'], 403);
+        $izin = $ujian->flavorKlienDiizinkan();
+        if ($izin !== null && ! in_array($data['flavor'], $izin, true)) {
+            return response()->json(['ok' => false, 'message' => $ujian->kebijakan_klien === Ujian::KLIEN_SEB_IOS
+                ? 'Ujian ini hanya bisa dikerjakan di Safe Exam Browser.'
+                : 'Ujian ini hanya untuk perangkat kiosk sekolah.'], 403);
         }
 
         $key = ExamKey::terbitkan($attempt, $data['device_id'], (int) $data['app_version'], $data['flavor']);
+
+        return response()->json(['ok' => true, 'exam_key' => $key])
+            ->withCookie(cookie('sims_ek', $key, 600, '/', null, $request->secure(), true, false, 'strict'));
+    }
+
+    /**
+     * Fase 6: bukti Safe Exam Browser → Exam Key flavor 'seb'. Halaman (dibuka di SEB) mengirim
+     * SafeExamBrowser.security.browserExamKey; server memverifikasinya terhadap URL kanonik halaman
+     * kerjakan attempt INI (bukti tak bisa dipakai ulang utk attempt lain) & BEK yg disetujui.
+     */
+    public function verifikasiSeb(Request $request, Ujian $ujian, UjianAttempt $attempt, SebUjian $seb)
+    {
+        $this->pastikanMilikSiswa($request, $attempt);
+        abort_unless(UjianKelas::query()->whereKey($attempt->id_ujian_kelas)->value('id_ujian') === $ujian->uuid, 404);
+        abort_if($attempt->isLocked(), 403, 'Ujian terkunci — hubungi guru/panitia untuk membuka kembali.');
+        abort_unless($attempt->status === UjianAttempt::STATUS_IN_PROGRESS, 422, 'Ujian ini sudah dikumpulkan.');
+
+        $data = $request->validate(['bukti_seb' => ['required', 'string', 'regex:/^[a-f0-9]{64}$/']]);
+        $izin = $ujian->flavorKlienDiizinkan();
+        if ($izin !== null && ! in_array('seb', $izin, true)) {
+            return response()->json(['ok' => false, 'message' => 'Ujian ini hanya bisa dikerjakan di aplikasi ujian SIMS (Android).'], 403);
+        }
+        if (! $seb->verifikasi($data['bukti_seb'], route('ujian.siswa.kerjakan', [$ujian, $attempt]))) {
+            return response()->json(['ok' => false, 'message' => 'Konfigurasi Safe Exam Browser tidak dikenali. Gunakan profil SEB dari sekolah.'], 403);
+        }
+
+        $key = ExamKey::terbitkan($attempt, 'seb' . Str::random(29), 1, 'seb');
 
         return response()->json(['ok' => true, 'exam_key' => $key])
             ->withCookie(cookie('sims_ek', $key, 600, '/', null, $request->secure(), true, false, 'strict'));

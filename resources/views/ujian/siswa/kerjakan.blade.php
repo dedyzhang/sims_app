@@ -43,6 +43,7 @@
         urlLanjut: {{ Js::from(route('ujian.siswa.lanjut', [$ujian, $attempt])) }},
         klienTerkunci: {{ Js::from((bool) ($klienTerkunci ?? false)) }},
         urlShell: {{ Js::from(route('ujian.siswa.shell', [$ujian, $attempt])) }},
+        urlSeb: {{ Js::from(route('ujian.siswa.seb', [$ujian, $attempt])) }},
         examKey: {{ Js::from($examKey ?? null) }},
      })"
      x-init="init()"
@@ -341,7 +342,7 @@ function ujianKerjakan(cfg) {
         soal: cfg.soal,
         jawaban: cfg.jawabanAwal || {},
         satuArah: !!cfg.satuArah,
-        adaShell: !!window.SimsExamShell,
+        adaShell: !!(window.SimsExamShell || window.SafeExamBrowser?.security),
         nomor: cfg.nomorSoal || 1,
         total: cfg.totalSoal || (cfg.soal || []).length,
         _sedangLanjut: false,
@@ -506,6 +507,17 @@ function ujianKerjakan(cfg) {
                     headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': this._csrf },
                     body: JSON.stringify({ device_id: String(sh.deviceId || ''), app_version: Number(sh.appVersion || 0), flavor: String(sh.flavor || ''), integritas: Array.isArray(sh.integritas) ? sh.integritas : [] }),
                 }).then((r) => { if (r.ok) window.location.reload(); }).catch(() => {});
+            }
+            // Dibuka di Safe Exam Browser (iPhone/iPad/laptop) tanpa Exam Key: kirim bukti BEK
+            // (SafeExamBrowser.security.browserExamKey); server menerbitkan Exam Key flavor 'seb'.
+            const seb = window.SafeExamBrowser?.security;
+            if (!window.SimsExamShell && seb && !cfg.klienTerkunci) {
+                const kirimSeb = () => fetch(cfg.urlSeb, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': this._csrf },
+                    body: JSON.stringify({ bukti_seb: String(seb.browserExamKey || '') }),
+                }).then((r) => { if (r.ok) window.location.reload(); }).catch(() => {});
+                if (seb.browserExamKey) kirimSeb(); else if (seb.updateKeys) seb.updateKeys(kirimSeb);
             }
 
             // Laporan pelanggaran yg BELUM dikonfirmasi server (jaringan putus / app ditutup):

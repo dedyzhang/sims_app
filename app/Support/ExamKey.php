@@ -14,7 +14,9 @@ use App\Models\UjianAttempt;
  */
 final class ExamKey
 {
-    public const FLAVOR = ['play', 'kiosk'];
+    /** play/kiosk = shell Android (handshake); seb = Safe Exam Browser (BEK terverifikasi). */
+    public const FLAVOR = ['play', 'kiosk', 'seb'];
+    public const FLAVOR_ANDROID = ['play', 'kiosk'];
 
     public static function terbitkan(UjianAttempt $attempt, string $idPerangkat, int $versiApp, string $flavor): string
     {
@@ -44,7 +46,8 @@ final class ExamKey
         if ($idAttempt !== $attempt->uuid || (int) $exp < now()->getTimestamp()) {
             return null;
         }
-        if ((int) $versi < (int) config('ujian_shell.versi_minimum', 1) || ! in_array($flavor, self::FLAVOR, true)) {
+        if (! in_array($flavor, self::FLAVOR, true)
+            || ($flavor !== 'seb' && (int) $versi < (int) config('ujian_shell.versi_minimum', 1))) {
             return null;
         }
 

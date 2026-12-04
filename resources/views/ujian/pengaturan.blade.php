@@ -138,6 +138,7 @@
                 <option value="bebas" @selected(old('kebijakan_klien', $ujian->kebijakan_klien) === 'bebas')>Bebas (browser layar penuh atau aplikasi ujian)</option>
                 <option value="wajib_shell_android" @selected(old('kebijakan_klien', $ujian->kebijakan_klien) === 'wajib_shell_android')>Wajib aplikasi ujian SIMS (Android)</option>
                 <option value="wajib_kiosk_android" @selected(old('kebijakan_klien', $ujian->kebijakan_klien) === 'wajib_kiosk_android')>Wajib perangkat kiosk sekolah (Android) — untuk PTS/PAS formal</option>
+                <option value="wajib_seb_ios" @selected(old('kebijakan_klien', $ujian->kebijakan_klien) === 'wajib_seb_ios')>Wajib Safe Exam Browser (iPhone/iPad/laptop)</option>
             </select>
             <p class="text-xs text-slate-500 mt-1">Pada pilihan "wajib", soal tidak dikirim ke browser biasa. Tidak bisa diubah selama ada siswa yang sedang mengerjakan.</p>
             @error('kebijakan_klien')<p class="text-xs text-rose-600 mt-1">{{ $message }}</p>@enderror

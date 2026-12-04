@@ -26,7 +26,8 @@ class Ujian extends Model
     public const KLIEN_BEBAS = 'bebas';
     public const KLIEN_SHELL_ANDROID = 'wajib_shell_android';
     public const KLIEN_KIOSK_ANDROID = 'wajib_kiosk_android';
-    public const KEBIJAKAN_KLIEN = [self::KLIEN_BEBAS, self::KLIEN_SHELL_ANDROID, self::KLIEN_KIOSK_ANDROID];
+    public const KLIEN_SEB_IOS = 'wajib_seb_ios';
+    public const KEBIJAKAN_KLIEN = [self::KLIEN_BEBAS, self::KLIEN_SHELL_ANDROID, self::KLIEN_KIOSK_ANDROID, self::KLIEN_SEB_IOS];
 
     /** Mode navigasi soal (temuan uji 01). */
     public const NAVIGASI_BEBAS = 'bebas';
@@ -329,9 +330,21 @@ class Ujian extends Model
     }
 
     /** Ujian mewajibkan aplikasi ujian (shell/kiosk) → tanpa Exam Key sah, isi soal tidak dikirim. */
+    /** Kebijakan selain 'bebas': isi soal hanya utk klien terkunci terverifikasi (Exam Key). */
     public function wajibShell(): bool
     {
-        return in_array($this->kebijakan_klien, [self::KLIEN_SHELL_ANDROID, self::KLIEN_KIOSK_ANDROID], true);
+        return in_array($this->kebijakan_klien, [self::KLIEN_SHELL_ANDROID, self::KLIEN_KIOSK_ANDROID, self::KLIEN_SEB_IOS], true);
+    }
+
+    /** Flavor Exam Key yg diterima kebijakan ini; null = semua klien terkunci (kebijakan bebas). */
+    public function flavorKlienDiizinkan(): ?array
+    {
+        return match ($this->kebijakan_klien) {
+            self::KLIEN_SHELL_ANDROID => ['play', 'kiosk'],
+            self::KLIEN_KIOSK_ANDROID => ['kiosk'],
+            self::KLIEN_SEB_IOS       => ['seb'],
+            default                   => null,
+        };
     }
 
     public function isPublished(): bool
