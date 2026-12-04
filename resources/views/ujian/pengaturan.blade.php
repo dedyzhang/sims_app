@@ -122,6 +122,16 @@
             </select>
         </div>
 
+        <div>
+            <label class="form-label" for="navigasi">Navigasi Soal</label>
+            <select id="navigasi" name="navigasi" class="form-input">
+                <option value="bebas" @selected(old('navigasi', $ujian->navigasi) === 'bebas')>Bebas (siswa bisa kembali ke soal sebelumnya)</option>
+                <option value="satu_arah" @selected(old('navigasi', $ujian->navigasi) === 'satu_arah')>Satu arah (soal yang sudah dilewati terkunci) — disarankan untuk PTS/PAS</option>
+            </select>
+            <p class="text-xs text-slate-500 mt-1">Satu arah: siswa hanya melihat satu soal; setelah menekan "Berikutnya", soal sebelumnya tidak bisa dibuka atau diubah lagi. Tidak bisa diubah selama ada siswa yang sedang mengerjakan.</p>
+            @error('navigasi')<p class="text-xs text-rose-600 mt-1">{{ $message }}</p>@enderror
+        </div>
+
         <div class="grid sm:grid-cols-3 gap-3 pt-1">
             <label class="flex items-center gap-2 text-sm cursor-pointer">
                 <input type="checkbox" name="acak_soal" value="1" @checked(old('acak_soal', $ujian->acak_soal)) class="rounded text-primary focus:ring-primary"> Acak urutan soal

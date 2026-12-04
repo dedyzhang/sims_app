@@ -19,7 +19,7 @@ class UjianAttempt extends Model
     public const STATUS_DIBATALKAN = 'dibatalkan';
 
     protected $fillable = [
-        'id_ujian_kelas', 'id_siswa', 'urutan_soal', 'urutan_opsi',
+        'id_ujian_kelas', 'id_siswa', 'urutan_soal', 'urutan_opsi', 'posisi_soal',
         'mulai_pada', 'batas_waktu_pada', 'selesai_pada',
         'status', 'dikunci', 'wajib_token_ulang', 'auto_submit',
         'skor_objektif', 'total_skor', 'butuh_penilaian_manual',
@@ -42,6 +42,7 @@ class UjianAttempt extends Model
             'batas_waktu_pada'        => 'datetime',
             'selesai_pada'            => 'datetime',
             'dikunci'                 => 'boolean',
+            'posisi_soal'             => 'integer',
             'wajib_token_ulang'       => 'boolean',
             'auto_submit'             => 'boolean',
             'skor_objektif'           => 'decimal:2',

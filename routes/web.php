@@ -1225,6 +1225,7 @@ Route::middleware(['auth', EnsureFaceRegistered::class])->group(function () {
         Route::post('/{ujian}/mulai', [UjianSiswaController::class, 'start'])->middleware('throttle:10,1')->name('siswa.start');
         Route::get('/{ujian}/kerjakan/{attempt}', [UjianSiswaController::class, 'kerjakan'])->name('siswa.kerjakan');
         Route::post('/{ujian}/kerjakan/{attempt}/jawab', [UjianSiswaController::class, 'simpanJawaban'])->middleware('throttle:60,1')->name('siswa.jawab');
+        Route::post('/{ujian}/kerjakan/{attempt}/lanjut', [UjianSiswaController::class, 'lanjut'])->middleware('throttle:120,1')->name('siswa.lanjut');
         Route::post('/{ujian}/kerjakan/{attempt}/sinkron-batch', [UjianSiswaController::class, 'sinkronBatch'])->middleware('throttle:120,1')->name('siswa.sinkronBatch');
         Route::get('/{ujian}/kerjakan/{attempt}/status', [UjianSiswaController::class, 'status'])->middleware('throttle:360,1')->name('siswa.status');
         Route::post('/{ujian}/kerjakan/{attempt}/keluar-fullscreen', [UjianSiswaController::class, 'laporKeluar'])->middleware('throttle:30,1')->name('siswa.keluar');
@@ -1262,6 +1263,8 @@ Route::middleware(['auth', EnsureFaceRegistered::class])->group(function () {
         Route::get('/paket/{paket}/ruangan/{ruangan}', [UjianRuanganController::class, 'show'])->name('paket.ruangan.show');
         Route::get('/paket/{paket}/ruangan/{ruangan}/cetak', [UjianRuanganController::class, 'cetak'])->name('paket.ruangan.cetak');
         Route::post('/paket/{paket}/ruangan/{ruangan}/peserta', [UjianRuanganController::class, 'syncPeserta'])->name('paket.ruangan.peserta');
+        Route::post('/paket/{paket}/ruangan/{ruangan}/pengawas', [UjianRuanganController::class, 'tambahPengawas'])->name('paket.ruangan.pengawas.store');
+        Route::delete('/paket/{paket}/ruangan/{ruangan}/pengawas/{pengawas}', [UjianRuanganController::class, 'hapusPengawas'])->name('paket.ruangan.pengawas.destroy');
         Route::delete('/paket/{paket}/ruangan/{ruangan}/peserta/{peserta}', [UjianRuanganController::class, 'lepasPeserta'])->name('paket.ruangan.peserta.destroy');
 
         Route::post('/paket/{paket}/jadwal', [UjianJadwalController::class, 'store'])->name('paket.jadwal.store');

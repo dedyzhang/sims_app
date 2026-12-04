@@ -19,7 +19,13 @@ class Ujian extends Model
     protected $fillable = [
         'id_pelajaran', 'id_materi', 'id_ujian_paket', 'created_by', 'judul', 'instruksi', 'jenis',
         'target_nilai', 'mode_skor', 'durasi_menit', 'acak_soal', 'acak_opsi', 'tampilkan_pembahasan', 'status',
+        'navigasi',
     ];
+
+    /** Mode navigasi soal (temuan uji 01). */
+    public const NAVIGASI_BEBAS = 'bebas';
+    public const NAVIGASI_SATU_ARAH = 'satu_arah';
+    public const NAVIGASI = [self::NAVIGASI_BEBAS, self::NAVIGASI_SATU_ARAH];
 
     protected function casts(): array
     {
@@ -308,6 +314,12 @@ class Ujian extends Model
         }
 
         return $kelas->every(fn (UjianKelas $uk) => $uk->dibuka_sampai && now()->gt($uk->dibuka_sampai));
+    }
+
+    /** Satu arah: soal yg sudah dilewati dikunci & tak dikirim lagi ke klien (ditegakkan di server). */
+    public function navigasiSatuArah(): bool
+    {
+        return $this->navigasi === self::NAVIGASI_SATU_ARAH;
     }
 
     public function isPublished(): bool

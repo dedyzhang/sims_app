@@ -37,6 +37,11 @@
         urlHasil: {{ Js::from(route('ujian.siswa.hasil', [$ujian, $attempt])) }},
         perangkatToken: {{ Js::from($perangkatToken) }},
         versiJawaban: {{ (int) $versiJawaban }},
+        satuArah: {{ Js::from((bool) ($satuArah ?? false)) }},
+        nomorSoal: {{ (int) ($nomorSoal ?? 1) }},
+        totalSoal: {{ (int) ($totalSoal ?? count($soalTampil)) }},
+        urlLanjut: {{ Js::from(route('ujian.siswa.lanjut', [$ujian, $attempt])) }},
+        klienTerkunci: {{ Js::from((bool) ($klienTerkunci ?? false)) }},
      })"
      x-init="init()"
      @copy.prevent @cut.prevent @paste.prevent @contextmenu.prevent
@@ -54,9 +59,15 @@
             <button type="button" @click="masukLayarPenuh()" class="btn-primary px-6 py-3 rounded-xl text-sm font-bold inline-flex items-center gap-2">
                 <i data-lucide="maximize" class="w-4 h-4"></i> Masuk Layar Penuh
             </button>
-            <button type="button" x-show="!fsDidukung" @click="lanjutTanpaLayarPenuh()" class="block mx-auto text-xs text-slate-400 hover:text-slate-200 underline">
-                HP tidak bisa masuk layar penuh? Lanjutkan tanpa layar penuh
+            {{-- Temuan uji 10: jalan pintas "lanjut tanpa layar penuh" HANYA utk aplikasi ujian SIMS
+                 (window.SimsExamShell) atau klien terkunci yg diverifikasi server (SEB). Browser biasa
+                 tanpa Fullscreen API (mis. Safari iPhone) tidak bisa memulai ujian. --}}
+            <button type="button" x-show="bolehTanpaLayarPenuh()" @click="lanjutTanpaLayarPenuh()" class="block mx-auto text-xs text-slate-400 hover:text-slate-200 underline">
+                Lanjutkan di aplikasi ujian
             </button>
+            <p x-show="!fsDidukung && !bolehTanpaLayarPenuh()" x-cloak class="text-amber-300 text-xs m-0 leading-relaxed">
+                Browser ini tidak mendukung layar penuh, jadi ujian tidak bisa dikerjakan di sini. Gunakan aplikasi ujian SIMS (Android), Safe Exam Browser (iPhone/iPad), atau laptop/komputer.
+            </p>
         </div>
     </div>
 
@@ -76,8 +87,11 @@
         </div>
     </div>
 
-    {{-- Navigator nomor soal --}}
-    <div class="flex flex-wrap gap-1.5 mb-4">
+    {{-- Navigator nomor soal (tidak ada di mode satu arah: soal yg dilewati terkunci di server) --}}
+    <p x-show="satuArah" x-cloak class="text-xs text-amber-600 dark:text-amber-400 mb-3">
+        Navigasi satu arah: setelah menekan "Berikutnya", soal ini tidak bisa dibuka atau diubah lagi.
+    </p>
+    <div x-show="!satuArah" class="flex flex-wrap gap-1.5 mb-4">
         <template x-for="(s, i) in soal" :key="s.uuid">
             <button type="button" @click="pindah(i)"
                     class="w-8 h-8 rounded-lg text-xs font-bold flex-shrink-0 border"
@@ -93,7 +107,7 @@
     <template x-for="(s, i) in soal" :key="'panel-'+s.uuid">
         <div x-show="i === idx" x-cloak class="card p-5 space-y-4">
             <div class="flex items-center justify-between">
-                <p class="text-xs text-slate-400">Soal <span x-text="i+1"></span> dari <span x-text="soal.length"></span> - <span x-text="s.poin"></span> poin</p>
+                <p class="text-xs text-slate-400">Soal <span x-text="satuArah ? nomor : i+1"></span> dari <span x-text="satuArah ? total : soal.length"></span> - <span x-text="s.poin"></span> poin</p>
             </div>
             <div class="text-sm font-medium text-slate-800 dark:text-slate-100 ujian-rich-body" x-html="s.teks_soal"></div>
 
@@ -153,9 +167,10 @@
             </div>
 
             <div class="flex items-center justify-between pt-2">
-                <button type="button" @click="pindah(idx-1)" :disabled="idx===0" class="px-4 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-600 disabled:opacity-30">&larr; Sebelumnya</button>
-                <button type="button" x-show="idx < soal.length-1" @click="pindah(idx+1)" class="px-4 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-600">Berikutnya &rarr;</button>
-                <button type="button" x-show="idx === soal.length-1" @click="konfirmasiSubmit()" class="px-5 py-2 rounded-xl text-xs font-bold bg-rose-600 text-white hover:bg-rose-700">Kumpulkan Ujian</button>
+                <button type="button" x-show="!satuArah" @click="pindah(idx-1)" :disabled="idx===0" class="px-4 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-600 disabled:opacity-30">&larr; Sebelumnya</button>
+                <span x-show="satuArah"></span>
+                <button type="button" x-show="satuArah ? nomor < total : idx < soal.length-1" @click="satuArah ? lanjutSatuArah() : pindah(idx+1)" class="px-4 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-600">Berikutnya &rarr;</button>
+                <button type="button" x-show="satuArah ? nomor >= total : idx === soal.length-1" @click="konfirmasiSubmit()" class="px-5 py-2 rounded-xl text-xs font-bold bg-rose-600 text-white hover:bg-rose-700">Kumpulkan Ujian</button>
             </div>
         </div>
     </template>
@@ -322,6 +337,13 @@ function ujianKerjakan(cfg) {
     return {
         soal: cfg.soal,
         jawaban: cfg.jawabanAwal || {},
+        satuArah: !!cfg.satuArah,
+        nomor: cfg.nomorSoal || 1,
+        total: cfg.totalSoal || (cfg.soal || []).length,
+        _sedangLanjut: false,
+        _laporanKey: 'sims_lapor_' + (cfg.attemptUuid || 'default'),
+        _laporanHandle: null,
+        _laporanGagal: 0,
         batasWaktu: cfg.batasWaktu ? new Date(cfg.batasWaktu).getTime() : null,
         idx: 0,
         sisaDetik: 0,
@@ -469,6 +491,22 @@ function ujianKerjakan(cfg) {
             } catch (e) {}
 
             this.setelSelisihJam(cfg.waktuServer, null);
+
+            // Laporan pelanggaran yg BELUM dikonfirmasi server (jaringan putus / app ditutup):
+            // kunci tampilan seketika & kirim ulang sampai server mengonfirmasi.
+            try {
+                const tertunda = JSON.parse(this._storage.getItem(this._laporanKey) || 'null');
+                if (tertunda && tertunda.tipe) {
+                    this.kunci();
+                    this.kirimLaporan(tertunda.tipe);
+                }
+            } catch (e) {}
+            window.addEventListener('online', () => {
+                if (this._storage.getItem(this._laporanKey)) {
+                    try { this.kirimLaporan(JSON.parse(this._storage.getItem(this._laporanKey)).tipe); } catch (e) {}
+                }
+            });
+
             this.pasangDeteksiTambahan();
             this.mulaiHeartbeat();
             this.tickCountdown();
@@ -540,7 +578,14 @@ function ujianKerjakan(cfg) {
         // fsActive=true supaya syncFs() (yg jalan lewat event fullscreenchange kalau memang
         // sempat browser sempat masuk fullscreen sebentar lalu gagal) tak salah lapor
         // "keluar_fullscreen" akibat aksi ini sendiri.
+        // Hanya aplikasi ujian SIMS (window.SimsExamShell disuntik shell Android) atau klien
+        // terkunci yg diverifikasi server (cfg.klienTerkunci, mis. Safe Exam Browser).
+        bolehTanpaLayarPenuh() {
+            return !!window.SimsExamShell || !!cfg.klienTerkunci;
+        },
+
         lanjutTanpaLayarPenuh() {
+            if (!this.bolehTanpaLayarPenuh()) return;
             this.intentional = true;
             this.fsActive = true;
             this.$nextTick(() => {
@@ -583,6 +628,64 @@ function ujianKerjakan(cfg) {
             this.idx = i;
             this.triggerBlock();
             this.$nextTick(() => this.renderIcons());
+        },
+
+        /**
+         * Mode satu arah (temuan uji 01): kirim jawaban soal aktif + maju di server (atomik).
+         * Server mengembalikan soal berikutnya; soal sebelumnya tak pernah ada lagi di halaman.
+         */
+        async lanjutSatuArah() {
+            if (this._sedangLanjut || this.terkunci || this.perangkatLain) return;
+            const s = this.soal[this.idx];
+            if (!s) return;
+            this._sedangLanjut = true;
+            this.loadingBlock = true;
+            const payload = this.buildPayload(s.uuid);
+            let res = null;
+            try {
+                res = await fetch(cfg.urlLanjut, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': this._csrf, 'X-Perangkat-Token': cfg.perangkatToken },
+                    body: JSON.stringify({ dari: this.nomor - 1, jawaban: payload }),
+                });
+            } catch (e) { res = null; }
+            this._sedangLanjut = false;
+            this.loadingBlock = false;
+
+            if (res && res.ok) {
+                const d = await res.json().catch(() => null);
+                if (!d || !d.soal) { window.location.reload(); return; }
+                delete this._dirtyQueue[s.uuid];
+                this.simpanDirtyLokal();
+                if (typeof d.versi === 'number') this._versiTerakhir = d.versi;
+                this.soal = [d.soal];
+                this.idx = 0;
+                this.nomor = d.nomor;
+                this.total = d.total;
+                this.jawaban[d.soal.uuid] = this.nilaiJawabanServer(d.soal, d.jawaban);
+                this.simpanStatus = 'Tersimpan';
+                this.simpanError = false;
+                this.$nextTick(() => this.renderIcons());
+                return;
+            }
+            if (res && res.status === 409) {
+                const d = await res.json().catch(() => ({}));
+                if (d.perangkat_lain) { this.dialihkan(); return; }
+            }
+            if (res && res.status === 403) {
+                const d = await res.json().catch(() => ({}));
+                if ((d.message || '').toLowerCase().includes('terkunci')) { this.kunci(); return; }
+            }
+            if (res && res.status === 422) { window.location.reload(); return; }
+            $.alert({ title: 'Belum Bisa Lanjut', content: 'Koneksi ke server terganggu. Jawaban soal ini aman di perangkat. Periksa koneksi lalu tekan "Berikutnya" lagi.', type: 'orange' });
+        },
+
+        nilaiJawabanServer(soal, j) {
+            if (soal.tipe === 'mcq' || soal.tipe === 'true_false') return j ? (j.id_opsi_dipilih ?? null) : null;
+            if (soal.tipe === 'mcq_complex') return j ? (j.opsi_dipilih_multi ?? []) : [];
+            if (soal.tipe === 'match') return j ? (j.jawaban_pasangan ?? {}) : {};
+            if (soal.tipe === 'essay') return j ? (j.jawaban_esai ?? '') : '';
+            return null;
         },
 
         sudahDijawab(s) {
@@ -742,6 +845,13 @@ function ujianKerjakan(cfg) {
 
                 if (res && res.status === 422) {
                     const errData = await res.clone().json().catch(() => ({}));
+                    // Mode satu arah: jawaban utk soal yg sudah dilewati ditolak FINAL → buang dari
+                    // antrean (sisanya dikirim lagi di sinkron berikutnya), jangan tutup sinkron.
+                    if (Array.isArray(errData.soal_terkunci)) {
+                        errData.soal_terkunci.forEach(k => { delete this._dirtyQueue[k]; });
+                        this.simpanDirtyLokal();
+                        break;
+                    }
                     if (!errData.errors) {
                         this._sinkronDitutup = true;
                     } else {
@@ -816,26 +926,46 @@ function ujianKerjakan(cfg) {
         laporKeluar(tipe) {
             if (this.terkunci) return;
             this.kunci();
+            // Simpan dulu di perangkat: bila jaringan putus/halaman mati sebelum server
+            // mengonfirmasi, laporan dikirim ulang (juga setelah halaman dibuka lagi).
+            try { this._storage.setItem(this._laporanKey, JSON.stringify({ tipe, ms: Date.now() })); } catch (e) {}
+            this.kirimLaporan(tipe);
+        },
+
+        kirimLaporan(tipe) {
+            clearTimeout(this._laporanHandle);
+            const payload = JSON.stringify({ tipe, perangkat_token: cfg.perangkatToken });
+            const selesai = () => {
+                try { this._storage.removeItem(this._laporanKey); } catch (e) {}
+                this._laporanGagal = 0;
+            };
+            const ulangi = () => {
+                this._laporanGagal++;
+                const jeda = Math.min(5000 * Math.pow(2, this._laporanGagal - 1), 60000) + Math.floor(Math.random() * 3000);
+                this._laporanHandle = setTimeout(() => this.kirimLaporan(tipe), jeda);
+            };
             try {
-                const payload = JSON.stringify({ tipe, perangkat_token: cfg.perangkatToken });
-                let sent = false;
+                fetch(cfg.urlKeluar, {
+                    method: 'POST', keepalive: true,
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': this._csrf, 'X-Perangkat-Token': cfg.perangkatToken },
+                    body: payload,
+                }).then((res) => {
+                    // 200 = tercatat/sudah terkunci; 403/404/409/422 = final (bukan milik/perangkat lain/selesai).
+                    if (res.ok || [403, 404, 409, 422].includes(res.status)) selesai(); else ulangi();
+                }).catch(ulangi);
+            } catch (e) {
                 if (navigator.sendBeacon) {
-                    const blob = new Blob([payload], { type: 'application/json' });
-                    sent = navigator.sendBeacon(cfg.urlKeluar + '?_token=' + encodeURIComponent(this._csrf), blob);
+                    navigator.sendBeacon(cfg.urlKeluar + '?_token=' + encodeURIComponent(this._csrf), new Blob([payload], { type: 'application/json' }));
                 }
-                if (!sent) {
-                    fetch(cfg.urlKeluar, {
-                        method: 'POST', keepalive: true,
-                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': this._csrf, 'X-Perangkat-Token': cfg.perangkatToken },
-                        body: payload,
-                    }).catch(() => {});
-                }
-            } catch (e) {}
+                ulangi();
+            }
         },
 
         kunci() {
             if (this.terkunci) return;
             this.terkunci = true;
+            // Temuan uji 02/03: soal tak boleh tetap ada di halaman setelah terkunci/dialihkan.
+            this.soal = [];
             this.playAlarmSuara();
             clearInterval(this._timerHandle);
             clearInterval(this._syncTimer);
@@ -900,7 +1030,7 @@ function ujianKerjakan(cfg) {
             if (!Array.isArray(daftar) || daftar.length === 0) return;
             daftar.forEach((j) => {
                 if (!j || !j.id_soal || this._dirtyQueue[j.id_soal]) return; // siswa sudah mengubahnya lagi
-                const soal = (cfg.soal || []).find((x) => x.uuid === j.id_soal);
+                const soal = (this.soal || []).find((x) => x.uuid === j.id_soal);
                 if (!soal) return;
                 let nilai = null;
                 if (soal.tipe === 'mcq' || soal.tipe === 'true_false') nilai = j.id_opsi_dipilih ?? null;
@@ -935,9 +1065,21 @@ function ujianKerjakan(cfg) {
                         await this.heartbeat();
                     }
                     if (!this.terkunci && !this.perangkatLain) loop();
-                }, 10000 + Math.floor(Math.random() * 5000));
+                }, 8000 + Math.floor(Math.random() * 3000));
             };
             loop();
+            // Temuan uji 02: cek status SEKETIKA saat halaman kembali terlihat/fokus (bukan menunggu
+            // giliran heartbeat) — perangkat lama yg dialihkan/terkunci langsung menutup soal.
+            const cekSegera = () => {
+                if (document.hidden || this.terkunci || this.mengumpulkan || this.perangkatLain) return;
+                const kini = Date.now();
+                if (kini - (this._cekTerakhir || 0) < 2000) return;
+                this._cekTerakhir = kini;
+                this.heartbeat();
+            };
+            document.addEventListener('visibilitychange', cekSegera);
+            window.addEventListener('focus', cekSegera);
+            window.addEventListener('pageshow', cekSegera);
         },
 
         async heartbeat() {
@@ -1007,7 +1149,15 @@ function ujianKerjakan(cfg) {
 
             window.addEventListener('pagehide', () => {
                 if (Object.keys(this._dirtyQueue).length > 0) this.flushPendingAnswersBeacon();
+                // Temuan uji 05: iPhone kadang tak memicu visibilitychange saat gestur pindah app.
+                if (this.fsActive && !this.intentional && !this.terkunci && !this.mengumpulkan) this.laporKeluar('ganti_tab');
             });
+            // Halaman dibekukan (Chrome Android/ChromeOS saat app lain di depan).
+            document.addEventListener('freeze', () => {
+                if (this.fsActive && !this.intentional && !this.terkunci && !this.mengumpulkan) this.laporKeluar('ganti_tab');
+            });
+            // Dipulihkan dari back-forward cache → muat ulang agar status & soal diambil dari server.
+            window.addEventListener('pageshow', (e) => { if (e.persisted) window.location.reload(); });
         },
         /**
          * Penanganan gagal kumpul. Kumpul OTOMATIS (waktu habis) dulu memicu loop: gagal →

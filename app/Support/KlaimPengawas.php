@@ -39,6 +39,13 @@ final class KlaimPengawas
         }
 
         $berlakuSampai = now()->endOfDay()->getTimestamp();
+
+        // Temuan uji 06: satu guru hanya memegang klaim SATU ruangan — scan ruangan baru mencabut
+        // klaim lama, di semua perangkat/sesi login guru itu (penanda di cache, bukan session).
+        foreach (array_keys((array) $session->get(rtrim(self::SESSION_PREFIX, '.'), [])) as $idLama) {
+            $session->forget(self::SESSION_PREFIX . $idLama);
+        }
+        \Illuminate\Support\Facades\Cache::put(self::kunciAktif($user), $ruangan->uuid, now()->endOfDay());
         $session->put(self::SESSION_PREFIX . $ruangan->uuid, $berlakuSampai . '.' . self::tanda($user, $ruangan, $berlakuSampai));
     }
 
@@ -59,7 +66,21 @@ final class KlaimPengawas
             return false;
         }
 
-        return hash_equals(self::tanda($user, $ruangan, (int) $berlakuSampai), $tanda);
+        return hash_equals(self::tanda($user, $ruangan, (int) $berlakuSampai), $tanda)
+            && \Illuminate\Support\Facades\Cache::get(self::kunciAktif($user)) === $ruangan->uuid;
+    }
+
+    /** uuid ruangan yg klaimnya sedang dipegang guru ini (null = belum memindai hari ini). */
+    public static function ruanganAktif(User $user): ?string
+    {
+        $id = \Illuminate\Support\Facades\Cache::get(self::kunciAktif($user));
+
+        return is_string($id) ? $id : null;
+    }
+
+    private static function kunciAktif(User $user): string
+    {
+        return 'klaim_pengawas_aktif:' . $user->uuid;
     }
 
     private static function tanda(User $user, UjianRuangan $ruangan, int $berlakuSampai): string

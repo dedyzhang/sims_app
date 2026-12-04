@@ -397,9 +397,20 @@ class UjianController extends Controller implements HasMiddleware
             'acak_soal'             => 'nullable|boolean',
             'acak_opsi'             => 'nullable|boolean',
             'tampilkan_pembahasan'  => 'nullable|boolean',
+            'navigasi'              => 'nullable|in:' . implode(',', Ujian::NAVIGASI),
         ]);
 
+        // Mode navigasi tak boleh diganti saat ada siswa sedang mengerjakan (posisi soal mereka
+        // jadi tak konsisten dgn yg sudah tampil di layar).
+        $navigasiBaru = $data['navigasi'] ?? $ujian->navigasi;
+        if ($navigasiBaru !== $ujian->navigasi
+            && \App\Models\UjianAttempt::whereIn('id_ujian_kelas', $ujian->kelas()->pluck('uuid'))
+                ->where('status', \App\Models\UjianAttempt::STATUS_IN_PROGRESS)->exists()) {
+            return back()->withErrors(['navigasi' => 'Navigasi soal tidak bisa diubah selama ada siswa yang sedang mengerjakan.'])->withInput();
+        }
+
         $update = [
+            'navigasi'              => $navigasiBaru,
             'judul'                 => $data['judul'],
             'instruksi'             => $data['instruksi'] ?? null,
             'mode_skor'             => $data['mode_skor'],

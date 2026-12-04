@@ -1,0 +1,352 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Guru;
+use App\Models\Kelas;
+use App\Models\Pelajaran;
+use App\Models\Siswa;
+use App\Models\Ujian;
+use App\Models\UjianAttempt;
+use App\Models\UjianJadwal;
+use App\Models\UjianJawaban;
+use App\Models\UjianKelas;
+use App\Models\UjianPaket;
+use App\Models\UjianPelanggaran;
+use App\Models\UjianRuangan;
+use App\Models\UjianRuanganPengawas;
+use App\Models\UjianSesi;
+use App\Models\UjianSoal;
+use App\Models\UjianSoalOpsi;
+use App\Models\User;
+use App\Support\KlaimPengawas;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Tests\TestCase;
+
+/**
+ * Exam hardening (laporan uji 11 temuan, 2026-12-04): navigasi satu arah di server (01), kunci
+ * transaksional lintas perangkat (03), penugasan pengawas + satu klaim per guru (06), dan
+ * jalan pintas tanpa layar penuh dihapus utk browser biasa (10). Data dummy saja.
+ */
+class UjianHardeningTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $admin;
+    private UjianPaket $paket;
+    private Kelas $kelas;
+    private UjianRuangan $ruangan;
+    private UjianRuangan $ruanganLain;
+    private UjianSesi $sesi;
+    private User $siswaUser;
+    private Siswa $siswa;
+    private User $guruUser;
+    private Guru $guru;
+    private User $guruLainUser;
+    private Guru $guruLain;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->admin = User::create(['username' => 'admin_hd', 'password' => Hash::make('rahasia123'), 'access' => 'admin']);
+        $this->paket = UjianPaket::create(['nama' => 'PAS HD', 'jenis' => 'pas', 'created_by' => $this->admin->uuid]);
+        $this->ruangan = UjianRuangan::create(['id_ujian_paket' => $this->paket->uuid, 'nama' => 'Ruang HD 1']);
+        $this->ruanganLain = UjianRuangan::create(['id_ujian_paket' => $this->paket->uuid, 'nama' => 'Ruang HD 2']);
+
+        $this->kelas = Kelas::create(['tingkat' => 8, 'kelas' => 'B']);
+        $this->siswaUser = User::create(['username' => 'siswa_hd', 'password' => Hash::make('rahasia123'), 'access' => 'siswa']);
+        $this->siswa = Siswa::create(['id_login' => $this->siswaUser->uuid, 'id_kelas' => $this->kelas->uuid, 'nama' => 'Siswa Dummy HD', 'nis' => '8801', 'jk' => 'P', 'face_descriptor' => [0.1, 0.2]]);
+        $this->ruangan->peserta()->create(['id_siswa' => $this->siswa->uuid]);
+
+        $this->guruUser = User::create(['username' => 'guru_hd', 'password' => Hash::make('rahasia123'), 'access' => 'guru']);
+        $this->guru = Guru::create(['id_login' => $this->guruUser->uuid, 'nama' => 'Guru Dummy HD', 'nik' => '9200000001', 'jk' => 'L', 'face_descriptor' => [0.1, 0.2]]);
+        $this->guruLainUser = User::create(['username' => 'guru_hd2', 'password' => Hash::make('rahasia123'), 'access' => 'guru']);
+        $this->guruLain = Guru::create(['id_login' => $this->guruLainUser->uuid, 'nama' => 'Guru Dummy HD 2', 'nik' => '9200000002', 'jk' => 'P', 'face_descriptor' => [0.1, 0.2]]);
+
+        $this->sesi = UjianSesi::create(['id_ujian_paket' => $this->paket->uuid, 'tanggal' => now()->toDateString(), 'jam_mulai' => '00:00', 'jam_selesai' => '23:59', 'label' => 'Sesi 1']);
+    }
+
+    /** @return array{0: Ujian, 1: list<UjianSoal>} */
+    private function buatUjian(string $navigasi = 'bebas', int $jumlahSoal = 3): array
+    {
+        $ujian = Ujian::create([
+            'id_pelajaran' => Pelajaran::create(['nama' => 'IPA ' . uniqid(), 'kkm' => 75])->uuid,
+            'created_by' => $this->admin->uuid, 'id_ujian_paket' => $this->paket->uuid,
+            'judul' => 'PAS IPA', 'jenis' => 'pas', 'target_nilai' => 'pas',
+            'durasi_menit' => 60, 'status' => 'published', 'navigasi' => $navigasi,
+        ]);
+        $soal = [];
+        for ($i = 1; $i <= $jumlahSoal; $i++) {
+            $s = UjianSoal::create(['id_ujian' => $ujian->uuid, 'tipe' => 'mcq', 'teks_soal' => "Soal dummy nomor {$i}", 'poin' => 10, 'urutan' => $i]);
+            UjianSoalOpsi::create(['id_soal' => $s->uuid, 'teks_opsi' => 'Benar', 'is_benar' => true, 'urutan' => 1]);
+            UjianSoalOpsi::create(['id_soal' => $s->uuid, 'teks_opsi' => 'Salah', 'is_benar' => false, 'urutan' => 2]);
+            $soal[] = $s;
+        }
+        UjianKelas::create([
+            'id_ujian' => $ujian->uuid, 'id_kelas' => $this->kelas->uuid, 'token_masuk' => 'TKHD',
+            'dibuka_mulai' => now()->subHour(), 'dibuka_sampai' => now()->addHours(6),
+        ]);
+        UjianJadwal::create(['id_ujian_paket' => $this->paket->uuid, 'id_ujian' => $ujian->uuid, 'id_sesi' => $this->sesi->uuid, 'tanggal' => now()->toDateString(), 'jam_mulai' => '00:00', 'jam_selesai' => '23:59']);
+
+        return [$ujian, $soal];
+    }
+
+    private function attempt(Ujian $ujian, array $soal, array $extra = []): UjianAttempt
+    {
+        return UjianAttempt::create(array_merge([
+            'id_ujian_kelas' => UjianKelas::where('id_ujian', $ujian->uuid)->value('uuid'),
+            'id_siswa' => $this->siswaUser->uuid,
+            'urutan_soal' => array_map(fn ($s) => $s->uuid, $soal),
+            'status' => UjianAttempt::STATUS_IN_PROGRESS,
+            'mulai_pada' => now(), 'batas_waktu_pada' => now()->addMinutes(60),
+        ], $extra));
+    }
+
+    private function opsiBenar(UjianSoal $soal): string
+    {
+        return $soal->opsi()->where('is_benar', true)->value('uuid');
+    }
+
+    // ── 01 navigasi satu arah ─────────────────────────────────────────────────────
+
+    public function test_satu_arah_kerjakan_hanya_mengirim_soal_aktif(): void
+    {
+        [$ujian, $soal] = $this->buatUjian('satu_arah');
+        $attempt = $this->attempt($ujian, $soal, ['posisi_soal' => 1]);
+
+        $res = $this->actingAs($this->siswaUser)->get(route('ujian.siswa.kerjakan', [$ujian, $attempt]))->assertOk();
+        $tampil = $res->viewData('soalTampil');
+        $this->assertCount(1, $tampil);
+        $this->assertSame($soal[1]->uuid, $tampil[0]['uuid']);
+        $this->assertSame(2, $res->viewData('nomorSoal'));
+        $this->assertSame(3, $res->viewData('totalSoal'));
+        $res->assertDontSee('Soal dummy nomor 1')->assertDontSee('Soal dummy nomor 3');
+    }
+
+    public function test_bebas_kerjakan_tetap_mengirim_semua_soal(): void
+    {
+        [$ujian, $soal] = $this->buatUjian('bebas');
+        $attempt = $this->attempt($ujian, $soal);
+
+        $res = $this->actingAs($this->siswaUser)->get(route('ujian.siswa.kerjakan', [$ujian, $attempt]))->assertOk();
+        $this->assertCount(3, $res->viewData('soalTampil'));
+    }
+
+    public function test_satu_arah_sinkron_soal_yang_sudah_dilewati_ditolak_422(): void
+    {
+        [$ujian, $soal] = $this->buatUjian('satu_arah');
+        $attempt = $this->attempt($ujian, $soal, ['posisi_soal' => 1]);
+
+        $this->actingAs($this->siswaUser)->postJson(route('ujian.siswa.sinkronBatch', [$ujian, $attempt]), [
+            'jawaban' => [['id_soal' => $soal[0]->uuid, 'id_opsi_dipilih' => $this->opsiBenar($soal[0])]],
+        ])->assertStatus(422)->assertJsonPath('soal_terkunci.0', $soal[0]->uuid);
+
+        $this->actingAs($this->siswaUser)->postJson(route('ujian.siswa.jawab', [$ujian, $attempt]), [
+            'id_soal' => $soal[2]->uuid, 'id_opsi_dipilih' => $this->opsiBenar($soal[2]),
+        ])->assertStatus(422);
+
+        $this->assertDatabaseMissing('ujian_jawaban', ['id_attempt' => $attempt->uuid]);
+
+        $this->actingAs($this->siswaUser)->postJson(route('ujian.siswa.sinkronBatch', [$ujian, $attempt]), [
+            'jawaban' => [['id_soal' => $soal[1]->uuid, 'id_opsi_dipilih' => $this->opsiBenar($soal[1])]],
+        ])->assertOk();
+        $this->assertDatabaseHas('ujian_jawaban', ['id_attempt' => $attempt->uuid, 'id_soal' => $soal[1]->uuid]);
+    }
+
+    public function test_satu_arah_lanjut_menyimpan_jawaban_dan_maju_idempoten(): void
+    {
+        [$ujian, $soal] = $this->buatUjian('satu_arah');
+        $attempt = $this->attempt($ujian, $soal);
+        $kirim = fn (int $dari, UjianSoal $s) => $this->actingAs($this->siswaUser)->postJson(route('ujian.siswa.lanjut', [$ujian, $attempt]), [
+            'dari' => $dari, 'jawaban' => ['id_soal' => $s->uuid, 'id_opsi_dipilih' => $this->opsiBenar($s)],
+        ]);
+
+        $kirim(0, $soal[0])->assertOk()->assertJsonPath('nomor', 2)->assertJsonPath('soal.uuid', $soal[1]->uuid)
+            ->assertJsonMissingPath('soal.opsi.0.is_benar');
+        $this->assertSame(1, $attempt->fresh()->posisi_soal);
+        $this->assertDatabaseHas('ujian_jawaban', ['id_attempt' => $attempt->uuid, 'id_soal' => $soal[0]->uuid]);
+
+        // Diulang (timeout di klien): tidak maju dua kali & jawaban soal terkunci tak ditimpa.
+        $kirim(0, $soal[0])->assertOk()->assertJsonPath('nomor', 2);
+        $this->assertSame(1, $attempt->fresh()->posisi_soal);
+
+        // Soal terakhir: posisi berhenti di soal terakhir.
+        $kirim(1, $soal[1])->assertOk()->assertJsonPath('nomor', 3);
+        $kirim(2, $soal[2])->assertOk()->assertJsonPath('nomor', 3);
+        $this->assertSame(2, $attempt->fresh()->posisi_soal);
+        $this->assertSame(3, UjianJawaban::where('id_attempt', $attempt->uuid)->count());
+    }
+
+    public function test_lanjut_ditolak_untuk_ujian_navigasi_bebas(): void
+    {
+        [$ujian, $soal] = $this->buatUjian('bebas');
+        $attempt = $this->attempt($ujian, $soal);
+
+        $this->actingAs($this->siswaUser)->postJson(route('ujian.siswa.lanjut', [$ujian, $attempt]), ['dari' => 0])->assertStatus(422);
+        $this->assertSame(0, $attempt->fresh()->posisi_soal);
+    }
+
+    public function test_attempt_ujian_satu_arah_tidak_bisa_lewat_url_ujian_lain(): void
+    {
+        [$ujianSatuArah, $soal] = $this->buatUjian('satu_arah');
+        [$ujianBebas] = $this->buatUjian('bebas');
+        $attempt = $this->attempt($ujianSatuArah, $soal, ['posisi_soal' => 2]);
+
+        $this->actingAs($this->siswaUser)->postJson(route('ujian.siswa.sinkronBatch', [$ujianBebas, $attempt]), [
+            'jawaban' => [['id_soal' => $soal[0]->uuid, 'id_opsi_dipilih' => $this->opsiBenar($soal[0])]],
+        ])->assertNotFound();
+        $this->assertDatabaseMissing('ujian_jawaban', ['id_attempt' => $attempt->uuid]);
+    }
+
+    public function test_siswa_lain_tidak_bisa_lanjut_attempt_orang(): void
+    {
+        [$ujian, $soal] = $this->buatUjian('satu_arah');
+        $attempt = $this->attempt($ujian, $soal);
+        $lain = User::create(['username' => 'siswa_hd_lain', 'password' => Hash::make('rahasia123'), 'access' => 'siswa']);
+        Siswa::create(['id_login' => $lain->uuid, 'id_kelas' => $this->kelas->uuid, 'nama' => 'Siswa Dummy Lain', 'nis' => '8802', 'jk' => 'L', 'face_descriptor' => [0.1, 0.2]]);
+
+        $this->actingAs($lain)->postJson(route('ujian.siswa.lanjut', [$ujian, $attempt]), ['dari' => 0])->assertForbidden();
+        $this->assertSame(0, $attempt->fresh()->posisi_soal);
+    }
+
+    public function test_navigasi_tidak_bisa_diubah_saat_ada_siswa_mengerjakan(): void
+    {
+        [$ujian, $soal] = $this->buatUjian('bebas');
+        $this->attempt($ujian, $soal);
+
+        $this->actingAs($this->admin)->post(route('ujian.update', $ujian), [
+            'judul' => 'PAS IPA', 'jenis' => 'pas', 'durasi_menit' => 60, 'mode_skor' => 'rata_rata', 'navigasi' => 'satu_arah',
+        ])->assertSessionHasErrors('navigasi');
+        $this->assertSame('bebas', $ujian->fresh()->navigasi);
+    }
+
+    public function test_halaman_pengaturan_menampilkan_pilihan_navigasi(): void
+    {
+        [$ujian] = $this->buatUjian('satu_arah');
+        $this->actingAs($this->admin)->get(route('ujian.pengaturan.edit', $ujian))
+            ->assertOk()->assertSee('Navigasi Soal')->assertSee('value="satu_arah" selected', false);
+    }
+
+    // ── 03 kunci transaksional ────────────────────────────────────────────────────
+
+    public function test_terkunci_sinkron_lanjut_ditolak_dan_laporan_ganda_tidak_dobel(): void
+    {
+        [$ujian, $soal] = $this->buatUjian('satu_arah');
+        $attempt = $this->attempt($ujian, $soal);
+
+        $this->actingAs($this->siswaUser)->postJson(route('ujian.siswa.keluar', [$ujian, $attempt]), ['tipe' => 'ganti_tab'])->assertOk();
+        $this->actingAs($this->siswaUser)->postJson(route('ujian.siswa.keluar', [$ujian, $attempt]), ['tipe' => 'blur_jendela'])->assertOk();
+        $this->assertSame(1, UjianPelanggaran::where('id_attempt', $attempt->uuid)->count());
+
+        $this->actingAs($this->siswaUser)->postJson(route('ujian.siswa.sinkronBatch', [$ujian, $attempt]), [
+            'jawaban' => [['id_soal' => $soal[0]->uuid, 'id_opsi_dipilih' => $this->opsiBenar($soal[0])]],
+        ])->assertForbidden();
+        $this->actingAs($this->siswaUser)->postJson(route('ujian.siswa.lanjut', [$ujian, $attempt]), ['dari' => 0])->assertForbidden();
+        $this->assertSame(0, $attempt->fresh()->posisi_soal);
+        $this->assertDatabaseMissing('ujian_jawaban', ['id_attempt' => $attempt->uuid]);
+    }
+
+    public function test_tipe_pelanggaran_asing_ditolak_422(): void
+    {
+        [$ujian, $soal] = $this->buatUjian();
+        $attempt = $this->attempt($ujian, $soal);
+
+        $this->actingAs($this->siswaUser)->postJson(route('ujian.siswa.keluar', [$ujian, $attempt]), ['tipe' => 'apa_saja'])->assertStatus(422);
+        $this->assertFalse($attempt->fresh()->isLocked());
+    }
+
+    // ── 06 penugasan pengawas & satu klaim ───────────────────────────────────────
+
+    public function test_tanpa_penugasan_guru_yang_scan_boleh_mengawasi(): void
+    {
+        $this->buatUjian();
+        $this->actingAs($this->guruUser)->get(KlaimPengawas::urlScan($this->ruangan))->assertRedirect();
+        $this->actingAs($this->guruUser)->get(route('ujian.ruangan.monitor', $this->ruangan))->assertOk();
+    }
+
+    public function test_dengan_penugasan_hanya_guru_ditugaskan_yang_boleh(): void
+    {
+        $this->buatUjian();
+        UjianRuanganPengawas::create(['id_ruangan' => $this->ruangan->uuid, 'id_guru' => $this->guru->uuid]);
+
+        // Guru lain (tak ditugaskan) ditolak sejak scan & tak bisa memantau.
+        $this->actingAs($this->guruLainUser)->get(KlaimPengawas::urlScan($this->ruangan))->assertForbidden();
+        $this->actingAs($this->guruLainUser)->get(route('ujian.ruangan.monitor', $this->ruangan))->assertForbidden();
+
+        // Guru yg ditugaskan tetap wajib scan.
+        $this->actingAs($this->guruUser)->get(route('ujian.ruangan.monitor', $this->ruangan))->assertForbidden();
+        $this->actingAs($this->guruUser)->get(KlaimPengawas::urlScan($this->ruangan))->assertRedirect();
+        $this->actingAs($this->guruUser)->get(route('ujian.ruangan.monitor', $this->ruangan))->assertOk();
+    }
+
+    public function test_penugasan_sesi_lain_hari_tidak_berlaku_hari_ini(): void
+    {
+        $this->buatUjian();
+        $sesiBesok = UjianSesi::create(['id_ujian_paket' => $this->paket->uuid, 'tanggal' => now()->addDay()->toDateString(), 'jam_mulai' => '07:00', 'jam_selesai' => '09:00']);
+        UjianRuanganPengawas::create(['id_ruangan' => $this->ruangan->uuid, 'id_sesi' => $sesiBesok->uuid, 'id_guru' => $this->guru->uuid]);
+
+        $this->actingAs($this->guruUser)->get(KlaimPengawas::urlScan($this->ruangan))->assertForbidden();
+    }
+
+    public function test_scan_ruangan_baru_mencabut_klaim_ruangan_lama(): void
+    {
+        $this->buatUjian();
+        $this->actingAs($this->guruUser)->get(KlaimPengawas::urlScan($this->ruangan))->assertRedirect();
+        $this->actingAs($this->guruUser)->get(KlaimPengawas::urlScan($this->ruanganLain))->assertRedirect();
+
+        $this->actingAs($this->guruUser)->get(route('ujian.ruangan.monitor', $this->ruanganLain))->assertOk();
+        $this->actingAs($this->guruUser)->get(route('ujian.ruangan.monitor', $this->ruangan))->assertForbidden();
+    }
+
+    public function test_pengawas_tak_bisa_buka_kunci_siswa_ruangan_lain(): void
+    {
+        [$ujian, $soal] = $this->buatUjian();
+        $attempt = $this->attempt($ujian, $soal, ['dikunci' => true]);
+        // Guru memegang klaim ruangan LAIN; siswa duduk di $this->ruangan.
+        $this->actingAs($this->guruUser)->get(KlaimPengawas::urlScan($this->ruanganLain))->assertRedirect();
+
+        $this->actingAs($this->guruUser)->post(route('ujian.ruangan.bukaKunci', [$this->ruanganLain, $attempt]))->assertNotFound();
+        $this->actingAs($this->guruUser)->post(route('ujian.ruangan.bukaKunci', [$this->ruangan, $attempt]))->assertForbidden();
+        $this->assertTrue($attempt->fresh()->isLocked());
+    }
+
+    public function test_admin_menugaskan_dan_menghapus_pengawas(): void
+    {
+        $this->actingAs($this->admin)->post(route('ujian.paket.ruangan.pengawas.store', [$this->paket, $this->ruangan]), [
+            'id_guru' => $this->guru->uuid, 'id_sesi' => $this->sesi->uuid,
+        ])->assertRedirect();
+        $p = UjianRuanganPengawas::firstOrFail();
+        $this->assertSame($this->sesi->uuid, $p->id_sesi);
+        $this->actingAs($this->admin)->get(route('ujian.paket.ruangan.show', [$this->paket, $this->ruangan]))
+            ->assertOk()->assertSee('Pengawas Ditugaskan (1)')->assertSee('Guru Dummy HD');
+
+        // Sesi milik paket lain ditolak.
+        $paketLain = UjianPaket::create(['nama' => 'Paket Lain', 'jenis' => 'pts', 'created_by' => $this->admin->uuid]);
+        $sesiLain = UjianSesi::create(['id_ujian_paket' => $paketLain->uuid, 'tanggal' => now()->toDateString(), 'jam_mulai' => '07:00', 'jam_selesai' => '09:00']);
+        $this->actingAs($this->admin)->post(route('ujian.paket.ruangan.pengawas.store', [$this->paket, $this->ruangan]), [
+            'id_guru' => $this->guru->uuid, 'id_sesi' => $sesiLain->uuid,
+        ])->assertStatus(422);
+
+        // Guru biasa tak boleh menugaskan.
+        $this->actingAs($this->guruUser)->post(route('ujian.paket.ruangan.pengawas.store', [$this->paket, $this->ruangan]), [
+            'id_guru' => $this->guruUser->uuid,
+        ])->assertForbidden();
+
+        $this->actingAs($this->admin)->delete(route('ujian.paket.ruangan.pengawas.destroy', [$this->paket, $this->ruangan, $p->uuid]))->assertRedirect();
+        $this->assertDatabaseCount('ujian_ruangan_pengawas', 0);
+    }
+
+    // ── 10 layar penuh ───────────────────────────────────────────────────────────
+
+    public function test_jalan_pintas_tanpa_layar_penuh_tidak_tersedia_di_browser_biasa(): void
+    {
+        [$ujian, $soal] = $this->buatUjian();
+        $attempt = $this->attempt($ujian, $soal);
+
+        $this->actingAs($this->siswaUser)->get(route('ujian.siswa.kerjakan', [$ujian, $attempt]))
+            ->assertOk()
+            ->assertDontSee('Lanjutkan tanpa layar penuh')
+            ->assertSee('bolehTanpaLayarPenuh', false);
+    }
+}

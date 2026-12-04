@@ -3,6 +3,7 @@
 namespace App\Policies;
 
 use App\Models\UjianRuangan;
+use App\Models\UjianRuanganPengawas;
 use App\Models\User;
 use App\Support\KlaimPengawas;
 
@@ -37,7 +38,8 @@ class UjianRuanganPolicy
             return true;
         }
 
-        return (bool) $user->guru && $ruangan->adaJadwalPada();
+        return (bool) $user->guru && $ruangan->adaJadwalPada()
+            && $this->ditugaskanAtauTanpaPenugasan($user, $ruangan);
     }
 
     /**
@@ -52,6 +54,24 @@ class UjianRuanganPolicy
 
         return (bool) $user->guru
             && $ruangan->adaJadwalPada()
-            && KlaimPengawas::sah($user, $ruangan);
+            && KlaimPengawas::sah($user, $ruangan)
+            && $this->ditugaskanAtauTanpaPenugasan($user, $ruangan);
+    }
+
+    /**
+     * Temuan uji 06: bila ruangan punya penugasan pengawas (opsional), hanya guru yg ditugaskan
+     * utk semua sesi (id_sesi null) atau utk sesi HARI INI yg boleh. Tanpa penugasan → perilaku lama.
+     */
+    private function ditugaskanAtauTanpaPenugasan(User $user, UjianRuangan $ruangan): bool
+    {
+        $penugasan = UjianRuanganPengawas::query()->where('id_ruangan', $ruangan->uuid);
+        if (! (clone $penugasan)->exists()) {
+            return true;
+        }
+
+        return $penugasan->where('id_guru', $user->guru->uuid)
+            ->where(fn ($q) => $q->whereNull('id_sesi')
+                ->orWhereHas('sesi', fn ($s) => $s->whereDate('tanggal', now()->toDateString())))
+            ->exists();
     }
 }
