@@ -352,6 +352,7 @@ function ujianKerjakan(cfg) {
         idx: 0,
         sisaDetik: 0,
         fsActive: false,
+        _shellAktif: false,
         terkunci: false,
         perangkatLain: false,
         fsDidukung: !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen),
@@ -503,7 +504,7 @@ function ujianKerjakan(cfg) {
                 fetch(cfg.urlShell, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': this._csrf },
-                    body: JSON.stringify({ device_id: String(sh.deviceId || ''), app_version: Number(sh.appVersion || 0), flavor: String(sh.flavor || '') }),
+                    body: JSON.stringify({ device_id: String(sh.deviceId || ''), app_version: Number(sh.appVersion || 0), flavor: String(sh.flavor || ''), integritas: Array.isArray(sh.integritas) ? sh.integritas : [] }),
                 }).then((r) => { if (r.ok) window.location.reload(); }).catch(() => {});
             }
 
@@ -518,6 +519,16 @@ function ujianKerjakan(cfg) {
             } catch (e) {}
             // Shell Android (disuntik via WebViewCompat.addDocumentStartJavaScript) mengirim event
             // 'sims-exam-shell' {detail:{tipe}} utk pelanggaran yg hanya diketahui native.
+            // Kontrak shell Android: halaman menyediakan window.SimsExamPage HANYA bila server sudah
+            // memverifikasi Exam Key (cfg.klienTerkunci). Shell memanggil activate() setelah pin layar
+            // aktif; sejak itu detektor web (blur/visibility/fullscreen) diserahkan ke shell native.
+            if (window.SimsExamShell && cfg.klienTerkunci) {
+                window.SimsExamPage = Object.freeze({
+                    attempt: cfg.attemptUuid,
+                    activate: () => { this._shellAktif = true; this.intentional = false; this.fsActive = true; },
+                    suspend: () => { if (this._shellAktif) this.kunci(); },
+                });
+            }
             window.addEventListener('sims-exam-shell', (e) => {
                 const tipe = e && e.detail && e.detail.tipe;
                 if (['keluar_aplikasi', 'layar_terbagi', 'aplikasi_melayang', 'pin_dilepas'].includes(tipe)) this.laporKeluar(tipe);
@@ -947,6 +958,9 @@ function ujianKerjakan(cfg) {
 
         laporKeluar(tipe) {
             if (this.terkunci) return;
+            // Di shell Android aktif, pelanggaran dideteksi & dilaporkan native (dgn event_id, antrean
+            // offline); detektor web diabaikan agar dialog sistem/overlay shell tak memicu kunci palsu.
+            if (this._shellAktif && !['keluar_aplikasi', 'layar_terbagi', 'aplikasi_melayang', 'pin_dilepas'].includes(tipe)) return;
             this.kunci();
             // Simpan dulu di perangkat: bila jaringan putus/halaman mati sebelum server
             // mengonfirmasi, laporan dikirim ulang (juga setelah halaman dibuka lagi).

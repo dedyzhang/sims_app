@@ -28,7 +28,7 @@ function gerbangKlien() {
                 const res = await fetch({{ Js::from($urlShell) }}, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content || '' },
-                    body: JSON.stringify({ device_id: String(sh.deviceId || ''), app_version: Number(sh.appVersion || 0), flavor: String(sh.flavor || '') }),
+                    body: JSON.stringify({ device_id: String(sh.deviceId || ''), app_version: Number(sh.appVersion || 0), flavor: String(sh.flavor || ''), integritas: Array.isArray(sh.integritas) ? sh.integritas : [] }),
                 });
                 if (res.ok) { window.location.reload(); return; }
                 const d = await res.json().catch(() => ({}));

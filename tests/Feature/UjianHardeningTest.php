@@ -475,4 +475,40 @@ class UjianHardeningTest extends TestCase
         $this->actingAs($this->admin)->post(route('ujian.update', $ujian), $form + ['kebijakan_klien' => 'bebas'])->assertSessionHasErrors('navigasi');
         $this->assertSame('wajib_kiosk_android', $ujian->fresh()->kebijakan_klien);
     }
+
+    // ── fase 5: kontrak shell Android ───────────────────────────────────────────
+
+    public function test_laporan_shell_menggemakan_event_id_dan_idempoten(): void
+    {
+        [$ujian, $soal] = $this->buatUjian();
+        $att = $this->attempt($ujian, $soal);
+        $ev = '529b9fd1-808a-4fce-bd93-53bd6c8ceba6';
+        for ($i = 0; $i < 3; $i++) {
+            $this->actingAs($this->siswaUser)->postJson(route('ujian.siswa.keluar', [$ujian, $att]), ['tipe' => 'pin_dilepas', 'event_id' => $ev])
+                ->assertOk()->assertJson(['ok' => true, 'event_id' => $ev]);
+        }
+        $this->assertSame(1, UjianPelanggaran::where('id_attempt', $att->uuid)->count());
+        $this->assertSame('event:' . $ev, UjianPelanggaran::where('id_attempt', $att->uuid)->value('detail'));
+        $this->actingAs($this->siswaUser)->postJson(route('ujian.siswa.keluar', [$ujian, $att]), ['tipe' => 'pin_dilepas', 'event_id' => 'bukan-uuid'])->assertStatus(422);
+    }
+
+    public function test_handshake_menolak_root_emulator_adb_tapi_developer_hanya_dicatat(): void
+    {
+        [$ujian, $soal] = $this->buatUjian();
+        $att = $this->attempt($ujian, $soal);
+        foreach (['root', 'emulator', 'adb'] as $m) {
+            $this->handshake($ujian, $att, ['integritas' => [$m]])->assertForbidden()->assertJson(['integritas' => [$m]]);
+        }
+        $this->handshake($ujian, $att, ['integritas' => ['palsu']])->assertStatus(422);
+        $this->handshake($ujian, $att, ['integritas' => ['developer']])->assertOk();
+    }
+
+    public function test_halaman_menyediakan_simsexampage_hanya_dengan_exam_key(): void
+    {
+        [$ujian, $soal] = $this->buatUjian();
+        $att = $this->attempt($ujian, $soal);
+        $key = $this->handshake($ujian, $att)->json('exam_key');
+        $this->actingAs($this->siswaUser)->withHeader('X-Sims-Exam-Key', $key)
+            ->get(route('ujian.siswa.kerjakan', [$ujian, $att]))->assertSee('window.SimsExamPage', false)->assertSee('klienTerkunci: true', false);
+    }
 }

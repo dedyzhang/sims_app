@@ -847,7 +847,12 @@ class UjianSiswaController extends Controller implements HasMiddleware
             $this->pastikanMilikSiswa($request, $attempt);
             $this->pastikanPerangkatAktif($request, $attempt);
 
-            $data = $request->validate(['tipe' => 'required|in:' . implode(',', self::TIPE_LAPORAN_KLIEN)]);
+            $data = $request->validate([
+                'tipe'     => 'required|in:' . implode(',', self::TIPE_LAPORAN_KLIEN),
+                // Shell Android mengirim ulang laporan yg sama (antrean offline) dgn event_id tetap;
+                // server menggemakannya agar shell tahu laporan INI yg sudah diterima.
+                'event_id' => 'nullable|uuid',
+            ]);
 
             // Temuan uji 03: pelanggaran + kunci dalam SATU transaksi, status dicek ulang di bawah
             // row lock — laporan ganda bersamaan (beacon + fetch, dua perangkat) tak dobel catat.
@@ -856,11 +861,14 @@ class UjianSiswaController extends Controller implements HasMiddleware
                 if (! $baris || $baris->status !== UjianAttempt::STATUS_IN_PROGRESS || $baris->isLocked()) {
                     return;
                 }
-                \App\Models\UjianPelanggaran::create(['id_attempt' => $baris->uuid, 'id_siswa' => $baris->id_siswa, 'tipe' => $data['tipe']]);
+                \App\Models\UjianPelanggaran::create([
+                    'id_attempt' => $baris->uuid, 'id_siswa' => $baris->id_siswa, 'tipe' => $data['tipe'],
+                    'detail'     => isset($data['event_id']) ? 'event:' . $data['event_id'] : null,
+                ]);
                 $baris->update(['dikunci' => true]);
             });
 
-            return response()->json(['ok' => true]);
+            return response()->json(array_filter(['ok' => true, 'event_id' => $data['event_id'] ?? null]));
         });
     }
 
@@ -1063,7 +1071,18 @@ class UjianSiswaController extends Controller implements HasMiddleware
             'device_id'   => ['required', 'string', 'min:8', 'max:64', 'regex:/^[A-Za-z0-9_\-]+$/'],
             'app_version' => 'required|integer|min:1',
             'flavor'      => 'required|in:' . implode(',', ExamKey::FLAVOR),
+            // Hasil cek lokal shell (root/emulator/USB debugging/opsi developer). Klaim klien —
+            // lapisan tambahan saja; verifikasi kuat = Play Integrity (fitur-flag, belum aktif).
+            'integritas'   => 'nullable|array|max:8',
+            'integritas.*' => 'string|in:root,emulator,adb,developer',
         ]);
+        $masalah = array_values(array_intersect($data['integritas'] ?? [], (array) config('ujian_shell.tolak_integritas', [])));
+        if ($masalah !== []) {
+            return response()->json([
+                'ok' => false, 'integritas' => $masalah,
+                'message' => 'Perangkat ini tidak memenuhi syarat ujian (' . implode(', ', $masalah) . '). Matikan USB debugging atau gunakan perangkat lain, lalu hubungi pengawas.',
+            ], 403);
+        }
         if ($data['app_version'] < (int) config('ujian_shell.versi_minimum', 1)) {
             return response()->json(['ok' => false, 'message' => 'Versi aplikasi ujian terlalu lama. Perbarui aplikasi.'], 426);
         }
