@@ -22,6 +22,13 @@ class SendFcmNotificationJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
+    // Detail tersedia setelah pengguna membuka SIMS dan masuk dengan akun mereka.
+    private const ANDROID_PAYLOAD = [
+        'title' => 'Notifikasi SIMS',
+        'message' => 'Buka SIMS untuk melihat notifikasi baru.',
+        'url' => '/dashboard',
+    ];
+
     public function __construct(public string $userUuid, public array $payload)
     {
     }
@@ -36,7 +43,10 @@ class SendFcmNotificationJob implements ShouldQueue
 
         foreach ($tokens as $row) {
             try {
-                $fcm->send($row->token, $this->payload);
+                $deviceType = strtolower(trim($row->device_type ?? ''));
+                // Token lama dapat tersimpan tanpa jenis perangkat.
+                $payload = in_array($deviceType, ['android', ''], true) ? self::ANDROID_PAYLOAD : $this->payload;
+                $fcm->send($row->token, $payload);
             } catch (NotFound|InvalidArgument $e) {
                 // Token tidak terdaftar / kadaluarsa / format salah → hapus baris ini.
                 $row->delete();

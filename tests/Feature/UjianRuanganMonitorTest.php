@@ -92,8 +92,13 @@ class UjianRuanganMonitorTest extends TestCase
         $siswa = Siswa::create(['id_login' => $this->siswaUser->uuid, 'id_kelas' => $kelas->uuid, 'nama' => 'Siswa Ruangan Monitor', 'nis' => '7301', 'jk' => 'L', 'face_descriptor' => [0.1, 0.2]]);
         $this->ruangan->peserta()->create(['id_siswa' => $siswa->uuid]);
 
-        $this->actingAs($this->siswaUser)->post(route('ujian.siswa.start', $this->ujian), ['token' => 'RUANGTOKEN'])->assertRedirect();
+        // Siswa peserta ruangan wajib memakai token RUANGAN (anti-curang #5), bukan token kelas.
+        $tokenRuangan = \App\Support\TokenRuangan::tokenSahUntukUjian($this->ruangan->uuid, $this->ujian->uuid)[0];
+        $this->actingAs($this->siswaUser)->post(route('ujian.siswa.start', $this->ujian), ['token' => $tokenRuangan])->assertRedirect();
         $this->attempt = UjianAttempt::where('id_siswa', $this->siswaUser->uuid)->firstOrFail();
+        // Guru bebas memindai QR ruangan dulu (klaim pengawas, anti-curang #5) sebelum bisa mengawasi.
+        $this->actingAs($this->guruBebas)->get(\App\Support\KlaimPengawas::urlScan($this->ruangan));
+        UjianBeritaAcara::query()->delete(); // scan membuat BA otomatis; tiap tes menyiapkan BA sendiri
 
         // Siswa lain, kelas LAIN, ujian & token SAMA — TAPI tidak dimasukkan ke roster ruangan ini.
         $siswaLuarUser = User::create(['username' => 'siswa_luar_roster', 'password' => Hash::make('rahasia123'), 'access' => 'siswa']);
@@ -298,6 +303,26 @@ class UjianRuanganMonitorTest extends TestCase
      * ini. Tambah kelas tingkat 8 (di luar roster ruangan ini sama sekali) dgn token beda —
      * harus tetap ikut muncul, dikelompokkan per tingkat.
      */
+    public function test_halaman_monitor_menampilkan_token_ruangan_bukan_token_kelas(): void
+    {
+        $kelas8 = Kelas::create(['tingkat' => 8, 'kelas' => 'C']);
+        UjianKelas::create(['id_ujian' => $this->ujian->uuid, 'id_kelas' => $kelas8->uuid, 'token_masuk' => 'TOKENTINGKAT8']);
+        $tokenRuangan = \App\Support\TokenRuangan::tokenSahUntukUjian($this->ruangan->uuid, $this->ujian->uuid)[0];
+
+        // Token ruangan tampil menonjol; token kelas hanya sbg cadangan utk siswa tanpa ruangan.
+        $this->actingAs($this->guruBebas)->get(route('ujian.ruangan.monitor', $this->ruangan))
+            ->assertOk()
+            ->assertSee('Token Masuk Ruangan Ini')
+            ->assertSee($tokenRuangan)
+            ->assertSee('Token cadangan: hanya untuk siswa tanpa ruangan');
+    }
+
+    /**
+     * Bug report FL (revisi): token di pemantauan HARUS tampilkan SELURUH tingkat & mapel
+     * yg ujian hari itu di paket ini — bukan cuma kelas yg kebetulan jadi peserta ruangan
+     * ini. Tambah kelas tingkat 8 (di luar roster ruangan ini sama sekali) dgn token beda —
+     * harus tetap ikut muncul, dikelompokkan per tingkat.
+     */
     public function test_halaman_monitor_menampilkan_token_seluruh_tingkat_bukan_cuma_roster_ruangan(): void
     {
         $kelas8 = Kelas::create(['tingkat' => 8, 'kelas' => 'C']);
@@ -305,10 +330,46 @@ class UjianRuanganMonitorTest extends TestCase
 
         $this->actingAs($this->guruBebas)->get(route('ujian.ruangan.monitor', $this->ruangan))
             ->assertOk()
-            ->assertSee('Token Ujian Hari Ini')
+            ->assertSee('Token cadangan: hanya untuk siswa tanpa ruangan')
             ->assertSee('RUANGTOKEN')
             ->assertSee('TOKENTINGKAT8')
             ->assertSee('Kelas 8');
+    }
+
+    /**
+     * Permintaan FL 30-11-2026: kartu token "Pendidikan Agama dan Budi Pekerti" muncul 5x tanpa
+     * beda, padahal ujiannya dibagi Islam/Buddha/Kristen. Sekarang: satu kartu per mapel; mapel
+     * yg py beberapa varian ujian dipecah per varian dgn nama variannya (dari judul ujian).
+     */
+    public function test_kartu_token_dipecah_per_varian_agama_dan_digabung_per_mapel(): void
+    {
+        $k7 = Kelas::where('tingkat', 7)->where('kelas', 'A')->firstOrFail();
+        $k8 = Kelas::create(['tingkat' => 8, 'kelas' => 'A']);
+        $agama = Pelajaran::create(['nama' => 'Pendidikan Agama dan Budi Pekerti', 'kkm' => 75]);
+        $inggris = Pelajaran::create(['nama' => 'Bahasa Inggris', 'kkm' => 75]);
+
+        $this->buatUjianTerjadwal($agama, 'PAS001 - Pendidikan Agama Buddha Kelas 7', [[$k7, 'BUDDHA7']]);
+        $this->buatUjianTerjadwal($agama, 'PAS002 - Pendidikan Agama Buddha Kelas 8', [[$k8, 'BUDDHA8']]);
+        $this->buatUjianTerjadwal($agama, 'PAS004 - Pendidikan Agama Kristen', [[$k7, 'KRISTEN7'], [$k8, 'KRISTEN8']]);
+        $this->buatUjianTerjadwal($agama, 'PAS005 - Pendidikan Agama Islam', [[$k7, 'ISLAM7'], [$k8, 'ISLAM8']]);
+        $this->buatUjianTerjadwal($inggris, 'PAS021 - Bahasa Inggris Kelas 7', [[$k7, 'INGGRIS7']]);
+        $this->buatUjianTerjadwal($inggris, 'PAS022 - Bahasa Inggris Kelas 8', [[$k8, 'INGGRIS8']]);
+
+        $res = $this->actingAs($this->guruBebas)->get(route('ujian.ruangan.monitor', $this->ruangan));
+        $res->assertOk();
+        $html = $res->getContent();
+
+        // Agama: 3 kartu bernama varian, token per tingkat terkumpul di kartu variannya.
+        $res->assertSeeInOrder(['Pendidikan Agama Buddha', 'BUDDHA7', 'BUDDHA8'], false);
+        $res->assertSeeInOrder(['Pendidikan Agama Islam', 'ISLAM7', 'ISLAM8'], false);
+        $res->assertSeeInOrder(['Pendidikan Agama Kristen', 'KRISTEN7', 'KRISTEN8'], false);
+        $this->assertSame(0, substr_count($html, '>Pendidikan Agama dan Budi Pekerti</p>'), 'nama mapel umum tak boleh muncul sbg kartu token');
+
+        // Bahasa Inggris (cuma 1 varian): SATU kartu bernama mapel, kelas 7 & 8 di dalamnya.
+        $this->assertSame(1, substr_count($html, '>Bahasa Inggris</p>'));
+        $res->assertSeeInOrder(['Bahasa Inggris', 'INGGRIS7', 'INGGRIS8'], false);
+        // Mapel tanpa varian dari setUp tetap pakai nama mapelnya.
+        $res->assertSee('RUANGTOKEN');
     }
 
     /**
@@ -406,42 +467,6 @@ class UjianRuanganMonitorTest extends TestCase
         return $ujian;
     }
 
-    /**
-     * Permintaan FL 30-11-2026: kartu token "Pendidikan Agama dan Budi Pekerti" muncul 5x tanpa
-     * beda, padahal ujiannya dibagi Islam/Buddha/Kristen. Sekarang: satu kartu per mapel; mapel
-     * yg py beberapa varian ujian dipecah per varian dgn nama variannya (dari judul ujian).
-     */
-    public function test_kartu_token_dipecah_per_varian_agama_dan_digabung_per_mapel(): void
-    {
-        $k7 = Kelas::where('tingkat', 7)->where('kelas', 'A')->firstOrFail();
-        $k8 = Kelas::create(['tingkat' => 8, 'kelas' => 'A']);
-        $agama = Pelajaran::create(['nama' => 'Pendidikan Agama dan Budi Pekerti', 'kkm' => 75]);
-        $inggris = Pelajaran::create(['nama' => 'Bahasa Inggris', 'kkm' => 75]);
-
-        $this->buatUjianTerjadwal($agama, 'PAS001 - Pendidikan Agama Buddha Kelas 7', [[$k7, 'BUDDHA7']]);
-        $this->buatUjianTerjadwal($agama, 'PAS002 - Pendidikan Agama Buddha Kelas 8', [[$k8, 'BUDDHA8']]);
-        $this->buatUjianTerjadwal($agama, 'PAS004 - Pendidikan Agama Kristen', [[$k7, 'KRISTEN7'], [$k8, 'KRISTEN8']]);
-        $this->buatUjianTerjadwal($agama, 'PAS005 - Pendidikan Agama Islam', [[$k7, 'ISLAM7'], [$k8, 'ISLAM8']]);
-        $this->buatUjianTerjadwal($inggris, 'PAS021 - Bahasa Inggris Kelas 7', [[$k7, 'INGGRIS7']]);
-        $this->buatUjianTerjadwal($inggris, 'PAS022 - Bahasa Inggris Kelas 8', [[$k8, 'INGGRIS8']]);
-
-        $res = $this->actingAs($this->guruBebas)->get(route('ujian.ruangan.monitor', $this->ruangan));
-        $res->assertOk();
-        $html = $res->getContent();
-
-        // Agama: 3 kartu bernama varian, token per tingkat terkumpul di kartu variannya.
-        $res->assertSeeInOrder(['Pendidikan Agama Buddha', 'BUDDHA7', 'BUDDHA8'], false);
-        $res->assertSeeInOrder(['Pendidikan Agama Islam', 'ISLAM7', 'ISLAM8'], false);
-        $res->assertSeeInOrder(['Pendidikan Agama Kristen', 'KRISTEN7', 'KRISTEN8'], false);
-        $this->assertSame(0, substr_count($html, '>Pendidikan Agama dan Budi Pekerti</p>'), 'nama mapel umum tak boleh muncul sbg kartu token');
-
-        // Bahasa Inggris (cuma 1 varian): SATU kartu bernama mapel, kelas 7 & 8 di dalamnya.
-        $this->assertSame(1, substr_count($html, '>Bahasa Inggris</p>'));
-        $res->assertSeeInOrder(['Bahasa Inggris', 'INGGRIS7', 'INGGRIS8'], false);
-        // Mapel tanpa varian dari setUp tetap pakai nama mapelnya.
-        $res->assertSee('RUANGTOKEN');
-    }
-
     public function test_nama_varian_ujian_dari_judul(): void
     {
         $kasus = [
@@ -473,6 +498,7 @@ class UjianRuanganMonitorTest extends TestCase
     {
         $guruPengawas = $this->buatGuru('guru_pengawas_tercatat', 'Guru Pengawas Tercatat', '9333300003');
         $guruPengganti = $this->buatGuru('guru_pengawas_pengganti', 'Guru Pengganti', '9333300004');
+        UjianBeritaAcara::where('id_ruangan', $this->ruangan->uuid)->delete(); // BA otomatis dari scan di setUp
         UjianBeritaAcara::create([
             'id_ruangan' => $this->ruangan->uuid, 'id_sesi' => $this->sesi->uuid,
             'tanggal' => now()->toDateString(), 'id_guru_pengawas' => $guruPengawas->uuid,
@@ -517,6 +543,7 @@ class UjianRuanganMonitorTest extends TestCase
     public function test_pengawas_di_luar_daftar_guru_tercache_tetap_terpilih(): void
     {
         $guruBaru = $this->buatGuru('guru_pengawas_baru', 'Guru Baru Belum Tercache', '9333300007');
+        UjianBeritaAcara::where('id_ruangan', $this->ruangan->uuid)->delete(); // BA otomatis dari scan di setUp
         UjianBeritaAcara::create([
             'id_ruangan' => $this->ruangan->uuid, 'id_sesi' => $this->sesi->uuid,
             'tanggal' => now()->toDateString(), 'id_guru_pengawas' => $guruBaru->uuid,
@@ -909,7 +936,8 @@ class UjianRuanganMonitorTest extends TestCase
         $siswaLain2User = User::create(['username' => 'siswa_bindo_ruangan', 'password' => Hash::make('rahasia123'), 'access' => 'siswa']);
         $siswaLain2 = Siswa::create(['id_login' => $siswaLain2User->uuid, 'id_kelas' => $kelasLain2->uuid, 'nama' => 'Siswa Bindo', 'nis' => '8101', 'jk' => 'L', 'face_descriptor' => [0.1, 0.2]]);
         $this->ruangan->peserta()->create(['id_siswa' => $siswaLain2->uuid]);
-        $this->actingAs($siswaLain2User)->post(route('ujian.siswa.start', $ujianLain), ['token' => 'BINDOTOKEN'])->assertRedirect();
+        $tokenRuanganLain = \App\Support\TokenRuangan::tokenSahUntukUjian($this->ruangan->uuid, $ujianLain->uuid)[0];
+        $this->actingAs($siswaLain2User)->post(route('ujian.siswa.start', $ujianLain), ['token' => $tokenRuanganLain])->assertRedirect();
 
         $res = $this->actingAs($this->guruBebas)->getJson(route('ujian.ruangan.poll', $this->ruangan));
         $res->assertOk();
@@ -955,7 +983,7 @@ class UjianRuanganMonitorTest extends TestCase
             'id_ujian_paket' => $this->paket->uuid, 'id_ujian' => $ujianKedua->uuid,
             'tanggal' => now()->toDateString(), 'jam_mulai' => '00:00', 'jam_selesai' => '23:59',
         ]);
-        $this->actingAs($this->siswaUser)->post(route('ujian.siswa.start', $ujianKedua), ['token' => 'IPATOKEN'])->assertRedirect();
+        $this->actingAs($this->siswaUser)->post(route('ujian.siswa.start', $ujianKedua), ['token' => \App\Support\TokenRuangan::tokenSahUntukUjian($this->ruangan->uuid, $ujianKedua->uuid)[0]])->assertRedirect();
         $attemptIpa = UjianAttempt::where('id_ujian_kelas', $ukKedua->uuid)->where('id_siswa', $this->siswaUser->uuid)->firstOrFail();
         $attemptIpa->update(['dikunci' => true]);
 
@@ -1002,7 +1030,7 @@ class UjianRuanganMonitorTest extends TestCase
         $this->assertFalse($nama->contains('Siswa Belum Mulai'), 'Yg belum mulai sama sekali TIDAK boleh tampil di tabel live.');
 
         // Begitu dia mulai, langsung muncul di poll berikutnya.
-        $this->actingAs($siswaBelumMulaiUser)->post(route('ujian.siswa.start', $this->ujian), ['token' => 'RUANGTOKEN'])->assertRedirect();
+        $this->actingAs($siswaBelumMulaiUser)->post(route('ujian.siswa.start', $this->ujian), ['token' => \App\Support\TokenRuangan::tokenSahUntukUjian($this->ruangan->uuid, $this->ujian->uuid)[0]])->assertRedirect();
 
         $res2 = $this->actingAs($this->guruBebas)->getJson(route('ujian.ruangan.poll', $this->ruangan));
         $nama2 = collect($res2->json('peserta'))->pluck('nama');
@@ -1037,7 +1065,7 @@ class UjianRuanganMonitorTest extends TestCase
         // Halaman monitor ruangan HARI INI harus menampilkan token Matematika, dan TIDAK BOLEH menampilkan token Bahasa Indonesia besok
         $this->actingAs($this->guruBebas)->get(route('ujian.ruangan.monitor', $this->ruangan))
             ->assertOk()
-            ->assertSee('RUANGTOKEN')
+            ->assertSee(\App\Support\TokenRuangan::tokenSahUntukUjian($this->ruangan->uuid, $this->ujian->uuid)[0])
             ->assertDontSee('TOKENBESOK')
             ->assertDontSee('PAS Bahasa Indonesia');
     }

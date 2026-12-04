@@ -186,6 +186,60 @@ class FcmTest extends TestCase
 
     // ─────────────────────────── SendFcmNotificationJob ───────────────────────────
 
+    #[\PHPUnit\Framework\Attributes\DataProvider('payloadNotifikasiPrivat')]
+    public function test_job_meminimalkan_payload_android_dan_token_lama(array $payload): void
+    {
+        $user = $this->makeUser('guru', 'fcm_job_private');
+        UserFcmToken::create(['user_uuid' => $user->uuid, 'token' => 'dummy-android', 'device_type' => 'Android']);
+        UserFcmToken::create(['user_uuid' => $user->uuid, 'token' => 'dummy-legacy']);
+        UserFcmToken::create(['user_uuid' => $user->uuid, 'token' => 'dummy-web', 'device_type' => 'web']);
+
+        $sent = [];
+        $this->mock(FcmService::class, function ($mock) use (&$sent) {
+            $mock->shouldReceive('enabled')->andReturn(true);
+            $mock->shouldReceive('send')->times(3)->andReturnUsing(function (string $token, array $data) use (&$sent) {
+                $sent[$token] = $data;
+            });
+        });
+
+        (new SendFcmNotificationJob($user->uuid, $payload))->handle(app(FcmService::class));
+
+        $generic = [
+            'title' => 'Notifikasi SIMS',
+            'message' => 'Buka SIMS untuk melihat notifikasi baru.',
+            'url' => '/dashboard',
+        ];
+
+        $this->assertSame($generic, $sent['dummy-android']);
+        $this->assertSame($generic, $sent['dummy-legacy']);
+        $this->assertSame($payload, $sent['dummy-web']);
+    }
+
+    public static function payloadNotifikasiPrivat(): array
+    {
+        return [
+            'chat privat' => [[
+                'title' => 'Pesan langsung dari Pengguna Uji',
+                'message' => 'Cuplikan chat fiktif',
+                'body' => 'Cuplikan alternatif fiktif',
+                'url' => '/private-chat/dummy-conversation',
+                'type' => 'private_chat',
+            ]],
+            'presensi' => [[
+                'title' => 'Presensi Siswa Uji',
+                'message' => 'Status presensi fiktif',
+                'url' => '/dashboard',
+                'type' => 'absensi_siswa',
+            ]],
+            'status SPP' => [[
+                'title' => 'Status pembayaran Siswa Uji',
+                'message' => 'Catatan pembayaran fiktif',
+                'url' => '/tagihan-spp/dummy-payment?anak=dummy-student',
+                'type' => 'spp_pembayaran_status',
+            ]],
+        ];
+    }
+
     public function test_job_selesai_tanpa_error_saat_fcm_disabled(): void
     {
         $user = $this->makeUser('guru', 'fcm_job_disabled');

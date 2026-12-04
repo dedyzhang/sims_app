@@ -67,6 +67,35 @@ class UjianRuanganMonitorController extends Controller
     }
 
     /**
+     * Token masuk ujian PER SESI untuk ruangan ini hari ini (anti-curang #5) — diturunkan dari
+     * TokenRuangan, bukan kolom DB. Siswa peserta ruangan ini wajib memakai token ini; token kelas
+     * lama tak berlaku bagi mereka. Ujian tanpa sesi (jadwal lama) memakai token "umum" ruangan.
+     *
+     * @return \Illuminate\Support\Collection<int, array{label: string, jam: string, token: string}>
+     */
+    private function tokenRuanganHariIni(UjianRuangan $ruangan, $sesiHariIni): \Illuminate\Support\Collection
+    {
+        $tanggal = now()->toDateString();
+
+        $perSesi = $sesiHariIni->map(fn (UjianSesi $sesi) => [
+            'label' => $sesi->sesi_label ?? ('Sesi ' . substr($sesi->jam_mulai, 0, 5)),
+            'jam'   => substr($sesi->jam_mulai, 0, 5) . ' - ' . substr($sesi->jam_selesai, 0, 5),
+            'token' => \App\Support\TokenRuangan::untuk($ruangan->uuid, $tanggal, $sesi->uuid),
+        ]);
+
+        $adaJadwalTanpaSesi = UjianJadwal::where('id_ujian_paket', $ruangan->id_ujian_paket)
+            ->whereDate('tanggal', $tanggal)->whereNull('id_sesi')->exists();
+        if ($adaJadwalTanpaSesi) {
+            $perSesi->push([
+                'label' => 'Tanpa sesi', 'jam' => '—',
+                'token' => \App\Support\TokenRuangan::untuk($ruangan->uuid, $tanggal, null),
+            ]);
+        }
+
+        return $perSesi->values();
+    }
+
+    /**
      * SEMUA mapel + token hari ini utk PAKET ini (bukan cuma kelas yg kebetulan jadi
      * peserta ruangan ini) — pengawas bisa bantu siswa tingkat/mapel apa pun yg ujian hari
      * itu tanpa perlu minta guru mapel/admin. Token dikelompokkan per tingkat (bukan
@@ -254,13 +283,20 @@ class UjianRuanganMonitorController extends Controller
             $this->authorize('awasi', $ruangan);
             // 'paket.ujian.pelajaran' ikut di-eager-load supaya $pilihanMapel di bawah tak lazy-load per baris.
             $ruangan->load(['paket.ujian.pelajaran', 'peserta.siswa.kelas']);
+            activity('ujian_ruangan')
+                ->causedBy(request()->user())
+                ->performedOn($ruangan)
+                ->withProperties(['ruangan' => $ruangan->nama])
+                ->log('Buka monitor ruangan');
 
             $sesiHariIni = $this->sesiHariIni($ruangan);
+            $tokenRuanganHariIni = $this->tokenRuanganHariIni($ruangan, $sesiHariIni);
+            // Token kelas = CADANGAN, hanya utk siswa yg TIDAK terdaftar di ruangan mana pun.
+            $tokenHariIni = $this->tokenHariIni($ruangan);
             $adaJadwalHariIni = $sesiHariIni->isNotEmpty();
             $guruList = \Illuminate\Support\Facades\Cache::remember('guru_list_ordered', 300, fn () => Guru::orderBy('nama')->get());
             $baAdhocList = $this->baAdhocHariIni($ruangan);
             $pilihanMapel = $baAdhocList->isNotEmpty() ? $this->pilihanMapelRuangan($ruangan, $baAdhocList) : collect();
-            $tokenHariIni = $this->tokenHariIni($ruangan);
 
             // Satu daftar gabungan terurut jam — tampilan TAK BOLEH bedakan "sesi terjadwal" vs
             // "berita acara manual" (FL: tak mau ada konsep "ad-hoc" lagi). $sesiHariIni/
@@ -271,7 +307,7 @@ class UjianRuanganMonitorController extends Controller
                 'tipe' => 'manual', 'sesi' => $ba->sesi, 'ba' => $ba, 'jamMulai' => $ba->sesi?->jam_mulai ?? $ba->jam_mulai_aktual ?? '99:99',
             ]))->sortBy('jamMulai')->values();
 
-            return view('ujian.ruangan.monitor', compact('ruangan', 'sesiHariIni', 'adaJadwalHariIni', 'guruList', 'baAdhocList', 'pilihanMapel', 'tokenHariIni', 'agendaGabungan'));
+            return view('ujian.ruangan.monitor', compact('ruangan', 'sesiHariIni', 'adaJadwalHariIni', 'guruList', 'baAdhocList', 'pilihanMapel', 'tokenRuanganHariIni', 'tokenHariIni', 'agendaGabungan'));
         });
     }
 
@@ -581,6 +617,11 @@ class UjianRuanganMonitorController extends Controller
         abort_unless($attempt->isLocked(), 422, 'Attempt ini tidak sedang terkunci.');
 
         $kuncian->bukaKunci($attempt, 'reset_oleh_pengawas');
+        activity('ujian_ruangan')
+            ->causedBy($request->user())
+            ->performedOn($attempt)
+            ->withProperties(['ruangan' => $ruangan->nama, 'siswa' => $siswaUuid])
+            ->log('Buka kunci siswa oleh pengawas');
 
         return back()->with('success', 'Kunci dibuka — siswa bisa melanjutkan dari titik terakhir.');
     }

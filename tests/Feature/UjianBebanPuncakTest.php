@@ -186,7 +186,7 @@ class UjianBebanPuncakTest extends TestCase
         $attempt = UjianAttempt::where('id_siswa', $siswa->uuid)->firstOrFail();
         $opsiBenar = UjianSoalOpsi::where('id_soal', $this->soal->uuid)->where('is_benar', true)->value('uuid');
 
-        $this->actingAs($siswa)->postJson(route('ujian.siswa.sinkronBatch', [$this->ujian, $attempt]), [
+        $this->actingAs($siswa)->withHeaders(['X-Perangkat-Token' => $this->tokenPerangkat($attempt)])->postJson(route('ujian.siswa.sinkronBatch', [$this->ujian, $attempt]), [
             'jawaban' => [
                 ['id_soal' => $this->soal->uuid, 'id_opsi_dipilih' => $opsiBenar],
                 ['id_soal' => (string) \Illuminate\Support\Str::uuid(), 'id_opsi_dipilih' => $opsiBenar],
@@ -302,7 +302,7 @@ class UjianBebanPuncakTest extends TestCase
             ->assertSee('Jam perangkat tidak sesuai', false)
             ->assertSee('this.sekarang()', false);
 
-        $res = $this->actingAs($siswa)->postJson(route('ujian.siswa.sinkronBatch', [$this->ujian, $attempt]), [
+        $res = $this->actingAs($siswa)->withHeaders(['X-Perangkat-Token' => $this->tokenPerangkat($attempt)])->postJson(route('ujian.siswa.sinkronBatch', [$this->ujian, $attempt]), [
             'jawaban' => [['id_soal' => $this->ujian->soal()->first()->uuid, 'id_opsi_dipilih' => null]],
         ]);
         $res->assertOk();
@@ -320,5 +320,11 @@ class UjianBebanPuncakTest extends TestCase
         $retryAfter = (int) $res->headers->get('Retry-After');
         $this->assertGreaterThanOrEqual(3, $retryAfter);
         $this->assertLessThanOrEqual(8, $retryAfter);
+    }
+
+    /** Token perangkat aktif (diterbitkan kerjakan()) — klien asli mengirimnya di header tiap sinkron. */
+    private function tokenPerangkat(\App\Models\UjianAttempt $attempt): ?string
+    {
+        return \Illuminate\Support\Facades\Cache::get('ujian_hb:' . $attempt->uuid . ':perangkat')['token'] ?? null;
     }
 }

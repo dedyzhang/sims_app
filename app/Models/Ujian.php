@@ -287,6 +287,29 @@ class Ujian extends Model
         return $this->hasMany(UjianJadwal::class, 'id_ujian', 'uuid');
     }
 
+    /**
+     * Pembahasan (soal + penjelasan) boleh dilihat siswa HANYA setelah seluruh peserta selesai
+     * jadwalnya: guru sudah merilisnya DAN (ujian sudah ditutup ATAU semua kelas peserta sudah
+     * melewati dibuka_sampai). Mencegah siswa yg selesai lebih awal membocorkan soal ke teman
+     * yg masih mengerjakan (anti-curang #15).
+     */
+    public function pembahasanBolehDilihat(): bool
+    {
+        if (! $this->tampilkan_pembahasan) {
+            return false;
+        }
+        if ($this->isClosed()) {
+            return true;
+        }
+
+        $kelas = $this->kelas;
+        if ($kelas->isEmpty()) {
+            return false;
+        }
+
+        return $kelas->every(fn (UjianKelas $uk) => $uk->dibuka_sampai && now()->gt($uk->dibuka_sampai));
+    }
+
     public function isPublished(): bool
     {
         return $this->status === 'published';

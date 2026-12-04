@@ -77,7 +77,7 @@ class UjianRuanganController extends Controller
             ->whereNotIn('uuid', $idSudahMasuk->isEmpty() ? ['-'] : $idSudahMasuk)
             ->orderBy('nama')->get();
 
-        $urlScan = route('ujian.ruangan.scan', $ruangan);
+        $urlScan = \App\Support\KlaimPengawas::urlScan($ruangan);
         $qrUri = 'data:image/svg+xml;base64,' . base64_encode(
             QrCode::format('svg')->size(220)->margin(1)->generate($urlScan)
         );
@@ -122,7 +122,7 @@ class UjianRuanganController extends Controller
         return view('ujian.paket.ruangan.cetak', [
             'paket'         => $paket,
             'ruangan'       => $ruangan,
-            'urlScan'       => route('ujian.ruangan.scan', $ruangan),
+            'urlScan'       => \App\Support\KlaimPengawas::urlScan($ruangan),
             'namaSekolah'   => Setting::get('nama_sekolah') ?: \App\Support\SchoolLetterhead::schoolName(),
             'alamatSekolah' => Setting::get('alamat_sekolah', ''),
             'kopTeks'       => Setting::get('kop_teks') ?: \App\Support\SchoolLetterhead::kopTeksHtml(),

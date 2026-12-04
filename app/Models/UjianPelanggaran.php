@@ -34,6 +34,10 @@ class UjianPelanggaran extends Model
             'direset_admin'     => 'Direset Ulang Admin',
             'dibuka_kembali_admin' => 'Dibuka Kembali Admin',
             'reset_oleh_pengawas' => 'Dibuka Kunci Pengawas Ruangan',
+            'perangkat_ganda'   => 'Dibuka di Perangkat Lain',
+            'layar_berubah'     => 'Layar Berubah Ukuran',
+            'blur_jendela'      => 'Berpindah Jendela',
+            'tanpa_layar_penuh' => 'Perangkat Tanpa Layar Penuh',
             default             => $this->tipe,
         };
     }

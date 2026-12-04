@@ -77,6 +77,12 @@ class UjianWajibScanQrTest extends TestCase
         return $ujian;
     }
 
+    /** Siswa peserta ruangan memakai token RUANGAN per sesi (anti-curang #5), bukan token kelas. */
+    private function tokenRuangan(Ujian $ujian): string
+    {
+        return \App\Support\TokenRuangan::tokenSahUntukUjian($this->ruangan->uuid, $ujian->uuid)[0];
+    }
+
     public function test_toggle_default_false_alur_token_langsung_tanpa_scan(): void
     {
         $ujian = $this->buatMapelHariIni('Matematika', 'TOKENDEF');
@@ -84,7 +90,7 @@ class UjianWajibScanQrTest extends TestCase
         $this->actingAs($this->siswaUser)->get(route('ujian.siswa.gate', $ujian))
             ->assertOk()->assertSee('Token Masuk')->assertDontSee('Belum Scan QR');
 
-        $this->actingAs($this->siswaUser)->post(route('ujian.siswa.start', $ujian), ['token' => 'TOKENDEF'])
+        $this->actingAs($this->siswaUser)->post(route('ujian.siswa.start', $ujian), ['token' => $this->tokenRuangan($ujian)])
             ->assertRedirect();
         $this->assertSame(1, UjianAttempt::where('id_siswa', $this->siswaUser->uuid)->count());
     }
@@ -116,9 +122,9 @@ class UjianWajibScanQrTest extends TestCase
 
         $this->actingAs($this->siswaUser)->get(route('ujian.ruangan.scan', $this->ruangan))->assertOk();
 
-        foreach ([[$ujianA, 'TOKENA1'], [$ujianB, 'TOKENB1'], [$ujianC, 'TOKENC1']] as [$ujian, $token]) {
+        foreach ([$ujianA, $ujianB, $ujianC] as $ujian) {
             $this->actingAs($this->siswaUser)->get(route('ujian.siswa.gate', $ujian))->assertOk()->assertSee('Token Masuk');
-            $this->actingAs($this->siswaUser)->post(route('ujian.siswa.start', $ujian), ['token' => $token])->assertRedirect();
+            $this->actingAs($this->siswaUser)->post(route('ujian.siswa.start', $ujian), ['token' => $this->tokenRuangan($ujian)])->assertRedirect();
         }
 
         $this->assertSame(3, UjianAttempt::where('id_siswa', $this->siswaUser->uuid)->count());

@@ -3,8 +3,12 @@
 
 @php
     $initJawaban = [];
+    $waktuJawabServer = []; // soal => ms dijawab di server (anti-konflik #14: buang salinan lokal yg lebih lama)
     foreach ($soalTampil as $s) {
         $j = $jawabanTersimpan->get($s['uuid']);
+        if ($j?->dijawab_pada) {
+            $waktuJawabServer[$s['uuid']] = $j->dijawab_pada->getTimestampMs();
+        }
         $initJawaban[$s['uuid']] = match ($s['tipe']) {
             'mcq', 'true_false' => $j->id_opsi_dipilih ?? null,
             'mcq_complex' => $j->opsi_dipilih_multi ?? [],
@@ -21,6 +25,7 @@
         attemptUuid: {{ Js::from($attempt->uuid) }},
         soal: {{ Js::from($soalTampil) }},
         jawabanAwal: {{ Js::from($initJawaban) }},
+        waktuJawabServer: {{ Js::from((object) $waktuJawabServer) }},
         batasWaktu: {{ Js::from($attempt->batas_waktu_pada?->toIso8601String()) }},
         waktuServer: {{ \App\Http\Controllers\UjianSiswaController::waktuServerMs() }},
         urlJawab: {{ Js::from(route('ujian.siswa.jawab', [$ujian, $attempt])) }},
@@ -29,6 +34,9 @@
         urlKeluar: {{ Js::from(route('ujian.siswa.keluar', [$ujian, $attempt])) }},
         urlSubmit: {{ Js::from(route('ujian.siswa.submit', [$ujian, $attempt])) }},
         urlTerkunci: {{ Js::from(route('ujian.siswa.gate', $ujian)) }},
+        urlHasil: {{ Js::from(route('ujian.siswa.hasil', [$ujian, $attempt])) }},
+        perangkatToken: {{ Js::from($perangkatToken) }},
+        versiJawaban: {{ (int) $versiJawaban }},
      })"
      x-init="init()"
      @copy.prevent @cut.prevent @paste.prevent @contextmenu.prevent
@@ -46,7 +54,7 @@
             <button type="button" @click="masukLayarPenuh()" class="btn-primary px-6 py-3 rounded-xl text-sm font-bold inline-flex items-center gap-2">
                 <i data-lucide="maximize" class="w-4 h-4"></i> Masuk Layar Penuh
             </button>
-            <button type="button" @click="lanjutTanpaLayarPenuh()" class="block mx-auto text-xs text-slate-400 hover:text-slate-200 underline">
+            <button type="button" x-show="!fsDidukung" @click="lanjutTanpaLayarPenuh()" class="block mx-auto text-xs text-slate-400 hover:text-slate-200 underline">
                 HP tidak bisa masuk layar penuh? Lanjutkan tanpa layar penuh
             </button>
         </div>
@@ -176,7 +184,16 @@
     </div>
 
     {{-- Overlay terkunci (client-side, cadangan sebelum reload) --}}
-    <div x-show="terkunci" x-cloak class="fixed inset-0 z-[9999] bg-slate-900/95 flex items-center justify-center p-6 text-center">
+    {{-- Dialihkan: perangkat ini bukan perangkat aktif (dibuka di HP/laptop lain). --}}
+    <div x-show="perangkatLain" x-cloak class="fixed inset-0 z-[9999] bg-slate-900/95 flex items-center justify-center p-6 text-center">
+        <div class="max-w-sm space-y-4">
+            <i data-lucide="monitor-x" class="w-14 h-14 text-amber-400 mx-auto"></i>
+            <h2 class="text-white text-lg font-bold m-0">Ujian Dibuka di Perangkat Lain</h2>
+            <p class="text-slate-300 text-sm m-0 leading-relaxed">Ujian ini sedang dikerjakan dari perangkat lain, sehingga halaman ini tidak bisa lagi dipakai untuk menjawab. Jawaban yang sudah tersimpan di server tetap aman. Hubungi pengawas jika ini tidak sesuai.</p>
+        </div>
+    </div>
+
+    <div x-show="terkunci && !perangkatLain" x-cloak class="fixed inset-0 z-[9999] bg-slate-900/95 flex items-center justify-center p-6 text-center">
         <div class="max-w-sm space-y-4">
             <div class="relative inline-block mx-auto">
                 <span class="absolute -inset-2 rounded-full bg-rose-500/30 animate-ping"></span>
@@ -310,6 +327,8 @@ function ujianKerjakan(cfg) {
         sisaDetik: 0,
         fsActive: false,
         terkunci: false,
+        perangkatLain: false,
+        fsDidukung: !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen),
         mengumpulkan: false,
         mengumpulkanOtomatis: false,
         intentional: false,
@@ -398,6 +417,11 @@ function ujianKerjakan(cfg) {
         },
         
         _statusHandle: null,
+        // Versi jawaban terakhir yg diketahui klien (dari server). Heartbeat yg lebih besar berarti
+        // ada perangkat lain yg menyimpan jawaban -> halaman dimuat ulang utk menarik jawaban server.
+        _versiTerakhir: 0,
+        _hbHandle: null,
+        _blurHandle: null,
         _csrf: document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
 
         renderIcons() {
@@ -420,22 +444,33 @@ function ujianKerjakan(cfg) {
         init() {
             this._storage = getSafeStorage();
 
-            // Pulihkan jawaban tersimpan dari safe storage lokal jika ada
+            // Server = sumber kebenaran (anti-konflik #14). Dari penyimpanan perangkat HANYA jawaban
+            // yg BELUM terkirim (dirty queue) yg dipulihkan — jawaban server tak pernah ditimpa salinan
+            // lokal yg basi. Sinkron berikutnya tetap menolak jawaban yg lebih lama dari server.
+            this._versiTerakhir = cfg.versiJawaban || 0;
             try {
                 const raw = this._storage.getItem(this._storageKey);
-                if (raw) {
-                    const localData = JSON.parse(raw);
-                    if (localData && typeof localData === 'object') {
-                        // Merge jawaban lokal dan server (jawaban lokal lebih baru/prioritas)
-                        this.jawaban = { ...this.jawaban, ...localData };
-                    }
-                } else {
-                    // Seed awal ke storage lokal dari database
-                    this._storage.setItem(this._storageKey, JSON.stringify(this.jawaban));
+                const tertunda = raw ? JSON.parse(raw) : null;
+                if (tertunda && typeof tertunda === 'object') {
+                    Object.keys(tertunda).forEach((soalUuid) => {
+                        const p = tertunda[soalUuid];
+                        if (!p || p.id_soal !== soalUuid) return;
+                        // Server punya jawaban yg LEBIH BARU (mis. dari perangkat lain) -> salinan lokal
+                        // dibuang, jawaban server yg tampil. Tanpa stempel waktu: biarkan server memutuskan.
+                        const msServer = (cfg.waktuJawabServer || {})[soalUuid];
+                        if (msServer && typeof p.dijawab_ms === 'number' && msServer > p.dijawab_ms) return;
+                        this._dirtyQueue[soalUuid] = p;
+                        if (p.id_opsi_dipilih !== undefined) this.jawaban[soalUuid] = p.id_opsi_dipilih;
+                        if (p.opsi_dipilih_multi !== undefined) this.jawaban[soalUuid] = p.opsi_dipilih_multi;
+                        if (p.jawaban_pasangan !== undefined) this.jawaban[soalUuid] = p.jawaban_pasangan;
+                        if (p.jawaban_esai !== undefined) this.jawaban[soalUuid] = p.jawaban_esai;
+                    });
                 }
             } catch (e) {}
 
             this.setelSelisihJam(cfg.waktuServer, null);
+            this.pasangDeteksiTambahan();
+            this.mulaiHeartbeat();
             this.tickCountdown();
             this._timerHandle = setInterval(() => this.tickCountdown(), 1000);
             this.mulaiTimerSinkron();
@@ -443,7 +478,7 @@ function ujianKerjakan(cfg) {
             const syncFs = () => {
                 const on = !!(document.fullscreenElement || document.webkitFullscreenElement);
                 this.fsActive = on;
-                if (!on && !this.intentional) this.laporKeluar('keluar_fullscreen');
+                if (!on && !this.intentional && this.fsDidukung) this.laporKeluar('keluar_fullscreen');
                 this.$nextTick(() => this.renderIcons());
             };
             document.addEventListener('fullscreenchange', syncFs);
@@ -607,18 +642,16 @@ function ujianKerjakan(cfg) {
         },
 
         tandaiBerubah(soalUuid) {
-            // 1. Simpan ke Safe Storage lokal seketika (0ms)
-            try {
-                this._storage.setItem(this._storageKey, JSON.stringify(this.jawaban));
-            } catch (e) {}
-
-            // 2. Masukkan ke dirty queue untuk dikirim dalam batch
+            // 1. Masukkan ke dirty queue (dengan waktu jawab lokal, dikoreksi jam server)
             const payload = this.buildPayload(soalUuid);
             if (payload) {
+                payload.dijawab_ms = this.sekarang();
                 this._dirtyQueue[soalUuid] = payload;
                 this.simpanStatus = 'Tersimpan di perangkat';
                 this.simpanError = false;
             }
+            // 2. Simpan HANYA jawaban yg belum terkirim ke penyimpanan perangkat (0ms)
+            this.simpanDirtyLokal();
 
             // 3. Debounce sync: jika siswa diam selama 60 detik setelah menjawab, sinkronkan ke
             //    server (dulu 15 dtk, sebelumnya 5 dtk). Siswa yg terus menjawab tersinkron lewat
@@ -665,6 +698,7 @@ function ujianKerjakan(cfg) {
                             'Content-Type': 'application/json',
                             'Accept': 'application/json',
                             'X-CSRF-TOKEN': this._csrf,
+                            'X-Perangkat-Token': cfg.perangkatToken,
                         },
                         body: JSON.stringify({ jawaban: itemsToSend }),
                     });
@@ -673,16 +707,22 @@ function ujianKerjakan(cfg) {
                 }
 
                 if (res && res.ok) {
+                    let ditolak = [];
                     // Koreksi ulang selisih jam perangkat dari jam server (lihat setelSelisihJam()).
                     try {
                         const data = await res.clone().json();
                         if (data && data.waktu_server) this.setelSelisihJam(data.waktu_server, saatKirim);
+                        if (data && typeof data.versi === 'number') this._versiTerakhir = data.versi;
+                        if (data && Array.isArray(data.ditolak)) ditolak = data.ditolak;
                     } catch (e) {}
                     keys.forEach(k => {
                         if (this._dirtyQueue[k] && this._dirtyQueue[k].id_soal === k) {
                             delete this._dirtyQueue[k];
                         }
                     });
+                    // Jawaban basi ditolak server (#14): tampilkan jawaban server, JANGAN kirim ulang.
+                    this.terapkanJawabanServer(ditolak);
+                    this.simpanDirtyLokal();
                     this.simpanStatus = 'Tersimpan';
                     this.simpanError = false;
                     this._syncJedaSampai = 0;
@@ -695,6 +735,11 @@ function ujianKerjakan(cfg) {
                 // 422 dari abort() server = penolakan FINAL ("Ujian ini sudah dikumpulkan" /
                 // "Waktu ujian sudah habis") → berhenti total, mengulang tak akan pernah berhasil.
                 // (422 validasi membawa `errors` — itu bukan penolakan final, cukup tak diulang kali ini.)
+                if (res && res.status === 409) {
+                    const errData = await res.clone().json().catch(() => ({}));
+                    if (errData.perangkat_lain) { this.dialihkan(); this._isSyncing = false; return; }
+                }
+
                 if (res && res.status === 422) {
                     const errData = await res.clone().json().catch(() => ({}));
                     if (!errData.errors) {
@@ -752,7 +797,7 @@ function ujianKerjakan(cfg) {
                 const keys = Object.keys(this._dirtyQueue);
                 if (keys.length === 0) return;
                 const items = keys.map(k => this._dirtyQueue[k]);
-                const payload = JSON.stringify({ jawaban: items });
+                const payload = JSON.stringify({ jawaban: items, perangkat_token: cfg.perangkatToken });
                 
                 fetch(cfg.urlSinkronBatch, {
                     method: 'POST',
@@ -760,7 +805,8 @@ function ujianKerjakan(cfg) {
                     headers: {
                         'Content-Type': 'application/json',
                         'Accept': 'application/json',
-                        'X-CSRF-TOKEN': this._csrf
+                        'X-CSRF-TOKEN': this._csrf,
+                        'X-Perangkat-Token': cfg.perangkatToken
                     },
                     body: payload
                 }).catch(() => {});
@@ -771,7 +817,7 @@ function ujianKerjakan(cfg) {
             if (this.terkunci) return;
             this.kunci();
             try {
-                const payload = JSON.stringify({ tipe });
+                const payload = JSON.stringify({ tipe, perangkat_token: cfg.perangkatToken });
                 let sent = false;
                 if (navigator.sendBeacon) {
                     const blob = new Blob([payload], { type: 'application/json' });
@@ -780,7 +826,7 @@ function ujianKerjakan(cfg) {
                 if (!sent) {
                     fetch(cfg.urlKeluar, {
                         method: 'POST', keepalive: true,
-                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': this._csrf },
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': this._csrf, 'X-Perangkat-Token': cfg.perangkatToken },
                         body: payload,
                     }).catch(() => {});
                 }
@@ -795,6 +841,7 @@ function ujianKerjakan(cfg) {
             clearInterval(this._syncTimer);
             if (this._debounceTimer) clearTimeout(this._debounceTimer);
             clearInterval(this._statusHandle);
+            clearTimeout(this._hbHandle);
         },
 
         playAlarmSuara() {
@@ -848,10 +895,119 @@ function ujianKerjakan(cfg) {
                 },
             });
         },
+        /** Salinan di perangkat hanya memuat jawaban yg BELUM terkirim; kosong → dihapus. */
+        terapkanJawabanServer(daftar) {
+            if (!Array.isArray(daftar) || daftar.length === 0) return;
+            daftar.forEach((j) => {
+                if (!j || !j.id_soal || this._dirtyQueue[j.id_soal]) return; // siswa sudah mengubahnya lagi
+                const soal = (cfg.soal || []).find((x) => x.uuid === j.id_soal);
+                if (!soal) return;
+                let nilai = null;
+                if (soal.tipe === 'mcq' || soal.tipe === 'true_false') nilai = j.id_opsi_dipilih ?? null;
+                else if (soal.tipe === 'mcq_complex') nilai = j.opsi_dipilih_multi ?? [];
+                else if (soal.tipe === 'match') nilai = j.jawaban_pasangan ?? [];
+                else if (soal.tipe === 'essay') nilai = j.jawaban_esai ?? '';
+                this.jawaban[j.id_soal] = nilai;
+            });
+        },
+
+        simpanDirtyLokal() {
+            try {
+                if (Object.keys(this._dirtyQueue).length === 0) {
+                    this._storage.removeItem(this._storageKey);
+                } else {
+                    this._storage.setItem(this._storageKey, JSON.stringify(this._dirtyQueue));
+                }
+            } catch (e) {}
+        },
         /** Salinan jawaban di perangkat HANYA dihapus bila semuanya sudah masuk server (FL 01-12-2026). */
         hapusSimpananLokalBilaTersinkron() {
-            if (Object.keys(this._dirtyQueue).length > 0) return;
-            try { this._storage.removeItem(this._storageKey); } catch (e) {}
+            this.simpanDirtyLokal();
+        },
+
+        // ── Heartbeat (anti-curang #2/#4/#8/#14): tiap 10–15 dtk, hanya saat tab terlihat & belum
+        //    terkunci. Respons dibaca dari cache server (tanpa query DB per heartbeat).
+        mulaiHeartbeat() {
+            clearTimeout(this._hbHandle);
+            const loop = () => {
+                this._hbHandle = setTimeout(async () => {
+                    if (!document.hidden && !this.terkunci && !this.mengumpulkan && !this.perangkatLain) {
+                        await this.heartbeat();
+                    }
+                    if (!this.terkunci && !this.perangkatLain) loop();
+                }, 10000 + Math.floor(Math.random() * 5000));
+            };
+            loop();
+        },
+
+        async heartbeat() {
+            try {
+                const url = cfg.urlStatus + (this._tanpaFs ? '?tf=1' : '');
+                const res = await fetch(url, {
+                    headers: { 'Accept': 'application/json', 'X-Perangkat-Token': cfg.perangkatToken },
+                });
+                if (!res.ok) return;
+                const d = await res.json();
+                if (d.perangkat_aktif === false) { this.dialihkan(); return; }
+                if (d.status && d.status !== 'in_progress') { window.location.href = cfg.urlHasil; return; }
+                if (d.dikunci) { this.kunci(); return; }
+                // Perangkat lain menyimpan jawaban (versi server naik) & tak ada jawaban tertunda di sini
+                // -> muat ulang supaya jawaban terbaru dari server yang tampil.
+                if (typeof d.versi === 'number' && d.versi > this._versiTerakhir && !this._isSyncing) {
+                    if (Object.keys(this._dirtyQueue).length === 0) {
+                        window.location.reload();
+                    } else {
+                        // Ada jawaban tertunda: kirim sekarang. Server menolak yg lebih lama dari
+                        // salinannya & mengembalikan jawaban server -> tampilan diselaraskan.
+                        this.flushPendingAnswers();
+                    }
+                }
+            } catch (e) {}
+        },
+
+        dialihkan() {
+            this.mengumpulkan = false;
+            this.perangkatLain = true;
+            this.kunci();
+        },
+
+        // ── Deteksi tambahan (#3/#7/#9/#12): hanya sinyal yg andal; banner chat TIDAK mengunci.
+        sedangMengetik() {
+            const el = document.activeElement;
+            return !!el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT' || el.isContentEditable);
+        },
+
+        pasangDeteksiTambahan() {
+            this._tanpaFs = !this.fsDidukung;
+            // Jendela kehilangan fokus (mis. aplikasi lain/split screen) — tunggu 1,5 dtk agar klik
+            // elemen di dalam halaman tak terhitung.
+            window.addEventListener('blur', () => {
+                if (!this.fsActive || this.intentional || this.terkunci || this.mengumpulkan) return;
+                clearTimeout(this._blurHandle);
+                this._blurHandle = setTimeout(() => {
+                    if (!document.hasFocus() && !document.hidden && !this.terkunci && !this.mengumpulkan) {
+                        this.laporKeluar('blur_jendela');
+                    }
+                }, 1500);
+            });
+            window.addEventListener('focus', () => clearTimeout(this._blurHandle));
+
+            // Viewport menyusut tajam (split screen, notification center iPhone yg menggeser
+            // viewport). Perubahan karena keyboard virtual diabaikan (input sedang fokus).
+            const vv = window.visualViewport;
+            if (vv) {
+                let dasar = vv.height;
+                vv.addEventListener('resize', () => {
+                    if (vv.height > dasar) dasar = vv.height;
+                    if (this.sedangMengetik() || this.terkunci || this.mengumpulkan || this.intentional || !this.fsActive) return;
+                    if (vv.height < dasar * 0.75) this.laporKeluar('layar_berubah');
+                });
+                window.addEventListener('orientationchange', () => setTimeout(() => { dasar = vv.height; }, 800));
+            }
+
+            window.addEventListener('pagehide', () => {
+                if (Object.keys(this._dirtyQueue).length > 0) this.flushPendingAnswersBeacon();
+            });
         },
         /**
          * Penanganan gagal kumpul. Kumpul OTOMATIS (waktu habis) dulu memicu loop: gagal →
@@ -943,9 +1099,9 @@ function ujianKerjakan(cfg) {
                     saatKirimKumpul = Date.now();
                     res = await fetch(cfg.urlSubmit, {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': this._csrf },
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': this._csrf, 'X-Perangkat-Token': cfg.perangkatToken },
                         // otomatis=true → server menolak (409) bila menurut JAM SERVER waktunya belum habis.
-                        body: JSON.stringify({ otomatis: !!otomatis }),
+                        body: JSON.stringify({ otomatis: !!otomatis, perangkat_token: cfg.perangkatToken }),
                     });
 
                     isWafBlock = res.status === 403 && !res.headers.get('content-type')?.includes('application/json');
@@ -979,6 +1135,7 @@ function ujianKerjakan(cfg) {
                 if (res.status === 409) {
                     let data = null;
                     try { data = await res.json(); } catch (e) {}
+                    if (data && data.perangkat_lain) { this.dialihkan(); return; }
                     if (data && data.belum_habis) {
                         this.setelSelisihJam(data.waktu_server, saatKirimKumpul);
                         if (data.batas_waktu_pada) this.batasWaktu = new Date(data.batas_waktu_pada).getTime();

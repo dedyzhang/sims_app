@@ -26,6 +26,13 @@ class UjianAttempt extends Model
         'status_transfer_nilai', 'durasi_ms',
     ];
 
+    /** Cache status heartbeat (UjianHeartbeat) ikut diperbarui di setiap tulis lewat Eloquent. */
+    protected static function booted(): void
+    {
+        static::saved(fn (UjianAttempt $attempt) => \App\Services\UjianHeartbeat::catat($attempt));
+        static::deleted(fn (UjianAttempt $attempt) => \App\Services\UjianHeartbeat::lupakan($attempt->uuid));
+    }
+
     protected function casts(): array
     {
         return [

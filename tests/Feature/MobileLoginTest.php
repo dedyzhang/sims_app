@@ -217,6 +217,170 @@ class MobileLoginTest extends TestCase
         $this->assertAuthenticatedAs($user);
     }
 
+    public function test_biometric_token_requires_opt_in_and_valid_credentials(): void
+    {
+        $user = $this->account();
+        $payload = [
+            'credential' => $user->username,
+            'method' => 'password',
+            'password' => 'SandiDummyUji',
+        ];
+
+        $this->postJson(route('mobile.auth.login'), $payload)->assertOk()->assertJsonMissingPath('biometric_token');
+        $this->postJson(route('mobile.auth.login'), [
+            ...$payload, 'enroll_biometric' => true, 'password' => 'salah',
+        ])->assertUnauthorized()->assertJsonMissingPath('biometric_token');
+        $user->update(['must_change_password' => true]);
+        $this->postJson(route('mobile.auth.login'), [
+            ...$payload, 'enroll_biometric' => true,
+        ])->assertOk()->assertJsonMissingPath('biometric_token');
+    }
+
+    public function test_biometric_login_reuses_browser_confirmation_for_its_own_account(): void
+    {
+        $user = $this->account(['access' => 'siswa']);
+        $other = $this->account(['username' => 'dummy_lain']);
+        ModeUjian::aktifkan();
+
+        $token = $this->enrollBiometric($user);
+        $code = $this->postJson(route('mobile.auth.biometric'), [
+            'credential' => $other->username,
+        ], ['Authorization' => 'Bearer '.$token])->assertOk()
+            ->assertHeader('Cache-Control', 'no-store, private')->json('code');
+        $this->assertGuest();
+
+        $this->post(route('mobile.auth.preview'), ['code' => $code])->assertOk()->assertSee('••••_app');
+        $this->post(route('mobile.auth.confirm'), ['code' => $code])
+            ->assertRedirect(route('ujian.siswa.index'))
+            ->assertCookieMissing(Auth::guard()->getRecallerName());
+        $this->assertAuthenticatedAs($user);
+        $this->post(route('mobile.auth.confirm'), ['code' => $code])->assertStatus(410);
+    }
+
+    public function test_biometric_revocation_invalidates_token_and_unconfirmed_browser_code(): void
+    {
+        $token = $this->enrollBiometric($this->account());
+        $headers = ['Authorization' => 'Bearer '.$token];
+        $code = $this->postJson(route('mobile.auth.biometric'), [], $headers)->assertOk()->json('code');
+
+        $this->deleteJson(route('mobile.auth.biometric.revoke'), [], $headers)->assertNoContent();
+        $this->deleteJson(route('mobile.auth.biometric.revoke'), [], $headers)->assertNoContent();
+        $this->postJson(route('mobile.auth.biometric'), [], $headers)->assertUnauthorized();
+        $this->post(route('mobile.auth.confirm'), ['code' => $code])->assertStatus(410);
+        $this->assertGuest();
+    }
+
+    public function test_biometric_token_expires_and_is_invalidated_by_credential_changes(): void
+    {
+        $user = $this->account();
+        $oldToken = $this->enrollBiometric($user);
+        $user->update(['pin' => Hash::make('216540')]);
+        $this->postJson(route('mobile.auth.biometric'), [], [
+            'Authorization' => 'Bearer '.$oldToken,
+        ])->assertUnauthorized();
+
+        $token = $this->enrollBiometric($user);
+        $this->travel(31)->days();
+        $this->postJson(route('mobile.auth.biometric'), [], [
+            'Authorization' => 'Bearer '.$token,
+        ])->assertUnauthorized();
+    }
+
+    public function test_web_logout_removes_fcm_token_registered_by_mobile_login(): void
+    {
+        $user = $this->account();
+        $other = $this->account(['username' => 'dummy_lain', 'identifier' => '808080']);
+        $token = 'fcm-dummy-'.str_repeat('c', 150);
+        $otherToken = 'fcm-dummy-'.str_repeat('d', 150);
+
+        $code = $this->postJson(route('mobile.auth.login'), [
+            'credential' => $user->username, 'method' => 'password', 'password' => 'SandiDummyUji', 'fcm_token' => $token,
+        ])->assertOk()->json('code');
+        $this->postJson(route('mobile.auth.login'), [
+            'credential' => $other->username, 'method' => 'password', 'password' => 'SandiDummyUji', 'fcm_token' => $otherToken,
+        ])->assertOk();
+
+        $this->post(route('mobile.auth.confirm'), ['code' => $code])->assertRedirect(route('dashboard'));
+        $this->assertAuthenticatedAs($user);
+
+        $this->post(route('logout'))->assertRedirect(route('login'));
+        $this->assertGuest();
+        $this->assertDatabaseMissing('user_fcm_tokens', ['token' => $token]);
+        $this->assertDatabaseHas('user_fcm_tokens', ['token' => $otherToken, 'user_uuid' => $other->uuid]);
+    }
+
+    public function test_web_logout_keeps_fcm_token_that_moved_to_another_account(): void
+    {
+        $user = $this->account();
+        $other = $this->account(['username' => 'dummy_lain', 'identifier' => '808080']);
+        $token = 'fcm-dummy-'.str_repeat('e', 150);
+
+        $code = $this->postJson(route('mobile.auth.login'), [
+            'credential' => $user->username, 'method' => 'password', 'password' => 'SandiDummyUji', 'fcm_token' => $token,
+        ])->assertOk()->json('code');
+        $this->post(route('mobile.auth.confirm'), ['code' => $code])->assertRedirect(route('dashboard'));
+
+        // HP yang sama lalu dipakai login akun lain: token pindah ke akun itu.
+        $this->postJson(route('mobile.auth.login'), [
+            'credential' => $other->username, 'method' => 'password', 'password' => 'SandiDummyUji', 'fcm_token' => $token,
+        ])->assertOk();
+
+        $this->post(route('logout'))->assertRedirect(route('login'));
+        $this->assertDatabaseHas('user_fcm_tokens', ['token' => $token, 'user_uuid' => $other->uuid]);
+    }
+
+    public function test_biometric_login_session_also_removes_fcm_token_on_logout(): void
+    {
+        $user = $this->account();
+        $token = 'fcm-dummy-'.str_repeat('f', 150);
+        $biometric = $this->enrollBiometric($user);
+
+        $code = $this->postJson(route('mobile.auth.biometric'), ['fcm_token' => $token], [
+            'Authorization' => 'Bearer '.$biometric,
+        ])->assertOk()->json('code');
+        $this->post(route('mobile.auth.confirm'), ['code' => $code])->assertRedirect(route('dashboard'));
+        $this->assertDatabaseHas('user_fcm_tokens', ['token' => $token, 'user_uuid' => $user->uuid]);
+
+        $this->post(route('logout'))->assertRedirect(route('login'));
+        $this->assertDatabaseMissing('user_fcm_tokens', ['token' => $token]);
+    }
+
+    public function test_biometric_rate_limit_blocks_invalid_burst_without_blocking_other_nat_users(): void
+    {
+        $userA = $this->account();
+        $userB = $this->account(['username' => 'dummy_nat', 'identifier' => '707070']);
+        $tokenA = $this->enrollBiometric($userA);
+        $tokenB = $this->enrollBiometric($userB);
+
+        for ($i = 0; $i < 30; $i++) {
+            $this->postJson(route('mobile.auth.biometric'), [], [
+                'Authorization' => 'Bearer '.str_repeat('x', 64),
+            ])->assertUnauthorized();
+        }
+
+        $this->postJson(route('mobile.auth.biometric'), [], [
+            'Authorization' => 'Bearer '.str_repeat('x', 64),
+        ])->assertStatus(429);
+
+        // User lain di IP NAT yang sama tetap dapat login dengan token biometrik yang valid.
+        $this->postJson(route('mobile.auth.biometric'), [], [
+            'Authorization' => 'Bearer '.$tokenA,
+        ])->assertOk()->assertJsonStructure(['code']);
+        $this->postJson(route('mobile.auth.biometric'), [], [
+            'Authorization' => 'Bearer '.$tokenB,
+        ])->assertOk()->assertJsonStructure(['code']);
+    }
+
+    private function enrollBiometric(User $user): string
+    {
+        return $this->postJson(route('mobile.auth.login'), [
+            'credential' => $user->username,
+            'method' => 'password',
+            'password' => 'SandiDummyUji',
+            'enroll_biometric' => true,
+        ])->assertOk()->assertJsonStructure(['code', 'biometric_token'])->json('biometric_token');
+    }
+
     private function account(array $attributes = []): User
     {
         return User::create($attributes + [

@@ -13,6 +13,7 @@ use App\Policies\MissionPolicy;
 use App\Policies\MissionProgressPolicy;
 use App\Policies\UjianPolicy;
 use App\Support\KoneksiPersisten;
+use App\Support\MobileBiometricToken;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Database\Events\ConnectionEstablished;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -73,6 +74,21 @@ class AppServiceProvider extends ServiceProvider
                     ? response()->json(['message' => 'Terlalu banyak percobaan login untuk akun ini. Coba lagi sebentar lagi.'], 429, $headers)
                     : back()->withErrors(['credential' => 'Terlalu banyak percobaan login untuk akun ini. Coba lagi sebentar lagi.'])->withHeaders($headers)
             );
+        });
+
+        // Rate limiter biometrik mobile: token aktif dibatasi per digest agar 2000 user sekolah
+        // di 1 IP NAT WiFi tidak saling memblokir; token tak dikenal/kosong dibatasi per IP.
+        RateLimiter::for('mobile-biometric', function (Request $request) {
+            $digest = MobileBiometricToken::digest($request->bearerToken());
+            $throttled = fn (Request $request, array $headers) => response()->json([
+                'message' => 'Terlalu banyak percobaan. Coba lagi sebentar lagi.',
+            ], 429, $headers);
+
+            if ($digest !== null && MobileBiometricToken::userIdentifier($digest) !== null) {
+                return Limit::perMinute(20)->by('token|' . $digest)->response($throttled);
+            }
+
+            return Limit::perMinute(30)->by('invalid|' . $request->ip())->response($throttled);
         });
 
         // WebAuthn: samakan Relying Party ID dengan host yang sedang diakses

@@ -10,13 +10,19 @@ final class MobileLoginGrant
 {
     private const TTL_SECONDS = 120;
 
-    public static function issue(User $user, bool $remember): ?string
+    /**
+     * $fcmToken: token FCM perangkat yang login. Dibawa sampai konfirmasi di browser agar
+     * sesi web tahu token mana yang harus dihapus saat pengguna logout.
+     */
+    public static function issue(User $user, bool $remember, ?string $biometricDigest = null, ?string $fcmToken = null): ?string
     {
         $code = Str::random(64);
         $saved = Cache::add(self::key($code), [
             'user' => $user->getAuthIdentifier(),
             'credential_version' => self::credentialVersion($user),
             'remember' => $remember,
+            'biometric_digest' => $biometricDigest,
+            'fcm_token' => $fcmToken,
         ], self::TTL_SECONDS);
 
         return $saved ? $code : null;
@@ -45,7 +51,8 @@ final class MobileLoginGrant
 
     public static function matchesUser(array $grant, User $user): bool
     {
-        return hash_equals($grant['credential_version'], self::credentialVersion($user));
+        return hash_equals($grant['credential_version'], self::credentialVersion($user))
+            && (! isset($grant['biometric_digest']) || MobileBiometricToken::isActive($grant['biometric_digest'], $user));
     }
 
     private static function key(string $code): string

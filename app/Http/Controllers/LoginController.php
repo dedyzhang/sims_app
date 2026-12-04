@@ -6,6 +6,7 @@ use App\Models\Guru;
 use App\Models\Siswa;
 use App\Models\User;
 use App\Models\UserFcmToken;
+use App\Support\MobileBiometricToken;
 use App\Support\MobileLoginGrant;
 use App\Survei\Periode;
 use Illuminate\Database\QueryException;
@@ -18,6 +19,9 @@ use Symfony\Component\HttpFoundation\Response;
 
 class LoginController extends Controller
 {
+    /** Kunci sesi: token FCM HP yang membuka sesi ini lewat login aplikasi Android. */
+    private const SESSION_MOBILE_FCM_TOKEN = 'mobile_fcm_token';
+
     public function showLogin()
     {
         return view('auth.login');
@@ -114,12 +118,14 @@ class LoginController extends Controller
             'password' => ['exclude_unless:method,password', 'required', 'string', 'max:4096'],
             'pin' => ['exclude_unless:method,pin', 'required', 'string', 'regex:/^[0-9]{6}$/'],
             'remember' => ['sometimes', 'boolean'],
+            'enroll_biometric' => ['sometimes', 'boolean'],
             // Token FCM perangkat Android (opsional). Didaftarkan di sini, setelah kredensial
             // terverifikasi, karena sesi web hidup di Chrome dan tak bisa dipakai aplikasi.
             'fcm_token' => ['sometimes', 'nullable', 'string', 'max:512'],
         ]);
 
         $usingPin = $data['method'] === 'pin';
+        $fcmToken = $this->normalizeFcmToken($data['fcm_token'] ?? null);
 
         try {
             $user = $this->resolveUserByCredentialResilient(trim($data['credential']));
@@ -132,7 +138,7 @@ class LoginController extends Controller
                 ], 401);
             }
 
-            $code = MobileLoginGrant::issue($user, ! $usingPin && $request->boolean('remember'));
+            $code = MobileLoginGrant::issue($user, ! $usingPin && $request->boolean('remember'), null, $fcmToken);
         } catch (QueryException $e) {
             return response()->json(['message' => $this->dbBusyMessage()], 503);
         }
@@ -141,9 +147,60 @@ class LoginController extends Controller
             return response()->json(['message' => $this->dbBusyMessage()], 503);
         }
 
-        $this->registerMobileFcmToken($user, $data['fcm_token'] ?? null);
+        $this->registerMobileFcmToken($user, $fcmToken);
+
+        $response = ['code' => $code];
+        if (($data['enroll_biometric'] ?? false) && ! $user->must_change_password) {
+            $token = MobileBiometricToken::issue($user);
+            if ($token !== null) {
+                $response['biometric_token'] = $token;
+            }
+        }
+
+        return response()->json($response)->header('Cache-Control', 'no-store');
+    }
+
+    public function mobileBiometricLogin(Request $request): JsonResponse
+    {
+        if (! $request->isJson() || ! $request->expectsJson()) {
+            return response()->json(['message' => 'Gunakan format JSON.'], 415);
+        }
+
+        $data = $request->validate([
+            'fcm_token' => ['sometimes', 'nullable', 'string', 'max:512'],
+        ]);
+        $digest = MobileBiometricToken::digest($request->bearerToken());
+        $fcmToken = $this->normalizeFcmToken($data['fcm_token'] ?? null);
+
+        try {
+            $identifier = $digest === null ? null : MobileBiometricToken::userIdentifier($digest);
+            $user = $identifier === null ? null : User::find($identifier);
+            if ($user === null || ! MobileBiometricToken::isActive($digest, $user)) {
+                return response()->json(['message' => 'Masuk dengan Password atau PIN untuk mengaktifkan sidik jari kembali.'], 401)
+                    ->header('Cache-Control', 'no-store');
+            }
+            $code = MobileLoginGrant::issue($user, false, $digest, $fcmToken);
+        } catch (QueryException $e) {
+            return response()->json(['message' => $this->dbBusyMessage()], 503);
+        }
+
+        if ($code === null) {
+            return response()->json(['message' => $this->dbBusyMessage()], 503);
+        }
+
+        $this->registerMobileFcmToken($user, $fcmToken);
 
         return response()->json(['code' => $code])->header('Cache-Control', 'no-store');
+    }
+
+    public function revokeMobileBiometric(Request $request): Response
+    {
+        $digest = MobileBiometricToken::digest($request->bearerToken());
+        if ($digest !== null && ! MobileBiometricToken::revoke($digest)) {
+            return response()->json(['message' => $this->dbBusyMessage()], 503)->header('Cache-Control', 'no-store');
+        }
+
+        return response()->noContent()->header('Cache-Control', 'no-store');
     }
 
     public function showMobileLogin(): Response
@@ -189,6 +246,11 @@ class LoginController extends Controller
 
             $this->loginResilient($user, $grant['remember']);
             $request->session()->regenerateToken();
+            // Sesi web di Chrome tak bisa bertanya token ke aplikasi (tak ada bridge seperti
+            // WebView), jadi token dari login aplikasi diingat di sesi untuk dihapus saat logout.
+            if (is_string($grant['fcm_token'] ?? null) && $grant['fcm_token'] !== '') {
+                $request->session()->put(self::SESSION_MOBILE_FCM_TOKEN, $grant['fcm_token']);
+            }
 
             return $this->redirectAfterLogin($user)->header('Cache-Control', 'no-store');
         } catch (QueryException $e) {
@@ -203,8 +265,7 @@ class LoginController extends Controller
      */
     private function registerMobileFcmToken(User $user, ?string $token): void
     {
-        $token = trim((string) $token);
-        if ($token === '') {
+        if ($token === null) {
             return;
         }
 
@@ -214,7 +275,39 @@ class LoginController extends Controller
                 ['user_uuid' => $user->uuid, 'device_type' => 'android'],
             );
         } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::warning('FCM token mobile gagal disimpan: '.$e->getMessage(), ['user_uuid' => $user->uuid]);
+            \Illuminate\Support\Facades\Log::warning('FCM token mobile gagal disimpan.', [
+                'exception_type' => $e::class,
+            ]);
+        }
+    }
+
+    private function normalizeFcmToken(?string $token): ?string
+    {
+        $token = trim((string) $token);
+
+        return $token === '' ? null : $token;
+    }
+
+    /**
+     * Hapus token FCM yang didaftarkan login aplikasi untuk sesi ini, agar HP berhenti menerima
+     * notifikasi akun yang sudah logout. Hanya bila token masih milik user ini — bila HP sudah
+     * dipakai login akun lain, token itu sudah pindah dan tidak boleh ikut terhapus.
+     * Best-effort — kegagalan hapus token tidak boleh menggagalkan logout.
+     */
+    private function forgetMobileFcmToken(Request $request): void
+    {
+        $token = $request->session()->get(self::SESSION_MOBILE_FCM_TOKEN);
+        $userUuid = Auth::user()?->uuid;
+        if (! is_string($token) || $token === '' || ! $userUuid) {
+            return;
+        }
+
+        try {
+            UserFcmToken::where('token', $token)->where('user_uuid', $userUuid)->delete();
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('FCM token mobile gagal dihapus saat logout.', [
+                'exception_type' => $e::class,
+            ]);
         }
     }
 
@@ -273,6 +366,7 @@ class LoginController extends Controller
 
     public function logout(Request $request)
     {
+        $this->forgetMobileFcmToken($request);
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();

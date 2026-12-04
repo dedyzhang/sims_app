@@ -13,7 +13,9 @@
         <p class="text-xs text-slate-400 pt-2">{{ $ujian->judul }}</p>
     </div>
 
-    @if($ujian->tampilkan_pembahasan && $attempt->status === 'dinilai')
+    {{-- Pembahasan HANYA bila controller memutuskan boleh (Ujian::pembahasanBolehDilihat) —
+         jangan tampilkan hanya krn flag tampilkan_pembahasan menyala. --}}
+    @if(($tampilPembahasan ?? false) === true)
     <div class="card p-5">
         <h2 class="font-bold text-slate-800 dark:text-slate-100 mb-3 text-sm">Pembahasan</h2>
         <div class="space-y-4">

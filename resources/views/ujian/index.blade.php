@@ -33,10 +33,13 @@
                 </a>
                 @endcan
 
+                {{-- Restore hanya untuk admin / pemegang manage_ujian (sama dgn UjianBackupController::restore) --}}
+                @if(auth()->user()->isAdmin() || auth()->user()->canAccess('manage_ujian'))
                 <button type="button" @click="openRestore = true" class="btn-secondary px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 shadow-sm">
                     <i data-lucide="upload-cloud" class="w-4 h-4"></i>
                     <span>Restore Backup</span>
                 </button>
+                @endif
 
                 <form method="POST" action="{{ route('ujian.mode-ujian.toggle') }}" class="m-0">
                     @csrf
