@@ -39,6 +39,13 @@ return [
         // Path ke service account JSON Firebase (TIDAK di-commit). Bila file tidak
         // ada, FcmService->enabled() = false dan push FCM dilewati diam-diam.
         'credentials' => env('FIREBASE_CREDENTIALS', storage_path('app/firebase/service-account.json')),
+
+        // Token Android dikirim DATA-ONLY agar app (SimsMessagingService) bisa menahan notifikasi
+        // selama ujian. Set false bila ada APK lama yg hanya mengandalkan notification-message.
+        'android_data_only' => (bool) env('FCM_ANDROID_DATA_ONLY', true),
+
+        // Batas umur penahanan push ke siswa yg sedang ujian (menit); setelahnya dilepas.
+        'tahan_ujian_maks_menit' => (int) env('FCM_TAHAN_UJIAN_MAKS_MENIT', 240),
         
         // Path ke service account KEDUA (opsional) khusus untuk Realtime Database Web
         // jika menggunakan project Firebase yang berbeda dengan FCM Android.

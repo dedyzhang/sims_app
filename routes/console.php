@@ -43,6 +43,9 @@ Schedule::command('grupchat:kirim-notif')->everyFifteenMinutes()->withoutOverlap
 // krn deadline ujian batas keras, bukan pengingat.
 Schedule::command('ujian:auto-submit')->everyMinute()->withoutOverlapping();
 
+// Lepas notifikasi FCM yg ditahan selama ujian bila ujian siswa sudah selesai / melewati batas umur.
+Schedule::command('ujian:lepas-notifikasi')->everyMinute()->withoutOverlapping();
+
 // Langganan: sinkronkan status tersimpan setelah tanggal berakhir terlewati.
 Schedule::call(static fn () => \App\Models\Langganan::sinkronkanStatusKadaluarsa())
     ->dailyAt('00:05')

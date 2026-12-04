@@ -30,6 +30,20 @@ class UjianAttempt extends Model
     protected static function booted(): void
     {
         static::saved(fn (UjianAttempt $attempt) => \App\Services\UjianHeartbeat::catat($attempt));
+        // Ujian selesai/dibatalkan → lepas notifikasi FCM yg ditahan selama ujian (setelah commit).
+        static::updated(function (UjianAttempt $attempt) {
+            if ($attempt->wasChanged('status') && $attempt->getOriginal('status') === self::STATUS_IN_PROGRESS) {
+                $siswa = (string) $attempt->id_siswa;
+                \Illuminate\Support\Facades\DB::afterCommit(function () use ($siswa) {
+                    try {
+                        \App\Support\FcmTertahan::lepas($siswa);
+                    } catch (\Throwable $e) {
+                        // Push tidak boleh menggagalkan submit/kunci ujian; sweep per menit mencoba lagi.
+                        \Illuminate\Support\Facades\Log::warning('Lepas FCM tertahan gagal: '.$e->getMessage());
+                    }
+                });
+            }
+        });
         static::deleted(fn (UjianAttempt $attempt) => \App\Services\UjianHeartbeat::lupakan($attempt->uuid));
     }
 
