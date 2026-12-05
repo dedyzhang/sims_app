@@ -32,14 +32,15 @@ Dokumen teknis untuk tim: kontrak antara aplikasi ujian Android (repo `SMPMW-TPI
    - Dikirim lewat header `X-Sims-Exam-Key` atau cookie `sims_ek`.
    - Endpoint isi ujian tanpa key sah (pada ujian wajib shell) mencatat `bukti_shell_hilang` dan mengunci attempt.
 6. Sebelum soal tampil, aplikasi mewajibkan akses **Jangan Ganggu** dan **pin layar** (lock task).
-   - Bila pin tidak aktif 3 detik setelah diminta, aplikasi menampilkan panduan menyalakan *Pengaturan > Keamanan > Sematkan aplikasi* dan tombol **Buka Pengaturan** (`PinPrompt`).
+   - Setelah diminta, Android menampilkan kotak sistem "App is pinned / Aplikasi disematkan". Kotak ini tidak terlihat oleh aplikasi, dan pin baru aktif setelah siswa menekan **Mengerti / Got it**. Selama menunggu, aplikasi hanya menampilkan teks yang mengarahkan ke kotak itu, tanpa tombol.
+   - Bila pin belum aktif 15 detik setelah diminta, aplikasi menampilkan panduan (tekan kotak sistem, atau nyalakan *Pengaturan > Keamanan > Sematkan aplikasi*) dan tombol **Buka Pengaturan** (`PinPrompt`).
 7. **Pelanggaran native** `POST .../keluar-fullscreen` dengan body `tipe` dan `event_id` (UUID, idempoten):
 
    | Tipe | Pemicu |
    |---|---|
    | `keluar_aplikasi` | aplikasi ditinggalkan |
    | `layar_terbagi` | split screen / PiP |
-   | `aplikasi_melayang` | hilang fokus ≥ 1,5 dtk, mis. overlay/asisten |
+   | `aplikasi_melayang` | hilang fokus ≥ 1,5 dtk, mis. overlay/asisten. Pengecualian: hilang fokus yang mulai ≤ 3 dtk setelah bilah sistem disembunyikan (konfirmasi "Viewing full screen") dimaafkan sampai fokus kembali, maks 120 dtk dan 3x per arming (`FocusPolicy`) |
    | `pin_dilepas` | lock task lepas |
 
    - Pelanggaran pertama menang, dan attempt dikunci dalam satu transaksi.
@@ -68,7 +69,27 @@ Karena Mode Ujian butuh HTTPS dan build debug hanya mengizinkan `http://127.0.0.
 5. **APK**: `./gradlew assemblePlayDebug -PsimsDebugOrigin=https://uji-sims.example.com:8443`. APK ini hanya untuk uji; jangan dibagikan.
 6. Kendali WebView: APK debug mengaktifkan DevTools (`adb forward tcp:9222 localabstract:webview_devtools_remote_<pid>`). Screenshot WebView hitam karena `FLAG_SECURE`; itu benar.
 
-## 4. Test suite backend
+## 4. Uji Safari di simulator iPhone (Xcode)
+
+Untuk memeriksa perilaku web ujian di Mobile Safari tanpa iPhone fisik:
+
+1. **Backend** seperti bagian 3 butir 1, tetapi `APP_URL=https://localhost:8443`. Sertifikat uji sudah memuat SAN `DNS:localhost`, dan simulator memakai jaringan Mac, jadi tidak perlu mengubah `/etc/hosts` (tanpa sudo). Proxy TLS harus meneruskan header `Host` asli sebagai `X-Forwarded-Host`.
+2. **Simulator**: `xcrun simctl boot <udid>`, lalu `xcrun simctl keychain <udid> add-root-cert <ca.pem>` untuk memasang CA uji.
+3. **Kendali Safari**: `xcrun simctl openurl <udid> https://localhost:8443/login`. Untuk menjalankan JavaScript di tab (isi form, cek DOM), pakai Web Inspector: Safari Mac > Develop > Simulator, atau klien Web Inspector Remote ke socket `com.apple.webinspectord_sim`. `safaridriver` tidak selalu menemukan simulator. Screenshot: `xcrun simctl io <udid> screenshot out.png`.
+4. Dialog sistem "Save Password?" muncul setelah login. Tutup dengan `xcrun simctl terminate <udid> com.apple.mobilesafari`, lalu buka ulang URL-nya.
+5. **Yang diharapkan** (hasil uji 2026-12-05):
+   - ujian `wajib_shell_android` ditolak di mulai tanpa attempt;
+   - ujian biasa terhenti di gerbang layar penuh, karena iPhone Safari tidak punya Fullscreen API, dan tercatat `tanpa_layar_penuh`;
+   - ujian `wajib_seb_ios` menampilkan halaman "Gunakan Safe Exam Browser".
+6. **Batas simulator**: Notification Center, gestur multitasking, kunci layar, asisten/ekstensi AI, dan Safe Exam Browser sungguhan hanya bisa diuji di iPhone fisik.
+
+### Tugas tim web (terbuka)
+
+- **T11-1** (MEDIUM): `wajib_seb_ios` / `wajib_klien_terkunci` yang dibuka di Safari biasa masih membuat attempt dan menjalankan timer. Perlu gerbang di `POST mulai` seperti kebijakan Android.
+- **T11-2** (MEDIUM): di iPhone Safari, attempt dibuat dan teks soal sudah ada di DOM (terbaca samar di balik overlay), sebelum gerbang layar penuh lolos. Isi soal sebaiknya dimuat setelah gerbang lolos, dan dukungan layar penuh dicek sebelum attempt dibuat.
+- **T11-3** (LOW): sembunyikan bola "Asisten Sekolah" (`chatFab`) di halaman ujian siswa, seperti widget AI.
+
+## 5. Test suite backend
 
 `phpunit.xml` memakai `database/testing.sqlite` tetapi tidak menyetel `APP_KEY`. Tanpa `.env`/`.env.testing`, semua test gagal `MissingAppKeyException`. Pilih salah satu:
 
