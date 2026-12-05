@@ -114,4 +114,106 @@ class UjianLockoutTest extends TestCase
 
         $this->assertFalse($this->attempt->fresh()->dikunci);
     }
+
+    /** Temuan LOW 05-12-2026: attempt ujian A lewat URL ujian B ditolak 404 tanpa efek samping. */
+    public function test_attempt_lewat_url_ujian_lain_ditolak_404_tanpa_efek(): void
+    {
+        $ujianLain = $this->ujianWajibShell(Ujian::KLIEN_BEBAS);
+        $token = \App\Services\UjianHeartbeat::daftarkanPerangkat($this->attempt, 'browser-1')['token'];
+        $siswa = $this->actingAs($this->siswaUser)->withHeaders(['X-Perangkat-Token' => $token]);
+
+        $siswa->postJson(route('ujian.siswa.keluar', [$ujianLain, $this->attempt]), ['tipe' => 'ganti_tab'])->assertNotFound();
+        $siswa->postJson(route('ujian.siswa.submit', [$ujianLain, $this->attempt]))->assertNotFound();
+        $siswa->get(route('ujian.siswa.kerjakan', [$ujianLain, $this->attempt]))->assertNotFound();
+        $siswa->get(route('ujian.siswa.hasil', [$ujianLain, $this->attempt]))->assertNotFound();
+
+        $this->attempt->refresh();
+        $this->assertFalse($this->attempt->dikunci);
+        $this->assertSame(UjianAttempt::STATUS_IN_PROGRESS, $this->attempt->status);
+        $this->assertSame(0, \App\Models\UjianPelanggaran::where('id_attempt', $this->attempt->uuid)->count());
+
+        // URL yg benar tetap jalan.
+        $siswa->postJson(route('ujian.siswa.submit', [$this->ujian, $this->attempt]))->assertOk();
+    }
+
+    /** URL ujian wajib-shell lain tak boleh mengunci attempt ini (bukti_shell_hilang) sebelum 404. */
+    public function test_jawab_lanjut_sinkron_lewat_url_ujian_wajib_shell_lain_404_tanpa_mengunci(): void
+    {
+        $ujianShell = $this->ujianWajibShell();
+        $token = \App\Services\UjianHeartbeat::daftarkanPerangkat($this->attempt, 'browser-1')['token'];
+        $siswa = $this->actingAs($this->siswaUser)->withHeaders(['X-Perangkat-Token' => $token]);
+        $opsi = $this->soal->opsi()->first()->uuid;
+
+        $siswa->postJson(route('ujian.siswa.jawab', [$ujianShell, $this->attempt]), ['id_soal' => $this->soal->uuid, 'id_opsi_dipilih' => $opsi])->assertNotFound();
+        $siswa->postJson(route('ujian.siswa.sinkronBatch', [$ujianShell, $this->attempt]), ['jawaban' => [['id_soal' => $this->soal->uuid, 'id_opsi_dipilih' => $opsi]]])->assertNotFound();
+        $siswa->postJson(route('ujian.siswa.lanjut', [$ujianShell, $this->attempt]), [])->assertNotFound();
+
+        $this->assertFalse($this->attempt->fresh()->dikunci);
+        $this->assertSame(0, \App\Models\UjianPelanggaran::where('id_attempt', $this->attempt->uuid)->count());
+        $this->assertDatabaseMissing('ujian_jawaban', ['id_attempt' => $this->attempt->uuid]);
+    }
+
+    /** Ujian wajib aplikasi ujian Android di kelas yg sama dgn setUp; token TOKENSHELL. */
+    private function ujianWajibShell(string $kebijakan = Ujian::KLIEN_SHELL_ANDROID): Ujian
+    {
+        $ujian = Ujian::create([
+            'id_pelajaran' => $this->ujian->id_pelajaran, 'created_by' => $this->ujian->created_by,
+            'judul' => 'PTS Shell', 'jenis' => 'pts', 'target_nilai' => 'pts',
+            'durasi_menit' => 60, 'status' => 'published', 'kebijakan_klien' => $kebijakan,
+        ]);
+        $soal = UjianSoal::create(['id_ujian' => $ujian->uuid, 'tipe' => 'mcq', 'teks_soal' => '3+3=?', 'poin' => 10, 'urutan' => 1]);
+        UjianSoalOpsi::create(['id_soal' => $soal->uuid, 'teks_opsi' => '6', 'is_benar' => true, 'urutan' => 1]);
+        UjianKelas::create(['id_ujian' => $ujian->uuid, 'id_kelas' => $this->attempt->ujianKelas->id_kelas, 'token_masuk' => 'TOKENSHELL']);
+
+        return $ujian;
+    }
+
+    /**
+     * Temuan uji shell 05-12-2026 (MEDIUM): mulai ujian wajib-shell dari browser biasa dulu membuat
+     * attempt in_progress & menjalankan timer padahal soal tak bisa dikerjakan di browser itu.
+     */
+    public function test_mulai_ujian_wajib_shell_dari_browser_biasa_ditolak_tanpa_attempt(): void
+    {
+        $ujian = $this->ujianWajibShell();
+
+        $this->actingAs($this->siswaUser)
+            ->withHeader('User-Agent', 'Mozilla/5.0 (Linux; Android 14) Chrome/131.0 Mobile Safari/537.36')
+            ->post(route('ujian.siswa.start', $ujian), ['token' => 'TOKENSHELL'])
+            ->assertRedirect()->assertSessionHasErrors('token');
+        $this->actingAs($this->siswaUser)
+            ->withHeader('User-Agent', 'Mozilla/5.0 Chrome/131.0')
+            ->postJson(route('ujian.siswa.start', $ujian), ['token' => 'TOKENSHELL'])
+            ->assertForbidden()->assertJsonPath('aplikasi_ujian_wajib', true);
+
+        $this->assertSame(0, UjianAttempt::whereHas('ujianKelas', fn ($q) => $q->where('id_ujian', $ujian->uuid))->count());
+    }
+
+    public function test_mulai_ujian_wajib_shell_dari_aplikasi_ujian_sd_dan_smp_diterima(): void
+    {
+        foreach (['SIMS-SMP-Exam/1', 'SIMS-SD-Exam/1'] as $penanda) {
+            $ujian = $this->ujianWajibShell();
+            $this->actingAs($this->siswaUser)
+                ->withHeader('User-Agent', 'Mozilla/5.0 (Linux; Android 14; wv) Chrome/131.0 Mobile Safari/537.36 ' . $penanda)
+                ->post(route('ujian.siswa.start', $ujian), ['token' => 'TOKENSHELL'])
+                ->assertRedirect()->assertSessionHasNoErrors();
+            $this->assertSame(1, UjianAttempt::whereHas('ujianKelas', fn ($q) => $q->where('id_ujian', $ujian->uuid))->count());
+        }
+    }
+
+    public function test_halaman_terkunci_berpenanda_untuk_lanjut_otomatis_setelah_dibuka(): void
+    {
+        $this->attempt->update(['dikunci' => true]);
+        $this->actingAs($this->siswaUser)->get(route('ujian.siswa.kerjakan', [$this->ujian, $this->attempt]))
+            ->assertOk()->assertSee('data-ujian-terkunci', false)->assertSee('lanjut otomatis');
+
+        $this->attempt->update(['dikunci' => false]);
+        $this->actingAs($this->siswaUser)->get(route('ujian.siswa.kerjakan', [$this->ujian, $this->attempt]))
+            ->assertOk()->assertDontSee('data-ujian-terkunci', false);
+    }
+
+    public function test_mulai_ujian_bebas_dari_browser_biasa_tetap_boleh(): void
+    {
+        // setUp sudah memulai ujian kebijakan 'bebas' dari klien tanpa penanda aplikasi ujian.
+        $this->assertSame(UjianAttempt::STATUS_IN_PROGRESS, $this->attempt->status);
+    }
 }

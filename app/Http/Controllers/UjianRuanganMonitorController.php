@@ -614,6 +614,14 @@ class UjianRuanganMonitorController extends Controller
         $siswaUuid = Siswa::where('id_login', $attempt->id_siswa)->value('uuid')
             ?: (Siswa::where('uuid', $attempt->id_siswa)->exists() ? $attempt->id_siswa : null);
         abort_unless($siswaUuid && $ruangan->peserta()->where('id_siswa', $siswaUuid)->exists(), 404, 'Siswa ini bukan peserta ruangan ini.');
+        // Ujian attempt harus termasuk paket ruangan ini — pengawas tak boleh membuka kunci ujian lain
+        // (mis. ulangan harian) milik siswa yg kebetulan peserta ruangan ini.
+        $idUjianAttempt = UjianKelas::query()->whereKey($attempt->id_ujian_kelas)->value('id_ujian');
+        abort_unless(
+            $idUjianAttempt && Ujian::query()->whereKey($idUjianAttempt)->where('id_ujian_paket', $ruangan->id_ujian_paket)->exists(),
+            404,
+            'Ujian siswa ini bukan bagian dari paket ujian ruangan ini.'
+        );
         abort_unless($attempt->isLocked(), 422, 'Attempt ini tidak sedang terkunci.');
 
         $kuncian->bukaKunci($attempt, 'reset_oleh_pengawas');

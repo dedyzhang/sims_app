@@ -341,6 +341,19 @@ class UjianSiswaController extends Controller implements HasMiddleware
                 abort(403, $pesan);
             }
 
+            // Temuan uji shell 05-12-2026: ujian yg HANYA boleh dikerjakan di aplikasi ujian Android
+            // tak boleh dimulai dari browser biasa — dulu attempt dibuat & timer berjalan padahal
+            // soal tak bisa dibuka di sana. Penanda UA shell bisa dipalsukan, tapi itu hanya
+            // memulai timer milik siswa sendiri; isi soal tetap dijaga Exam Key (klienSah).
+            if ($this->wajibAplikasiAndroid($ujian) && ! $this->dariAplikasiUjianAndroid($request)) {
+                $pesan = 'Ujian ini hanya bisa dimulai dari aplikasi ujian SIMS (Android). Buka aplikasi, aktifkan Mode Ujian, lalu masukkan token di sana.';
+                if ($request->expectsJson()) {
+                    return response()->json(['message' => $pesan, 'aplikasi_ujian_wajib' => true, 'errors' => ['token' => [$pesan]]], 403);
+                }
+
+                return back()->withErrors(['token' => $pesan]);
+            }
+
             $data = $request->validate(['token' => 'required|string']);
             $inputToken = trim($data['token']);
 
@@ -461,6 +474,7 @@ class UjianSiswaController extends Controller implements HasMiddleware
         // token/scan berhasil, jadi ikut rawan tembakan bersamaan.
         return $this->retryOnDbBusy(function () use ($request, $ujian, $attempt) {
             $this->pastikanMilikSiswa($request, $attempt);
+            $this->pastikanAttemptMilikUjian($attempt, $ujian);
 
             if ($attempt->isLocked()) {
                 return view('ujian.siswa.terkunci', compact('ujian', 'attempt'));
@@ -603,6 +617,7 @@ class UjianSiswaController extends Controller implements HasMiddleware
     {
         return $this->retryOnDbBusy(function () use ($request, $ujian, $attempt) {
             $this->pastikanMilikSiswa($request, $attempt);
+            $this->pastikanAttemptMilikUjian($attempt, $ujian);
             $this->pastikanPerangkatAktif($request, $attempt);
             abort_if($attempt->isLocked(), 403, 'Ujian terkunci — hubungi guru/panitia untuk membuka kembali.');
             abort_unless($attempt->status === UjianAttempt::STATUS_IN_PROGRESS, 422, 'Ujian ini sudah dikumpulkan.');
@@ -658,6 +673,7 @@ class UjianSiswaController extends Controller implements HasMiddleware
     {
         return $this->retryOnDbBusy(function () use ($request, $ujian, $attempt) {
             $this->pastikanMilikSiswa($request, $attempt);
+            $this->pastikanAttemptMilikUjian($attempt, $ujian);
             $this->pastikanPerangkatAktif($request, $attempt);
             abort_unless($ujian->navigasiSatuArah(), 422, 'Ujian ini tidak memakai navigasi satu arah.');
             $this->pastikanKlienSah($request, $ujian, $attempt);
@@ -718,6 +734,7 @@ class UjianSiswaController extends Controller implements HasMiddleware
     {
         return $this->retryOnDbBusy(function () use ($request, $ujian, $attempt) {
             $this->pastikanMilikSiswa($request, $attempt);
+            $this->pastikanAttemptMilikUjian($attempt, $ujian);
             $this->pastikanPerangkatAktif($request, $attempt);
             abort_if($attempt->isLocked(), 403, 'Ujian terkunci — hubungi guru/panitia untuk membuka kembali.');
             abort_unless($attempt->status === UjianAttempt::STATUS_IN_PROGRESS, 422, 'Ujian ini sudah dikumpulkan.');
@@ -727,7 +744,8 @@ class UjianSiswaController extends Controller implements HasMiddleware
             $validated = $request->validate([
                 'jawaban'                        => 'required|array|max:200',
                 'jawaban.*.id_soal'              => 'required|uuid',
-                'jawaban.*.dijawab_ms'           => 'nullable|integer',
+                // numeric, bukan integer: browser mengirim ms pecahan (Date.now() + koreksi jam); dibulatkan di bawah.
+                'jawaban.*.dijawab_ms'           => 'nullable|numeric|min:0',
                 'jawaban.*.id_opsi_dipilih'      => 'nullable|uuid',
                 'jawaban.*.opsi_dipilih_multi'   => 'nullable|array',
                 'jawaban.*.opsi_dipilih_multi.*' => 'uuid',
@@ -763,7 +781,11 @@ class UjianSiswaController extends Controller implements HasMiddleware
                     if (!$tipe) {
                         continue;
                     }
-                    $waktuJawab = isset($item['dijawab_ms']) ? \Carbon\Carbon::createFromTimestampMs((int) $item['dijawab_ms']) : now();
+                    // Carbon 3: createFromTimestampMs() berzona UTC. Ubah ke zona app sebelum disimpan ke kolom datetime
+                    // (tanpa zona) — kalau tidak, tersimpan -7 jam & proteksi jawaban basi antar-perangkat jebol.
+                    $waktuJawab = isset($item['dijawab_ms'])
+                        ? \Carbon\Carbon::createFromTimestampMs((int) round((float) $item['dijawab_ms']))->setTimezone(config('app.timezone'))
+                        : now();
                     $waktuTersimpan = $tersimpanPada->get($item['id_soal']);
                     if ($waktuTersimpan && $waktuTersimpan->gt($waktuJawab)) {
                         $idDitolak[] = $item['id_soal']; // jawaban server lebih baru dari perangkat ini
@@ -849,6 +871,7 @@ class UjianSiswaController extends Controller implements HasMiddleware
     {
         return $this->retryOnDbBusy(function () use ($request, $ujian, $attempt) {
             $this->pastikanMilikSiswa($request, $attempt);
+            $this->pastikanAttemptMilikUjian($attempt, $ujian);
             // Shell Android/SEB melapor tanpa token perangkat halaman (skrip native, bukan JS halaman).
             // Exam Key sah yg terikat ke perangkat AKTIF attempt (klienSah cekPerangkat) sudah
             // membuktikan perangkat pengirim; tanpa itu tetap wajib token perangkat seperti biasa.
@@ -885,6 +908,7 @@ class UjianSiswaController extends Controller implements HasMiddleware
     {
         return $this->retryOnDbBusy(function () use ($request, $ujian, $attempt) {
             $this->pastikanMilikSiswa($request, $attempt);
+            $this->pastikanAttemptMilikUjian($attempt, $ujian);
 
             $this->pastikanPerangkatAktif($request, $attempt);
 
@@ -945,6 +969,7 @@ class UjianSiswaController extends Controller implements HasMiddleware
     {
         return $this->retryOnDbBusy(function () use ($request, $ujian, $attempt) {
             $this->pastikanMilikSiswa($request, $attempt);
+            $this->pastikanAttemptMilikUjian($attempt, $ujian);
 
             // Jika attempt masih berstatus in_progress, arahkan kembali ke layar kerjakan (atau auto-submit jika kedaluwarsa)
             if ($attempt->status === UjianAttempt::STATUS_IN_PROGRESS && ! $attempt->isLocked()) {
@@ -1019,6 +1044,20 @@ class UjianSiswaController extends Controller implements HasMiddleware
         abort_if($baris->isExpired(), 422, 'Waktu ujian sudah habis.');
 
         return $baris;
+    }
+
+    /** Kebijakan klien yg hanya menerima aplikasi ujian Android (shell Play/kiosk), tanpa jalur SEB. */
+    private function wajibAplikasiAndroid(Ujian $ujian): bool
+    {
+        $izin = $ujian->flavorKlienDiizinkan();
+
+        return $izin !== null && $izin !== [] && array_diff($izin, ExamKey::FLAVOR_ANDROID) === [];
+    }
+
+    /** Penanda User-Agent WebView aplikasi ujian SIMS (mis. "SIMS-SMP-Exam/1", "SIMS-SD-Exam/1"). */
+    private function dariAplikasiUjianAndroid(Request $request): bool
+    {
+        return (bool) preg_match('#\bSIMS-[A-Z]+-Exam/\d+#', (string) $request->userAgent());
     }
 
     /** Exam Key dari header (fetch) atau cookie HttpOnly (muat halaman). */
@@ -1177,6 +1216,12 @@ class UjianSiswaController extends Controller implements HasMiddleware
     private function pastikanMilikSiswa(Request $request, UjianAttempt $attempt): void
     {
         abort_unless($attempt->id_siswa === $request->user()->uuid, 403);
+    }
+
+    /** Attempt harus milik ujian di URL — attempt ujian A lewat URL ujian B = 404 (pengaturan ujian lain tak boleh dipakai). */
+    private function pastikanAttemptMilikUjian(UjianAttempt $attempt, Ujian $ujian): void
+    {
+        abort_unless(UjianKelas::query()->whereKey($attempt->id_ujian_kelas)->value('id_ujian') === $ujian->uuid, 404);
     }
 
     /**

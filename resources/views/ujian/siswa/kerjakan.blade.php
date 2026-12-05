@@ -383,6 +383,8 @@ function ujianKerjakan(cfg) {
         // Sinkron terakhir ditolak VALIDASI (422 + `errors`) — mengirim ulang data yg sama pasti
         // ditolak lagi, jadi kumpul() tak boleh menunggunya (siswa bisa terjebak tak bisa kumpul).
         _sinkronDitolakValidasi: false,
+        // Siswa sudah melihat peringatan "jawaban ditolak server" & memilih tetap mengumpulkan.
+        _kumpulTetap: false,
         // Sinkron terakhir menjelang waktu habis sudah dikirim (lihat tickCountdown()).
         _flushAkhirDikirim: false,
         // Kumpul otomatis (waktu habis) yg gagal: dicoba ulang dgn jeda bertingkat, BUKAN tiap
@@ -425,7 +427,9 @@ function ujianKerjakan(cfg) {
         },
 
         sekarang() {
-            return Date.now() + this._selisihJam;
+            // Dibulatkan: _selisihJam pecahan (performance.timeOrigin / titik tengah request) dulu
+            // membuat dijawab_ms pecahan → server menolak 422 → jawaban tak pernah tersimpan.
+            return Math.round(Date.now() + this._selisihJam);
         },
 
         // Timer sinkron batch berkala tiap 90–120 dtk (acak agar ratusan siswa tak serentak).
@@ -814,6 +818,12 @@ function ujianKerjakan(cfg) {
             }, tundaSinkron);
         },
 
+        /** Antrean lama di perangkat bisa memuat dijawab_ms pecahan (versi sebelum perbaikan) — bulatkan saat kirim. */
+        payloadKirim(item) {
+            if (item && typeof item.dijawab_ms === 'number') return { ...item, dijawab_ms: Math.round(item.dijawab_ms) };
+            return item;
+        },
+
         async flushPendingAnswers(forceWait = false, maksPercobaan = null) {
             if (this.terkunci || this._sinkronDitutup) return;
             const keys = Object.keys(this._dirtyQueue);
@@ -826,7 +836,7 @@ function ujianKerjakan(cfg) {
             if (this._isSyncing && !forceWait) return;
             this._isSyncing = true;
 
-            const itemsToSend = keys.map(k => this._dirtyQueue[k]);
+            const itemsToSend = keys.map(k => this.payloadKirim(this._dirtyQueue[k]));
 
             // Sinkron biasa cukup 1x percobaan — kalau gagal, TIDAK diulang rapat-rapat (dulu
             // 3x dgn jeda 0,35/0,7 dtk = makin membebani server yg sedang penuh); cukup tunggu
@@ -935,7 +945,12 @@ function ujianKerjakan(cfg) {
 
             this._isSyncing = false;
 
-            if (!success) {
+            if (!success && this._sinkronDitolakValidasi) {
+                // Ditolak VALIDASI server: jawaban TETAP di antrean & penyimpanan perangkat (tidak
+                // dibuang), tapi siswa wajib tahu — kumpul() akan meminta konfirmasi.
+                this.simpanStatus = 'Sebagian jawaban ditolak server — masih tersimpan di perangkat. Lapor ke pengawas.';
+                this.simpanError = true;
+            } else if (!success) {
                 // Jawaban tetap tersimpan aman di local storage HP!
                 this.simpanStatus = 'Tersimpan di perangkat (menunggu sinkron)';
                 this.simpanError = false;
@@ -950,7 +965,7 @@ function ujianKerjakan(cfg) {
                 if (this._sinkronDitutup || Date.now() < this._syncJedaSampai) return;
                 const keys = Object.keys(this._dirtyQueue);
                 if (keys.length === 0) return;
-                const items = keys.map(k => this._dirtyQueue[k]);
+                const items = keys.map(k => this.payloadKirim(this._dirtyQueue[k]));
                 const payload = JSON.stringify({ jawaban: items, perangkat_token: cfg.perangkatToken });
                 
                 fetch(cfg.urlSinkronBatch, {
@@ -1264,6 +1279,27 @@ function ujianKerjakan(cfg) {
                     this.gagalKumpul(otomatis, 'Jawaban Belum Terkirim',
                         'Sebagian jawaban Anda belum berhasil dikirim ke server (koneksi terganggu atau server sedang sibuk), jadi ujian BELUM dikumpulkan. Jawaban tetap aman di perangkat ini. Periksa koneksi, tunggu sebentar, lalu tekan Kumpulkan Ujian sekali lagi.',
                         'orange');
+                    return;
+                }
+                // Server menolak VALIDASI (mengulang tak akan berhasil): kumpul manual tidak boleh
+                // lolos diam-diam — siswa harus sadar ada jawaban yg TIDAK akan dinilai. Kumpul
+                // otomatis (waktu habis) tetap jalan: menahannya tak menyelamatkan jawaban.
+                const belumTerkirim = Object.keys(this._dirtyQueue).length;
+                if (!otomatis && belumTerkirim > 0 && this._sinkronDitolakValidasi && !this._sinkronDitutup && !this.terkunci && !this._kumpulTetap) {
+                    this.intentional = false;
+                    const self = this;
+                    $.confirm({
+                        title: 'Ada Jawaban Belum Terkirim',
+                        content: belumTerkirim + ' jawaban ditolak server dan BELUM tersimpan, jadi tidak akan dinilai bila ujian dikumpulkan sekarang. Panggil pengawas sebelum melanjutkan. Jawaban tetap tersimpan di perangkat ini.',
+                        type: 'red',
+                        buttons: {
+                            batal: { text: 'Jangan Kumpulkan', btnClass: 'btn-blue', keys: ['esc'] },
+                            tetap: {
+                                text: 'Tetap Kumpulkan',
+                                action: function () { self._kumpulTetap = true; self.intentional = true; self.kumpulkan(false); },
+                            },
+                        },
+                    });
                     return;
                 }
             }

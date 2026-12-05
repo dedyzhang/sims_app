@@ -150,6 +150,27 @@ class UjianRuanganMonitorTest extends TestCase
         $this->assertTrue($this->attemptLuarRoster->fresh()->dikunci, 'Attempt siswa di luar roster tidak boleh ikut terbuka kuncinya.');
     }
 
+    /** Temuan LOW 05-12-2026: siswa peserta ruangan, tapi attempt-nya ujian DI LUAR paket ruangan → ditolak. */
+    public function test_buka_kunci_attempt_ujian_di_luar_paket_ruangan_ditolak(): void
+    {
+        $ujianLuar = Ujian::create([
+            'id_pelajaran' => $this->ujian->id_pelajaran, 'created_by' => $this->ujian->created_by,
+            'judul' => 'Harian di luar paket', 'jenis' => 'harian', 'target_nilai' => 'harian', 'durasi_menit' => 60, 'status' => 'published',
+        ]);
+        $soal = UjianSoal::create(['id_ujian' => $ujianLuar->uuid, 'tipe' => 'mcq', 'teks_soal' => '?', 'poin' => 10, 'urutan' => 1]);
+        UjianSoalOpsi::create(['id_soal' => $soal->uuid, 'teks_opsi' => 'A', 'is_benar' => true, 'urutan' => 1]);
+        UjianKelas::create(['id_ujian' => $ujianLuar->uuid, 'id_kelas' => $this->attempt->ujianKelas->id_kelas, 'token_masuk' => 'LUARPAKET']);
+        $this->actingAs($this->siswaUser)->post(route('ujian.siswa.start', $ujianLuar), ['token' => 'LUARPAKET'])->assertRedirect();
+        $attemptLuar = UjianAttempt::where('id_siswa', $this->siswaUser->uuid)->where('uuid', '!=', $this->attempt->uuid)->firstOrFail();
+        $attemptLuar->update(['dikunci' => true]);
+
+        $this->actingAs($this->guruBebas)
+            ->post(route('ujian.ruangan.bukaKunci', [$this->ruangan, $attemptLuar]))
+            ->assertNotFound();
+
+        $this->assertTrue($attemptLuar->fresh()->dikunci, 'Ujian di luar paket ruangan tidak boleh dibuka pengawas ruangan ini.');
+    }
+
     public function test_poll_mengembalikan_status_attempt_peserta_roster(): void
     {
         $res = $this->actingAs($this->guruBebas)->getJson(route('ujian.ruangan.poll', $this->ruangan));

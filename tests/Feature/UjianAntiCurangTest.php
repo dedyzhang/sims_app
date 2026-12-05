@@ -372,6 +372,80 @@ class UjianAntiCurangTest extends TestCase
         $this->assertSame($opsiSalah, UjianJawaban::where('id_attempt', $attempt->uuid)->where('id_soal', $soal->uuid)->value('id_opsi_dipilih'));
     }
 
+    /**
+     * Regresi uji shell 05-12-2026: browser mengirim dijawab_ms PECAHAN (Date.now() + koreksi jam
+     * dari performance.timeOrigin), mis. 1796441250844.7. Dulu divalidasi 'integer' -> 422 ->
+     * jawaban tak pernah tersimpan -> skor 0. Harus diterima, dibulatkan, dan terhitung saat kumpul.
+     */
+    public function test_dijawab_ms_pecahan_diterima_dan_jawaban_terhitung(): void
+    {
+        $ujian = $this->buatUjian('HB10');
+        $attempt = $this->attempt($ujian);
+        $token = UjianHeartbeat::daftarkanPerangkat($attempt, 'browser-1')['token'];
+
+        $soal = UjianSoal::where('id_ujian', $ujian->uuid)->firstOrFail();
+        $opsiBenar = UjianSoalOpsi::where('id_soal', $soal->uuid)->where('is_benar', true)->value('uuid');
+        $msPecahan = now()->subSeconds(30)->getTimestampMs() + 0.7;
+
+        $this->actingAs($this->siswaUser)
+            ->withHeaders(['X-Perangkat-Token' => $token])
+            ->postJson(route('ujian.siswa.sinkronBatch', [$ujian, $attempt]), ['jawaban' => [[
+                'id_soal' => $soal->uuid, 'id_opsi_dipilih' => $opsiBenar, 'dijawab_ms' => $msPecahan,
+            ]]])->assertOk()->assertJsonPath('count', 1);
+
+        $this->assertSame($opsiBenar, UjianJawaban::where('id_attempt', $attempt->uuid)->where('id_soal', $soal->uuid)->value('id_opsi_dipilih'));
+
+        $this->actingAs($this->siswaUser)
+            ->withHeaders(['X-Perangkat-Token' => $token])
+            ->postJson(route('ujian.siswa.submit', [$ujian, $attempt]))->assertOk();
+
+        $this->assertEquals(10, (float) $attempt->fresh()->skor_objektif);
+    }
+
+    public function test_dijawab_pada_dari_perangkat_disimpan_dalam_zona_waktu_app(): void
+    {
+        $this->assertSame('Asia/Jakarta', config('app.timezone'));
+        $ujian = $this->buatUjian('TZ1');
+        $attempt = $this->attempt($ujian);
+        $token = UjianHeartbeat::daftarkanPerangkat($attempt, 'browser-1')['token'];
+        $soal = UjianSoal::where('id_ujian', $ujian->uuid)->firstOrFail();
+        $opsi = UjianSoalOpsi::where('id_soal', $soal->uuid)->value('uuid');
+        $ms = now()->subMinutes(2)->getTimestampMs();
+
+        $this->actingAs($this->siswaUser)
+            ->withHeaders(['X-Perangkat-Token' => $token])
+            ->postJson(route('ujian.siswa.sinkronBatch', [$ujian, $attempt]), ['jawaban' => [[
+                'id_soal' => $soal->uuid, 'id_opsi_dipilih' => $opsi, 'dijawab_ms' => $ms,
+            ]]])->assertOk()->assertJsonPath('count', 1);
+
+        // Kolom datetime tanpa zona: harus jam lokal app, bukan jam UTC.
+        $mentah = \Illuminate\Support\Facades\DB::table('ujian_jawaban')->where('id_attempt', $attempt->uuid)->value('dijawab_pada');
+        $this->assertSame(\Carbon\Carbon::createFromTimestampMs($ms)->setTimezone('Asia/Jakarta')->format('Y-m-d H:i:s'), $mentah);
+        // Epoch tetap sama (presisi detik kolom datetime).
+        $tersimpan = UjianJawaban::where('id_attempt', $attempt->uuid)->first()->dijawab_pada;
+        $this->assertSame(intdiv($ms, 1000) * 1000, $tersimpan->getTimestampMs());
+    }
+
+    public function test_jawaban_basi_tidak_menimpa_jawaban_baru_yang_juga_dari_perangkat(): void
+    {
+        $ujian = $this->buatUjian('TZ2');
+        $attempt = $this->attempt($ujian);
+        $token = UjianHeartbeat::daftarkanPerangkat($attempt, 'browser-1')['token'];
+        $soal = UjianSoal::where('id_ujian', $ujian->uuid)->firstOrFail();
+        [$opsiBenar, $opsiSalah] = UjianSoalOpsi::where('id_soal', $soal->uuid)->orderBy('urutan')->pluck('uuid')->all();
+        $kirim = fn (string $opsi, int $ms) => $this->actingAs($this->siswaUser)
+            ->withHeaders(['X-Perangkat-Token' => $token])
+            ->postJson(route('ujian.siswa.sinkronBatch', [$ujian, $attempt]), ['jawaban' => [[
+                'id_soal' => $soal->uuid, 'id_opsi_dipilih' => $opsi, 'dijawab_ms' => $ms,
+            ]]]);
+
+        // Jawaban baru (5 menit lalu) lewat sinkron, lalu antrean basi (1 jam lalu) menyusul.
+        $kirim($opsiBenar, now()->subMinutes(5)->getTimestampMs())->assertOk()->assertJsonPath('count', 1);
+        $kirim($opsiSalah, now()->subHour()->getTimestampMs())->assertOk()->assertJsonPath('count', 0);
+
+        $this->assertSame($opsiBenar, UjianJawaban::where('id_attempt', $attempt->uuid)->where('id_soal', $soal->uuid)->value('id_opsi_dipilih'));
+    }
+
     public function test_kunci_kelas_token_tetap_dipakai_siswa_tanpa_ruangan(): void
     {
         $siswaTanpaRuangan = User::create(['username' => 'siswa_tanpa_ruang', 'password' => Hash::make('rahasia123'), 'access' => 'siswa']);
