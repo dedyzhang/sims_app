@@ -180,6 +180,24 @@ class UjianRuanganMonitorTest extends TestCase
         $res->assertJsonPath('peserta.0.attempt_uuid', $this->attempt->uuid);
     }
 
+    public function test_poll_hanya_memuat_kolom_siswa_attempt_dan_pelanggaran_yang_ditampilkan(): void
+    {
+        \App\Models\UjianPelanggaran::create(['id_attempt' => $this->attempt->uuid, 'id_siswa' => $this->attempt->id_siswa, 'tipe' => 'ganti_tab']);
+        $sql = [];
+        \Illuminate\Support\Facades\DB::listen(function ($q) use (&$sql) {
+            $sql[] = $q->sql;
+        });
+
+        $res = $this->actingAs($this->guruBebas)->getJson(route('ujian.ruangan.poll', $this->ruangan))->assertOk();
+        $res->assertJsonPath('peserta.0.nama', 'Siswa Ruangan Monitor');
+        $res->assertJsonPath('peserta.0.pelanggaran', 1);
+
+        // Data wajah, kontak orang tua & urutan soal/opsi (JSON besar) tak ikut dimuat tiap poll.
+        foreach (['siswa', 'ujian_attempts', 'ujian_pelanggaran'] as $tabel) {
+            $this->assertEmpty(preg_grep('/select \* from "' . $tabel . '"/', $sql), "select * from {$tabel}");
+        }
+    }
+
     public function test_guru_bebas_bisa_simpan_daftar_hadir(): void
     {
         $siswa = Siswa::where('id_login', $this->siswaUser->uuid)->firstOrFail();

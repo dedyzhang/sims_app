@@ -563,14 +563,16 @@ class UjianSiswaController extends Controller implements HasMiddleware
     {
         // ID acak/probe tak boleh memicu query DB (fallback cache-miss di UjianHeartbeat::status).
         abort_unless(Str::isUuid($attempt), 404);
-        $info = UjianHeartbeat::status($attempt);
+        // Satu baca cache utk status+perangkat+versi+terlihat (dulu 3 baca + 1 tulis per poll).
+        $hb = UjianHeartbeat::bacaHeartbeat($attempt);
+        $info = $hb['status'] ?? null;
         abort_unless($info && $info['siswa'] === $request->user()->uuid, 403);
 
         // Perangkat lama (bukan perangkat aktif) diberi tahu; tak mencatat kehadirannya.
-        if (! UjianHeartbeat::perangkatAktif($attempt, self::tokenPerangkat($request))) {
+        if (! UjianHeartbeat::tokenCocok($hb['perangkat'], self::tokenPerangkat($request))) {
             return response()->json(['perangkat_aktif' => false, 'status' => $info['status'], 'dikunci' => true]);
         }
-        UjianHeartbeat::tandaiTerlihat($attempt);
+        UjianHeartbeat::tandaiTerlihatBilaPerlu($attempt, $hb['terlihat']);
 
         // Layar tanpa Fullscreen API (iPhone Safari): dicatat SEKALI per attempt sbg pelanggaran info.
         if ($request->boolean('tf') && UjianHeartbeat::tandaiSekali($attempt, 'tanpa_fs')) {
@@ -593,7 +595,7 @@ class UjianSiswaController extends Controller implements HasMiddleware
             'dikunci'           => (bool) $info['dikunci'],
             'batas_waktu_pada'  => $info['batas'],
             'sudah_lewat'       => $sudahLewat,
-            'versi'             => UjianHeartbeat::versi($attempt),
+            'versi'             => $hb['versi'],
         ]);
     }
 
@@ -911,7 +913,9 @@ class UjianSiswaController extends Controller implements HasMiddleware
     {
         return $this->retryOnDbBusy(function () use ($request, $ujian, $attempt) {
             $this->pastikanMilikSiswa($request, $attempt);
-            $this->pastikanAttemptMilikUjian($attempt, $ujian);
+            // Cek milik-ujian memuat model ujian_kelas sekali; dipakai ulang oleh penilaian di bawah.
+            $ujianKelas = UjianKelas::query()->find($attempt->id_ujian_kelas);
+            abort_unless($ujianKelas && $ujianKelas->id_ujian === $ujian->uuid, 404);
 
             $this->pastikanPerangkatAktif($request, $attempt);
 
@@ -944,7 +948,7 @@ class UjianSiswaController extends Controller implements HasMiddleware
                 ], 409);
             }
 
-            DB::transaction(function () use ($attempt) {
+            DB::transaction(function () use ($attempt, $ujian, $ujianKelas) {
                 $attempt = UjianAttempt::where('uuid', $attempt->uuid)->lockForUpdate()->first();
                 if ($attempt->status !== UjianAttempt::STATUS_IN_PROGRESS) {
                     return;
@@ -956,7 +960,10 @@ class UjianSiswaController extends Controller implements HasMiddleware
                 $attempt->update(['status' => UjianAttempt::STATUS_SUBMITTED, 'selesai_pada' => now()]);
 
                 if (!\App\Support\ModeUjian::aktif()) {
-                    app(\App\Services\UjianGrader::class)->finalisasiObjektif($attempt->fresh());
+                    // Baris terkunci yg baru di-update sudah segar (dulu fresh() = baca ulang); relasi
+                    // ujian_kelas→ujian dipasang dari model yg sudah dimuat (dulu di-query ulang grader).
+                    $attempt->setRelation('ujianKelas', $ujianKelas->setRelation('ujian', $ujian));
+                    app(\App\Services\UjianGrader::class)->finalisasiObjektif($attempt);
                 }
             });
 
@@ -1041,7 +1048,8 @@ class UjianSiswaController extends Controller implements HasMiddleware
     {
         $baris = UjianAttempt::query()->whereKey($attempt->uuid)->lockForUpdate()->firstOrFail();
         // Attempt harus milik ujian di URL — mencegah mode navigasi ujian lain dipakai utk attempt ini.
-        abort_unless(UjianKelas::query()->whereKey($baris->id_ujian_kelas)->value('id_ujian') === $ujian->uuid, 404);
+        // Pasangan (ujian_kelas → ujian) yg sudah dicek di request ini tak di-query ulang.
+        abort_unless($this->ujianKelasMilikUjian($baris->id_ujian_kelas, $ujian), 404);
         abort_if($baris->isLocked(), 403, 'Ujian terkunci — hubungi guru/panitia untuk membuka kembali.');
         abort_unless($baris->status === UjianAttempt::STATUS_IN_PROGRESS, 422, 'Ujian ini sudah dikumpulkan.');
         abort_if($baris->isExpired(), 422, 'Waktu ujian sudah habis.');
@@ -1262,7 +1270,28 @@ class UjianSiswaController extends Controller implements HasMiddleware
     /** Attempt harus milik ujian di URL — attempt ujian A lewat URL ujian B = 404 (pengaturan ujian lain tak boleh dipakai). */
     private function pastikanAttemptMilikUjian(UjianAttempt $attempt, Ujian $ujian): void
     {
-        abort_unless(UjianKelas::query()->whereKey($attempt->id_ujian_kelas)->value('id_ujian') === $ujian->uuid, 404);
+        abort_unless($this->ujianKelasMilikUjian($attempt->id_ujian_kelas, $ujian), 404);
+    }
+
+    /**
+     * ujian_kelas ini milik ujian di URL? Hasil cek disimpan di atribut REQUEST (bukan properti
+     * controller — tak terbawa ke request lain) supaya guard di luar & di bawah row lock tak
+     * meng-query pasangan yg sama dua kali per request.
+     */
+    private function ujianKelasMilikUjian(?string $idUjianKelas, Ujian $ujian): bool
+    {
+        if (! $idUjianKelas) {
+            return false;
+        }
+        $atribut = request()->attributes;
+        $sudah = (array) $atribut->get('ujian_kelas_milik_ujian', []);
+        $kunci = $idUjianKelas . '|' . $ujian->uuid;
+        if (! array_key_exists($kunci, $sudah)) {
+            $sudah[$kunci] = UjianKelas::query()->whereKey($idUjianKelas)->value('id_ujian') === $ujian->uuid;
+            $atribut->set('ujian_kelas_milik_ujian', $sudah);
+        }
+
+        return $sudah[$kunci];
     }
 
     /**

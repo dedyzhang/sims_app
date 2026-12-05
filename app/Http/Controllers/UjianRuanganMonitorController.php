@@ -483,7 +483,8 @@ class UjianRuanganMonitorController extends Controller
             $this->authorize('awasi', $ruangan);
 
             $idUjianHariIni = $this->idUjianHariIni($ruangan);
-            $peserta = $ruangan->peserta()->with('siswa.kelas')->get();
+            // Kolom yg ditampilkan saja — bukan select * siswa (data wajah, kontak orang tua) tiap poll.
+            $peserta = $ruangan->peserta()->with(['siswa:uuid,id_login,id_kelas,nama', 'siswa.kelas'])->get();
 
             $ujianKelasHariIni = collect();
             if (!empty($idUjianHariIni)) {
@@ -507,7 +508,7 @@ class UjianRuanganMonitorController extends Controller
                     $attemptQuery->whereIn('id_ujian_kelas', $ujianKelasHariIni->pluck('uuid'));
                 }
 
-                $attempts = $attemptQuery->get();
+                $attempts = $attemptQuery->get(['uuid', 'id_ujian_kelas', 'id_siswa', 'status', 'dikunci', 'batas_waktu_pada']);
             }
             $attemptsBySiswa = $attempts->groupBy('id_siswa');
 
@@ -564,7 +565,7 @@ class UjianRuanganMonitorController extends Controller
 
             $pelanggaranGroup = UjianPelanggaran::whereIn('id_attempt', $rows->pluck('attempt.uuid')->filter())
                 ->latest()
-                ->get()
+                ->get(['id_attempt', 'tipe', 'created_at'])
                 ->groupBy('id_attempt')
                 ->map(fn ($group) => [
                     'jumlah' => $group->count(),

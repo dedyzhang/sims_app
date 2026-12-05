@@ -96,3 +96,37 @@ Untuk memeriksa perilaku web ujian di Mobile Safari tanpa iPhone fisik:
 
 - Buat `.env.testing` lokal (di-gitignore) dengan `APP_KEY=base64:...` hasil `php artisan key:generate --show`.
 - Atau jalankan dengan env proses: `APP_KEY="base64:$(openssl rand -base64 32)" php artisan test --filter=Ujian`.
+- Jalankan dengan env netral `UJIAN_SHELL_TOLAK_INTEGRITAS=root,emulator,adb` bila `.env` lokal mengubah nilai itu; kalau tidak, `UjianHardeningTest::test_handshake_menolak_root_emulator_adb` gagal karena env, bukan kode.
+
+## 6. Deploy produksi: cache, session, dan indeks
+
+Heartbeat ujian (tiap 8–11 dtk per siswa), status perangkat, versi jawaban, dan throttle disimpan di **cache**. Jika cache atau session memakai **database**, setiap heartbeat menjadi query MySQL. Hosting saat ini adalah Hostinger shared (non-VPS; batas 20 koneksi MySQL baru per detik, lihat `app/Support/KoneksiPersisten.php`), jadi itu yang paling cepat memicu "server sibuk".
+
+Default di kode bila env kosong: `CACHE_STORE=database`, `SESSION_DRIVER=database`, `QUEUE_CONNECTION=database` (`config/cache.php`, `config/session.php`, `config/queue.php`). `.env.example` sudah memakai `file`/`file`.
+
+| Kondisi server | Setelan | Catatan |
+|---|---|---|
+| Redis tersedia (VPS/cloud, ekstensi `redis` aktif) | `CACHE_STORE=redis`, `SESSION_DRIVER=redis` | Paling ringan; `Cache::many` heartbeat = 1 MGET. |
+| Shared hosting tanpa Redis (Hostinger shared) | `CACHE_STORE=file`, `SESSION_DRIVER=file` | Tanpa query DB per heartbeat; cocok untuk satu server. |
+| Jangan | `database` untuk cache/session | 300 siswa ≈ 190 query/dtk hanya untuk heartbeat (≈32/dtk dengan file/redis). |
+
+**Cek di produksi (tanpa mencetak rahasia)**, dijalankan oleh FL atau tim server dari folder aplikasi:
+
+```bash
+php artisan about --only=drivers                  # baris Cache, Session, Queue
+php artisan config:show cache.default
+php artisan config:show session.driver
+grep -E '^(CACHE_STORE|SESSION_DRIVER|QUEUE_CONNECTION)=' .env   # hanya 3 kunci ini, bukan isi .env lain
+php -m | grep -i redis                            # ada = ekstensi phpredis tersedia
+```
+
+Jangan menempelkan isi `.env` lengkap ke chat atau tiket.
+
+**Mengganti setelan** (di luar jam ujian; device token dan status heartbeat ada di cache, sesi siswa ikut terhapus saat driver session diganti):
+
+1. Ubah `CACHE_STORE`/`SESSION_DRIVER` di `.env` produksi.
+2. `php artisan config:cache` (atau `config:clear` bila config tidak di-cache).
+3. `php artisan cache:clear`, lalu cek ulang dengan perintah di atas.
+4. Pastikan folder `storage/framework/cache` dan `storage/framework/sessions` bisa ditulis web server.
+
+**Indeks** (`2026_12_05_090000_tambah_index_id_siswa_ujian_attempts_dan_id_kelas_siswa`): menambah `siswa(id_kelas)` dan, hanya bila belum ada indeks berawalan `id_siswa`, `ujian_attempts(id_siswa, status)`. Di MySQL, foreign key `ujian_attempts.id_siswa` sudah otomatis punya indeks, jadi bagian itu biasanya dilewati. Migration produksi tetap menunggu persetujuan FL.

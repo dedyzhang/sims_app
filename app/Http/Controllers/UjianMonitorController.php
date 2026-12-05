@@ -108,11 +108,17 @@ class UjianMonitorController extends Controller
             $idKelasFilter = $request->string('kelas')->toString();
             $untukRoster = ($idKelasFilter && $idKelasFilter !== 'semua') ? $ujianKelasList->where('id_kelas', $idKelasFilter)->values() : $ujianKelasList;
 
-            $roster = $rosterService->untukKelas($untukRoster);
+            // Poll pengawas cukup kolom yg ditampilkan — bukan select * (data wajah, kontak orang tua,
+            // urutan soal/opsi JSON, detail pelanggaran) utk tiap siswa di setiap poll.
+            $roster = $rosterService->untukKelas(
+                $untukRoster,
+                ['uuid', 'id_login', 'id_kelas', 'nama'],
+                ['uuid', 'id_ujian_kelas', 'id_siswa', 'status', 'dikunci', 'batas_waktu_pada'],
+            );
             $attemptUuids = $roster->pluck('attempt.uuid')->filter();
             $pelanggaranGroup = UjianPelanggaran::whereIn('id_attempt', $attemptUuids)
                 ->latest()
-                ->get()
+                ->get(['id_attempt', 'tipe', 'created_at'])
                 ->groupBy('id_attempt')
                 ->map(fn ($group) => [
                     'jumlah' => $group->count(),

@@ -8,7 +8,7 @@ use Illuminate\Support\Str;
 
 /**
  * Status attempt ujian di CACHE utk heartbeat siswa (anti-curang #4/#8/#2) — heartbeat tiap
- * 10–15 dtk dari ratusan siswa TIDAK boleh menyentuh DB (batas 20 koneksi DB baru/dtk di
+ * 8–11 dtk dari ratusan siswa TIDAK boleh menyentuh DB (batas 20 koneksi DB baru/dtk di
  * hosting). Tiga kunci per attempt:
  *
  *  - status  : {status, dikunci}. Ditulis ulang otomatis tiap kali kolom status/dikunci attempt
@@ -27,6 +27,13 @@ class UjianHeartbeat
 
     /** Perangkat lama dianggap MASIH HIDUP bila heartbeat terakhirnya ≤ ini (detik). */
     public const AMBANG_HIDUP_DETIK = 45;
+
+    /**
+     * "terlihat" ditulis ulang paling cepat tiap N detik (dulu tiap poll 8–11 dtk = 1 tulis cache
+     * per poll). Umur maks saat perangkat hidup = N + jeda poll (≤11 dtk) = 31 dtk < ambang 45,
+     * jadi deteksi dua perangkat bersamaan tetap sama, bahkan bila satu poll hilang di jalan.
+     */
+    public const INTERVAL_TERLIHAT_DETIK = 20;
 
     public static function catat(UjianAttempt $attempt): void
     {
@@ -63,6 +70,38 @@ class UjianHeartbeat
         self::catat($attempt);
 
         return Cache::get(self::kunci($idAttempt, 'status'));
+    }
+
+    /**
+     * Semua yg dibutuhkan heartbeat dlm SATU baca cache (Cache::many: 1 query di store database,
+     * 1 MGET di Redis) — dulu status, perangkat & versi dibaca terpisah tiap poll. Status yg tak
+     * ada di cache diisi ulang sekali dari DB (lihat status()). Null kalau attempt tak ada.
+     *
+     * @return array{status: array, perangkat: ?array, versi: int, terlihat: int}|null
+     */
+    public static function bacaHeartbeat(string $idAttempt): ?array
+    {
+        $kunci = [];
+        foreach (['status', 'perangkat', 'versi', 'terlihat'] as $bagian) {
+            $kunci[$bagian] = self::kunci($idAttempt, $bagian);
+        }
+        $nilai = Cache::many(array_values($kunci));
+
+        $status = $nilai[$kunci['status']] ?? null;
+        if (! is_array($status)) {
+            $status = self::status($idAttempt);
+            if ($status === null) {
+                return null;
+            }
+        }
+        $perangkat = $nilai[$kunci['perangkat']] ?? null;
+
+        return [
+            'status'    => $status,
+            'perangkat' => is_array($perangkat) ? $perangkat : null,
+            'versi'     => (int) ($nilai[$kunci['versi']] ?? 0),
+            'terlihat'  => (int) ($nilai[$kunci['terlihat']] ?? 0),
+        ];
     }
 
     /**
@@ -117,7 +156,12 @@ class UjianHeartbeat
      */
     public static function perangkatAktif(string $idAttempt, ?string $token): bool
     {
-        $aktif = Cache::get(self::kunci($idAttempt, 'perangkat'));
+        return self::tokenCocok(Cache::get(self::kunci($idAttempt, 'perangkat')), $token);
+    }
+
+    /** Aturan perangkatAktif() atas entri perangkat yg sudah dibaca (mis. dari bacaHeartbeat()). */
+    public static function tokenCocok(mixed $aktif, ?string $token): bool
+    {
         if (! is_array($aktif) || empty($aktif['token'])) {
             return true;
         }
@@ -155,6 +199,14 @@ class UjianHeartbeat
     public static function tandaiTerlihat(string $idAttempt): void
     {
         Cache::put(self::kunci($idAttempt, 'terlihat'), now()->getTimestamp(), self::TTL_PANJANG);
+    }
+
+    /** Tulis "terlihat" hanya bila nilai terakhir ($terakhir, detik epoch) sudah ≥ INTERVAL_TERLIHAT_DETIK. */
+    public static function tandaiTerlihatBilaPerlu(string $idAttempt, int $terakhir): void
+    {
+        if (now()->getTimestamp() - $terakhir >= self::INTERVAL_TERLIHAT_DETIK) {
+            self::tandaiTerlihat($idAttempt);
+        }
     }
 
     public static function versi(string $idAttempt): int
