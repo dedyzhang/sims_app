@@ -83,11 +83,12 @@ Untuk memeriksa perilaku web ujian di Mobile Safari tanpa iPhone fisik:
    - ujian `wajib_seb_ios` menampilkan halaman "Gunakan Safe Exam Browser".
 6. **Batas simulator**: Notification Center, gestur multitasking, kunci layar, asisten/ekstensi AI, dan Safe Exam Browser sungguhan hanya bisa diuji di iPhone fisik.
 
-### Tugas tim web (terbuka)
+### Tugas tim web dari uji iOS (selesai 2026-12-05)
 
-- **T11-1** (MEDIUM): `wajib_seb_ios` / `wajib_klien_terkunci` yang dibuka di Safari biasa masih membuat attempt dan menjalankan timer. Perlu gerbang di `POST mulai` seperti kebijakan Android.
-- **T11-2** (MEDIUM): di iPhone Safari, attempt dibuat dan teks soal sudah ada di DOM (terbaca samar di balik overlay), sebelum gerbang layar penuh lolos. Isi soal sebaiknya dimuat setelah gerbang lolos, dan dukungan layar penuh dicek sebelum attempt dibuat.
-- **T11-3** (LOW): sembunyikan bola "Asisten Sekolah" (`chatFab`) di halaman ujian siswa, seperti widget AI.
+- **T11-1**: `POST mulai` menolak `wajib_seb_ios` / `wajib_klien_terkunci` bila klien sah tidak terdeteksi, tanpa membuat attempt. Penanda SEB: suffix UA `SEB/x.y`, atau header `X-SafeExamBrowser-ConfigKeyHash` / `X-SafeExamBrowser-RequestHash`. `wajib_klien_terkunci` menerima shell Android ATAU SEB.
+- **T11-2**: ujian `bebas` dari browser iPhone/iPod (UA `iPhone`/`iPod` tanpa penanda SEB/shell) ditolak saat mulai: 403 JSON `layar_penuh_tidak_didukung: true`. iPadOS memakai UA desktop dan tetap boleh.
+- **T11-3**: bola "Asisten Sekolah" (`chatFab`) tidak dirender di route `ujian.siswa.gate/start/kerjakan`.
+- Penanda UA/header bisa dipalsukan, tetapi itu hanya memulai timer milik siswa sendiri; isi soal ujian wajib-klien tetap dijaga Exam Key. Pengecekan ini hanya membaca header, tanpa query tambahan.
 
 ## 5. Test suite backend
 

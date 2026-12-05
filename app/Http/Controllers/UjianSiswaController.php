@@ -345,10 +345,13 @@ class UjianSiswaController extends Controller implements HasMiddleware
             // tak boleh dimulai dari browser biasa — dulu attempt dibuat & timer berjalan padahal
             // soal tak bisa dibuka di sana. Penanda UA shell bisa dipalsukan, tapi itu hanya
             // memulai timer milik siswa sendiri; isi soal tetap dijaga Exam Key (klienSah).
-            if ($this->wajibAplikasiAndroid($ujian) && ! $this->dariAplikasiUjianAndroid($request)) {
-                $pesan = 'Ujian ini hanya bisa dimulai dari aplikasi ujian SIMS (Android). Buka aplikasi, aktifkan Mode Ujian, lalu masukkan token di sana.';
+            // T11-1/T11-2 (uji iOS 05-12-2026): hal yg sama utk SEB/klien terkunci, dan utk browser
+            // iPhone (tanpa Fullscreen API → gerbang layar penuh tak pernah lolos). Hanya baca header,
+            // tanpa query tambahan.
+            if ($tolak = $this->tolakKlienSebelumMulai($request, $ujian)) {
+                [$pesan, $penanda] = $tolak;
                 if ($request->expectsJson()) {
-                    return response()->json(['message' => $pesan, 'aplikasi_ujian_wajib' => true, 'errors' => ['token' => [$pesan]]], 403);
+                    return response()->json(['message' => $pesan, $penanda => true, 'errors' => ['token' => [$pesan]]], 403);
                 }
 
                 return back()->withErrors(['token' => $pesan]);
@@ -1046,12 +1049,50 @@ class UjianSiswaController extends Controller implements HasMiddleware
         return $baris;
     }
 
-    /** Kebijakan klien yg hanya menerima aplikasi ujian Android (shell Play/kiosk), tanpa jalur SEB. */
-    private function wajibAplikasiAndroid(Ujian $ujian): bool
+    /**
+     * Klien yg jelas tak bisa mengerjakan ujian ini ditolak SEBELUM attempt dibuat (timer belum jalan).
+     * Penanda UA/header bisa dipalsukan, tapi itu hanya memulai timer milik siswa sendiri; isi soal
+     * ujian wajib-klien tetap dijaga Exam Key (klienSah), jadi cek ringan ini cukup.
+     *
+     * @return array{0: string, 1: string}|null [pesan, penanda JSON]
+     */
+    private function tolakKlienSebelumMulai(Request $request, Ujian $ujian): ?array
     {
+        $shell = $this->dariAplikasiUjianAndroid($request);
+        $seb = $this->dariSafeExamBrowser($request);
         $izin = $ujian->flavorKlienDiizinkan();
 
-        return $izin !== null && $izin !== [] && array_diff($izin, ExamKey::FLAVOR_ANDROID) === [];
+        if ($izin !== null && $izin !== []) {
+            $bolehShell = array_intersect($izin, ExamKey::FLAVOR_ANDROID) !== [];
+            $bolehSeb = in_array('seb', $izin, true);
+            if (($bolehShell && $shell) || ($bolehSeb && $seb)) {
+                return null;
+            }
+
+            $pesan = match (true) {
+                $bolehShell && $bolehSeb => 'Ujian ini hanya bisa dimulai dari aplikasi ujian SIMS (Android) atau Safe Exam Browser dengan profil ujian dari sekolah. Buka ujian dari salah satu aplikasi itu, atau hubungi pengawas.',
+                $bolehSeb => 'Ujian ini hanya bisa dimulai dari Safe Exam Browser dengan profil ujian dari sekolah. Buka ujian dari aplikasi tersebut, atau hubungi pengawas.',
+                default => 'Ujian ini hanya bisa dimulai dari aplikasi ujian SIMS (Android). Buka aplikasi, aktifkan Mode Ujian, lalu masukkan token di sana.',
+            };
+
+            return [$pesan, 'aplikasi_ujian_wajib'];
+        }
+
+        // Ujian bebas tetap wajib layar penuh (kerjakan.blade). Browser iPhone/iPod tak punya Fullscreen API
+        // → gerbang tak pernah lolos; dulu attempt & timer tetap dibuat. iPadOS memakai UA desktop & mendukungnya.
+        if (! $shell && ! $seb && preg_match('/\b(iPhone|iPod)\b/', (string) $request->userAgent())) {
+            return ['Browser di iPhone tidak mendukung layar penuh, jadi ujian tidak bisa dimulai di sini. Gunakan laptop/komputer, aplikasi ujian SIMS (Android), atau Safe Exam Browser.', 'layar_penuh_tidak_didukung'];
+        }
+
+        return null;
+    }
+
+    /** Penanda Safe Exam Browser: suffix UA bawaan "SEB/x.y" atau header hash SEB (pengaturan kirim BEK/Config Key). */
+    private function dariSafeExamBrowser(Request $request): bool
+    {
+        return (bool) preg_match('#\bSEB/\d#', (string) $request->userAgent())
+            || $request->hasHeader('X-SafeExamBrowser-ConfigKeyHash')
+            || $request->hasHeader('X-SafeExamBrowser-RequestHash');
     }
 
     /** Penanda User-Agent WebView aplikasi ujian SIMS (mis. "SIMS-SMP-Exam/1", "SIMS-SD-Exam/1"). */

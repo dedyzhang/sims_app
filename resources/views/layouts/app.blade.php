@@ -1786,7 +1786,7 @@
     @endif
 </div>
 
-@if(\App\Support\ModulAktif::aktif('chatbot') && in_array($access, ['siswa', 'orangtua']) && !$kioskChrome && !$ujianRingan)
+@if(\App\Support\ModulAktif::aktif('chatbot') && in_array($access, ['siswa', 'orangtua']) && !$kioskChrome && !$ujianRingan && !request()->routeIs('ujian.siswa.gate', 'ujian.siswa.start', 'ujian.siswa.kerjakan'))
 {{-- ─── Floating Asisten Sekolah ─────────────────────────────────────────────
      Bola mengambang khusus SISWA & ORANG TUA untuk menghubungi admin manusia
      (handoff). Staf & admin memakai widget AsistenAI, bukan ini — agar tiap

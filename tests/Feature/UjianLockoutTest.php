@@ -250,4 +250,121 @@ class UjianLockoutTest extends TestCase
     {
         $this->actingAs($this->siswaUser)->getJson('/ai/chat/history')->assertForbidden();
     }
+
+    private const UA_IPHONE_SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.7 Mobile/15E148 Safari/604.1';
+    private const UA_CHROME_DESKTOP = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+    private const UA_SHELL_SMP = 'Mozilla/5.0 (Linux; Android 14; wv) Chrome/131.0 Mobile Safari/537.36 SIMS-SMP-Exam/1';
+
+    private function jumlahAttempt(Ujian $ujian): int
+    {
+        return UjianAttempt::whereHas('ujianKelas', fn ($q) => $q->where('id_ujian', $ujian->uuid))->count();
+    }
+
+    /** T11-1 (uji iOS 05-12-2026): wajib_seb_ios dari browser biasa dulu membuat attempt & timer. */
+    public function test_mulai_ujian_wajib_seb_dari_browser_biasa_ditolak_tanpa_attempt(): void
+    {
+        $ujian = $this->ujianWajibShell(Ujian::KLIEN_SEB_IOS);
+
+        foreach ([self::UA_IPHONE_SAFARI, self::UA_CHROME_DESKTOP, self::UA_SHELL_SMP] as $ua) {
+            $this->actingAs($this->siswaUser)->withHeader('User-Agent', $ua)
+                ->postJson(route('ujian.siswa.start', $ujian), ['token' => 'TOKENSHELL'])
+                ->assertForbidden()->assertJsonPath('aplikasi_ujian_wajib', true)
+                ->assertJsonPath('message', fn ($m) => str_contains($m, 'Safe Exam Browser'));
+        }
+        $this->actingAs($this->siswaUser)->withHeader('User-Agent', self::UA_IPHONE_SAFARI)
+            ->post(route('ujian.siswa.start', $ujian), ['token' => 'TOKENSHELL'])
+            ->assertRedirect()->assertSessionHasErrors('token');
+
+        $this->assertSame(0, $this->jumlahAttempt($ujian));
+    }
+
+    public function test_mulai_ujian_wajib_seb_dari_safe_exam_browser_diterima(): void
+    {
+        $lewatUa = $this->ujianWajibShell(Ujian::KLIEN_SEB_IOS);
+        $this->actingAs($this->siswaUser)->withHeader('User-Agent', self::UA_IPHONE_SAFARI . ' SEB/3.6')
+            ->post(route('ujian.siswa.start', $lewatUa), ['token' => 'TOKENSHELL'])
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame(1, $this->jumlahAttempt($lewatUa));
+
+        // SEB dengan UA bawaan diubah tetap mengirim header hash konfigurasi.
+        $lewatHeader = $this->ujianWajibShell(Ujian::KLIEN_SEB_IOS);
+        $this->actingAs($this->siswaUser)
+            ->withHeaders(['User-Agent' => self::UA_CHROME_DESKTOP, 'X-SafeExamBrowser-ConfigKeyHash' => str_repeat('a', 64)])
+            ->post(route('ujian.siswa.start', $lewatHeader), ['token' => 'TOKENSHELL'])
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame(1, $this->jumlahAttempt($lewatHeader));
+    }
+
+    public function test_mulai_ujian_wajib_klien_terkunci_terima_shell_atau_seb_tolak_browser_biasa(): void
+    {
+        $ujian = $this->ujianWajibShell(Ujian::KLIEN_TERKUNCI);
+        $this->actingAs($this->siswaUser)->withHeader('User-Agent', self::UA_CHROME_DESKTOP)
+            ->postJson(route('ujian.siswa.start', $ujian), ['token' => 'TOKENSHELL'])
+            ->assertForbidden()->assertJsonPath('aplikasi_ujian_wajib', true);
+        $this->assertSame(0, $this->jumlahAttempt($ujian));
+
+        foreach ([self::UA_SHELL_SMP, self::UA_IPHONE_SAFARI . ' SEB/3.6'] as $ua) {
+            $ujian = $this->ujianWajibShell(Ujian::KLIEN_TERKUNCI);
+            $this->actingAs($this->siswaUser)->withHeader('User-Agent', $ua)
+                ->post(route('ujian.siswa.start', $ujian), ['token' => 'TOKENSHELL'])
+                ->assertRedirect()->assertSessionHasNoErrors();
+            $this->assertSame(1, $this->jumlahAttempt($ujian), $ua);
+        }
+    }
+
+    /** T11-2: iPhone/iPod tak punya Fullscreen API → ujian bebas tak bisa lolos gerbang; jangan buat attempt. */
+    public function test_mulai_ujian_bebas_dari_browser_iphone_ditolak_tanpa_attempt(): void
+    {
+        $ujian = $this->ujianWajibShell(Ujian::KLIEN_BEBAS);
+        $iphone = [
+            self::UA_IPHONE_SAFARI,
+            'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0 Mobile/15E148 Safari/604.1',
+            'Mozilla/5.0 (iPod touch; CPU iPhone OS 16_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1',
+        ];
+        foreach ($iphone as $ua) {
+            $this->actingAs($this->siswaUser)->withHeader('User-Agent', $ua)
+                ->postJson(route('ujian.siswa.start', $ujian), ['token' => 'TOKENSHELL'])
+                ->assertForbidden()->assertJsonPath('layar_penuh_tidak_didukung', true);
+        }
+        $this->actingAs($this->siswaUser)->withHeader('User-Agent', self::UA_IPHONE_SAFARI)
+            ->post(route('ujian.siswa.start', $ujian), ['token' => 'TOKENSHELL'])
+            ->assertRedirect()->assertSessionHasErrors('token');
+        $this->assertSame(0, $this->jumlahAttempt($ujian));
+    }
+
+    public function test_mulai_ujian_bebas_dari_laptop_android_ipad_dan_seb_iphone_tetap_boleh(): void
+    {
+        foreach ([
+            self::UA_CHROME_DESKTOP,
+            'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36',
+            // iPadOS memakai UA desktop & mendukung Fullscreen API.
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.7 Safari/605.1.15',
+            self::UA_IPHONE_SAFARI . ' SEB/3.6',
+            self::UA_SHELL_SMP,
+        ] as $ua) {
+            $ujian = $this->ujianWajibShell(Ujian::KLIEN_BEBAS);
+            $this->actingAs($this->siswaUser)->withHeader('User-Agent', $ua)
+                ->post(route('ujian.siswa.start', $ujian), ['token' => 'TOKENSHELL'])
+                ->assertRedirect()->assertSessionHasNoErrors();
+            $this->assertSame(1, $this->jumlahAttempt($ujian), $ua);
+        }
+    }
+
+    /** T11-3: bola "Asisten Sekolah" (chat ke admin) tak boleh tampil di halaman ujian siswa. */
+    public function test_bola_asisten_sekolah_tidak_tampil_di_halaman_ujian_siswa(): void
+    {
+        $this->assertFalse(\App\Support\ModeUjian::aktif());
+        $bola = 'x-data="chatFab()"';
+
+        $this->actingAs($this->siswaUser)->get(route('ujian.siswa.index'))
+            ->assertOk()->assertSee($bola, false); // kontrol: di luar ujian tetap ada
+
+        $this->actingAs($this->siswaUser)->get(route('ujian.siswa.gate', $this->ujian))->assertDontSee($bola, false);
+        $this->actingAs($this->siswaUser)->get(route('ujian.siswa.kerjakan', [$this->ujian, $this->attempt]))
+            ->assertOk()->assertDontSee($bola, false);
+
+        $this->attempt->update(['dikunci' => true]);
+        $this->actingAs($this->siswaUser)->get(route('ujian.siswa.kerjakan', [$this->ujian, $this->attempt]))
+            ->assertOk()->assertSee('data-ujian-terkunci', false)->assertDontSee($bola, false);
+    }
 }
