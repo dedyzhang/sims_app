@@ -216,4 +216,38 @@ class UjianLockoutTest extends TestCase
         // setUp sudah memulai ujian kebijakan 'bebas' dari klien tanpa penanda aplikasi ujian.
         $this->assertSame(UjianAttempt::STATUS_IN_PROGRESS, $this->attempt->status);
     }
+
+    public function test_overlay_terkunci_di_halaman_kerjakan_memantau_buka_kunci(): void
+    {
+        // L-1 uji ulang 05-12-2026: overlay "Ujian Terkunci" (kunci di sisi klien sebelum muat ulang)
+        // harus lanjut sendiri setelah pengawas membuka kunci, bukan menunggu tombol Muat Ulang.
+        $this->actingAs($this->siswaUser)->get(route('ujian.siswa.kerjakan', [$this->ujian, $this->attempt]))
+            ->assertOk()
+            ->assertSee('jadwalkanCekBukaKunci', false)
+            ->assertSee('_kunciTerkonfirmasi', false);
+    }
+
+    public function test_widget_ai_asisten_tidak_tampil_di_halaman_ujian_siswa(): void
+    {
+        // L-2: tombol "AI Asisten SIMS" tak boleh muncul di halaman ujian walau Mode Ujian global mati.
+        $this->assertFalse(\App\Support\ModeUjian::aktif());
+        $widget = 'x-data="aiAssistant()"';
+
+        $this->actingAs($this->siswaUser)->get(route('ujian.siswa.index'))
+            ->assertOk()->assertSee($widget, false); // kontrol: di luar ujian widget tetap ada
+
+        $this->actingAs($this->siswaUser)->get(route('ujian.siswa.kerjakan', [$this->ujian, $this->attempt]))
+            ->assertOk()->assertDontSee($widget, false);
+        $this->actingAs($this->siswaUser)->get(route('ujian.siswa.gate', $this->ujian))
+            ->assertDontSee($widget, false);
+
+        $this->attempt->update(['dikunci' => true]);
+        $this->actingAs($this->siswaUser)->get(route('ujian.siswa.kerjakan', [$this->ujian, $this->attempt]))
+            ->assertOk()->assertSee('data-ujian-terkunci', false)->assertDontSee($widget, false);
+    }
+
+    public function test_endpoint_ai_chat_tetap_menolak_siswa(): void
+    {
+        $this->actingAs($this->siswaUser)->getJson('/ai/chat/history')->assertForbidden();
+    }
 }

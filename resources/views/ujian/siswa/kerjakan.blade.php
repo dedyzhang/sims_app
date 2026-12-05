@@ -218,7 +218,7 @@
                 <i data-lucide="lock" class="w-14 h-14 text-rose-400 relative mx-auto"></i>
             </div>
             <h2 class="text-white text-lg font-bold m-0">Ujian Terkunci</h2>
-            <p class="text-slate-300 text-sm m-0 leading-relaxed">Anda keluar dari layar penuh atau berpindah tab. Hubungi guru/panitia untuk mereset, lalu muat ulang halaman ini.</p>
+            <p class="text-slate-300 text-sm m-0 leading-relaxed">Anda keluar dari layar penuh atau berpindah tab. Hubungi guru/panitia. Halaman ini lanjut otomatis setelah kunci dibuka.</p>
             <button type="button" @click="window.location.reload()" class="btn-primary px-6 py-3 rounded-xl text-sm font-bold mt-4">
                 Muat Ulang Halaman
             </button>
@@ -354,6 +354,8 @@ function ujianKerjakan(cfg) {
         fsActive: false,
         _shellAktif: false,
         terkunci: false,
+        _kunciTerkonfirmasi: false,
+        _bukaKunciHandle: null,
         perangkatLain: false,
         fsDidukung: !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen),
         mengumpulkan: false,
@@ -1034,6 +1036,41 @@ function ujianKerjakan(cfg) {
             if (this._debounceTimer) clearTimeout(this._debounceTimer);
             clearInterval(this._statusHandle);
             clearTimeout(this._hbHandle);
+            if (!this.perangkatLain) this.jadwalkanCekBukaKunci();
+        },
+
+        // Overlay terkunci lanjut sendiri setelah pengawas membuka kunci (temuan L-1), seperti halaman
+        // terkunci: cek status tiap 20-30 dtk (acak) hanya saat halaman terlihat. Muat ulang HANYA bila
+        // server pernah mengonfirmasi kunci lalu kini terbuka, dan tak ada laporan pelanggaran tertunda
+        // (kunci lokal karena laporan offline tak boleh lolos sebelum server mencatatnya).
+        jadwalkanCekBukaKunci() {
+            clearTimeout(this._bukaKunciHandle);
+            this._bukaKunciHandle = setTimeout(() => this.cekBukaKunci(), 20000 + Math.floor(Math.random() * 10000));
+        },
+
+        async cekBukaKunci() {
+            if (!this.terkunci || this.perangkatLain || this.mengumpulkan) return;
+            let laporanTertunda = false;
+            try { laporanTertunda = !!this._storage.getItem(this._laporanKey); } catch (e) {}
+            if (document.hidden || laporanTertunda) { this.jadwalkanCekBukaKunci(); return; }
+            try {
+                const res = await fetch(cfg.urlStatus, {
+                    cache: 'no-store',
+                    headers: { 'Accept': 'application/json', 'X-Perangkat-Token': cfg.perangkatToken },
+                });
+                if (res.ok) {
+                    const d = await res.json();
+                    if (d.perangkat_aktif === false) { this.perangkatLain = true; return; }
+                    if (d.status && d.status !== 'in_progress') { window.location.href = cfg.urlHasil; return; }
+                    if (d.dikunci) {
+                        this._kunciTerkonfirmasi = true;
+                    } else if (this._kunciTerkonfirmasi) {
+                        window.location.reload();
+                        return;
+                    }
+                }
+            } catch (e) {}
+            this.jadwalkanCekBukaKunci();
         },
 
         playAlarmSuara() {

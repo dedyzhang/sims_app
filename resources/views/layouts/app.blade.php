@@ -1871,8 +1871,10 @@
 </script>
 @endif
 
-{{-- Widget AsistenAI (Fase 2) — Hanya untuk siswa & orang tua. Role staf & admin dinonaktifkan sesuai permintaan. --}}
-@if(in_array($access, ['siswa', 'orangtua']) && !($isScanKioskSurface ?? false) && !$kioskChrome && !$ujianRingan)
+{{-- Widget AsistenAI (Fase 2) — Hanya untuk siswa & orang tua. Role staf & admin dinonaktifkan sesuai permintaan.
+     Tidak tampil di halaman ujian siswa (gerbang/kerjakan/terkunci) walau Mode Ujian global mati (temuan L-2). --}}
+@if(in_array($access, ['siswa', 'orangtua']) && !($isScanKioskSurface ?? false) && !$kioskChrome && !$ujianRingan
+    && !request()->routeIs('ujian.siswa.gate', 'ujian.siswa.start', 'ujian.siswa.kerjakan'))
 @include('partials.ai-assistant')
 @endif
 
