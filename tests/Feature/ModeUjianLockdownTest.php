@@ -6,6 +6,7 @@ use App\Models\Guru;
 use App\Models\Kelas;
 use App\Models\Ngajar;
 use App\Models\Pelajaran;
+use App\Models\RolePermission;
 use App\Models\Setting;
 use App\Models\Siswa;
 use App\Models\Ujian;
@@ -147,6 +148,57 @@ class ModeUjianLockdownTest extends TestCase
             ->assertRedirect();
 
         $this->assertFalse(ModeUjian::aktif());
+    }
+
+    public function test_mode_ujian_menolak_siswa_orang_tua_dan_staf_tanpa_izin(): void
+    {
+        RolePermission::create(['role' => 'siswa', 'permission' => 'manage_settings']);
+        RolePermission::create(['role' => 'orangtua', 'permission' => 'manage_settings']);
+        $users = [
+            $this->siswaUser,
+            $this->guruUser,
+            $this->buatPenggunaModeUjian('orangtua'),
+        ];
+
+        foreach ($users as $user) {
+            foreach (['ujian.mode-ujian.toggle', 'setting.mode-ujian.toggle'] as $route) {
+                $this->actingAs($user)->post(route($route))->assertForbidden();
+                $this->assertFalse(ModeUjian::aktif());
+            }
+        }
+    }
+
+    public function test_mode_ujian_mengizinkan_pengelola_dan_staf_dengan_izin_eksplisit(): void
+    {
+        RolePermission::create(['role' => 'kesiswaan', 'permission' => 'manage_settings']);
+
+        foreach (['admin', 'superadmin', 'kurikulum', 'kepala', 'kesiswaan'] as $role) {
+            $user = $this->buatPenggunaModeUjian($role);
+            $this->actingAs($user)->post(route('ujian.mode-ujian.toggle'))->assertRedirect();
+            $this->assertTrue(ModeUjian::aktif());
+            $this->post(route('setting.mode-ujian.toggle'))->assertRedirect();
+            $this->assertFalse(ModeUjian::aktif());
+        }
+    }
+
+    public function test_indeks_pengelola_ujian_mengarahkan_siswa_dan_orang_tua(): void
+    {
+        $this->actingAs($this->siswaUser)
+            ->get(route('ujian.index'))
+            ->assertRedirect(route('ujian.siswa.index'));
+
+        $this->actingAs($this->buatPenggunaModeUjian('orangtua'))
+            ->get(route('ujian.index'))
+            ->assertRedirect(route('dashboard'));
+    }
+
+    private function buatPenggunaModeUjian(string $role): User
+    {
+        return User::create([
+            'username' => "uji_mode_{$role}",
+            'password' => Hash::make('password123'),
+            'access' => $role,
+        ]);
     }
 
     public function test_seluruh_widget_polling_otomatis_mati_saat_mode_ujian_aktif(): void

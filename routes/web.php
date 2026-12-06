@@ -1128,6 +1128,9 @@ Route::middleware(['auth', EnsureFaceRegistered::class])->group(function () {
 
     });
 
+    // Kedua sakelar Mode Ujian memakai otorisasi khusus di SettingController.
+    Route::post('/settings/mode-ujian/toggle', [SettingController::class, 'toggleModeUjian'])->name('setting.mode-ujian.toggle');
+
     Route::middleware('permission:manage_settings')->group(function () {
         // Setting
         Route::controller(SettingController::class)->prefix('settings')->group(function () {
@@ -1150,7 +1153,6 @@ Route::middleware(['auth', EnsureFaceRegistered::class])->group(function () {
             Route::post('/face-reset-all', 'resetAllFaceVerification')->name('setting.faceResetAll');
             Route::post('/kiosk-token/regenerate', 'regenerateKioskToken')->name('setting.kioskToken.regenerate');
             Route::post('/agenda-wajib-pulang', 'setAgendaWajibPulang')->name('setting.agendaWajibPulang');
-            Route::post('/mode-ujian/toggle', 'toggleModeUjian')->name('setting.mode-ujian.toggle');
             Route::post('/polling-nonaktif', 'setPollingNonaktif')->name('setting.pollingNonaktif');
             Route::post('/jenis-aturan', 'setJenisAturan')->name('setting.jenisAturan');
             Route::post('/poin-terlambat-aturan', 'setPoinTerlambatAturan')->name('setting.poinTerlambatAturan');
@@ -1211,8 +1213,14 @@ Route::middleware(['auth', EnsureFaceRegistered::class])->group(function () {
     // Arena Belajar. Akses guru per-Ngajar ditegakkan di UjianPolicy, bukan di sini. Ã¢â€â‚¬Ã¢â€â‚¬
     Route::middleware('modul:ujian')->prefix('ujian')->name('ujian.')->group(function () {
         // Authoring (guru/admin/kurikulum)
-        Route::get('/', [UjianController::class, 'index'])->name('index');
-        Route::post('/mode-ujian/toggle', [\App\Http\Controllers\SettingController::class, 'toggleModeUjian'])->name('mode-ujian.toggle');
+        Route::get('/', function (\Illuminate\Http\Request $request, UjianController $controller) {
+            return match ($request->user()->access) {
+                'siswa' => redirect()->route('ujian.siswa.index'),
+                'orangtua', 'ortu' => redirect()->route('dashboard'),
+                default => $controller->index($request),
+            };
+        })->name('index');
+        Route::post('/mode-ujian/toggle', [SettingController::class, 'toggleModeUjian'])->name('mode-ujian.toggle');
         Route::get('/buat', [UjianController::class, 'create'])->name('create');
         Route::post('/', [UjianController::class, 'store'])->middleware('throttle:30,1')->name('store');
 
