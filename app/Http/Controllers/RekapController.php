@@ -6,6 +6,7 @@ use App\Models\Kelas;
 use App\Models\Ngajar;
 use App\Models\NilaiPas;
 use App\Models\NilaiPts;
+use App\Models\RaporKonfirmasi;
 use App\Models\Semester;
 use App\Models\Setting;
 use App\Models\Siswa;
@@ -48,10 +49,18 @@ class RekapController extends Controller
         // Matriks nilai [id_siswa][id_ngajar] => nilai (+ deskripsi rapor utk popup)
         $nilai = [];
         $desk = [];   // [id_siswa][id_ngajar] => ['pos','neg']  (hanya jenis rapor)
+        $belumKonfirmasi = [];   // [id_ngajar => true] — nilai rapor belum dikonfirmasi guru mapel → tampil "-"
         if ($jenis === 'rapor') {
+            // FL 06-12-2026: yg tampil HANYA nilai rapor yg sudah dikonfirmasi guru mapel. Yg belum
+            // tidak dihitung & tidak dikirim ke halaman sama sekali (deskripsinya juga tidak).
+            $sudah = RaporKonfirmasi::terkonfirmasi($ngajars->pluck('uuid'), $sem?->id);
+            $belumKonfirmasi = $ngajars->reject(fn ($ng) => isset($sudah[$ng->uuid]))
+                ->mapWithKeys(fn ($ng) => [$ng->uuid => true])->all();
+            $ngajarSiap = $ngajars->filter(fn ($ng) => isset($sudah[$ng->uuid]))->values();
+
             // olahBanyak() sekali utk SEMUA ngajar (5 query flat) — bukan olah() per ngajar dlm loop.
-            $olahSemua = RaporHitung::olahBanyak($ngajars, $siswas, $sem?->id, $rumus);
-            foreach ($ngajars as $ng) {
+            $olahSemua = RaporHitung::olahBanyak($ngajarSiap, $siswas, $sem?->id, $rumus);
+            foreach ($ngajarSiap as $ng) {
                 foreach ($olahSemua[$ng->uuid] ?? [] as $sid => $o) {
                     $nilai[$sid][$ng->uuid] = $o['nilai'];
                     $desk[$sid][$ng->uuid] = ['pos' => $o['pos'], 'neg' => $o['neg']];
@@ -77,6 +86,7 @@ class RekapController extends Controller
             'ngajars'    => $ngajars,
             'nilai'      => $nilai,
             'desk'       => $desk,
+            'belumKonfirmasi' => $belumKonfirmasi,
             'sem'        => $sem,
             'bolehSemua' => $bolehSemua,
         ]);

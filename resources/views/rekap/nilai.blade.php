@@ -87,6 +87,12 @@
         <div class="px-4 py-3 border-b border-slate-100 dark:border-slate-700 text-sm">
             <span class="font-bold text-slate-700 dark:text-slate-200">{{ $jenisList[$jenis] }}</span>
             <span class="text-slate-400">&bull; Kelas {{ $kelasList->firstWhere('uuid',$selKelas)?->tingkat }}{{ $kelasList->firstWhere('uuid',$selKelas)?->kelas }}</span>
+            @if($jenis==='rapor' && count($belumKonfirmasi))
+            <p class="mt-1.5 text-xs text-amber-600 dark:text-amber-400">
+                <b>{{ count($belumKonfirmasi) }} mapel belum dikonfirmasi guru mapel</b> (tampil "-"):
+                {{ $ngajars->filter(fn ($ng) => isset($belumKonfirmasi[$ng->uuid]))->map(fn ($ng) => ($ng->pelajaran?->nama ?? '?').($ng->guru ? ' — '.$ng->guru->nama : ''))->implode('; ') }}
+            </p>
+            @endif
         </div>
         <div class="table-responsive">
             <table class="data-table grid-bordered">
@@ -95,7 +101,7 @@
                         <th class="text-center w-11 sticky-col-no">No</th>
                         <th class="text-left sticky-col-nama">Nama Siswa</th>
                         @foreach($ngajars as $ng)
-                        <th class="text-center col-nilai" title="{{ $ng->pelajaran?->nama }}{{ $ng->guru ? ' — '.$ng->guru->nama : '' }} (KKTP {{ $ng->kktp }})">{{ $ng->pelajaran?->kode ?: \Illuminate\Support\Str::limit($ng->pelajaran?->nama, 6, '') }}</th>
+                        <th class="text-center col-nilai" title="{{ $ng->pelajaran?->nama }}{{ $ng->guru ? ' — '.$ng->guru->nama : '' }} (KKTP {{ $ng->kktp }}){{ isset($belumKonfirmasi[$ng->uuid]) ? ' — nilai belum dikonfirmasi guru mapel' : '' }}">{{ $ng->pelajaran?->kode ?: \Illuminate\Support\Str::limit($ng->pelajaran?->nama, 6, '') }}</th>
                         @endforeach
                         <th class="text-center bg-slate-50 dark:bg-slate-700/40">Rata²</th>
                     </tr>
@@ -111,9 +117,13 @@
                         <td class="text-center text-slate-400 sticky-col-no">{{ $i + 1 }}</td>
                         <td class="font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap sticky-col-nama">{{ $s->nama }}<span class="block text-[11px] text-slate-400 font-normal">{{ $s->nis }}</span></td>
                         @foreach($ngajars as $ng)
-                        @php $v = $nilai[$sid][$ng->uuid] ?? null; $kktp = $ng->kktp; $dd = $desk[$sid][$ng->uuid] ?? null; @endphp
+                        @php $v = $nilai[$sid][$ng->uuid] ?? null; $kktp = $ng->kktp; $dd = $desk[$sid][$ng->uuid] ?? null; $belumKonf = isset($belumKonfirmasi[$ng->uuid]); @endphp
+                        @if($belumKonf)
+                        <td class="text-center col-nilai font-semibold text-slate-400" title="Nilai belum dikonfirmasi guru mapel">-</td>
+                        @else
                         <td class="text-center col-nilai font-semibold {{ ($jenis==='rapor' && $dd && ($dd['pos'] || $dd['neg'])) ? 'rk-cell' : '' }} {{ $v !== null && $v < $kktp ? 'rk-red' : 'text-slate-700 dark:text-slate-200' }}"
                             @if($jenis==='rapor' && $dd) data-pos="{{ $dd['pos'] }}" data-neg="{{ $dd['neg'] }}" data-nama="{{ $s->nama }}" data-mapel="{{ $ng->pelajaran?->nama }}" @endif>{{ $v ?? '·' }}</td>
+                        @endif
                         @endforeach
                         <td class="text-center font-bold bg-slate-50 dark:bg-slate-700/40 text-slate-800 dark:text-slate-100">{{ $rata ?? '–' }}</td>
                     </tr>
@@ -125,6 +135,7 @@
             <span>Kode = mata pelajaran (arahkan kursor untuk nama lengkap)</span>
             <span><b class="text-rose-500">Merah</b> = di bawah KKTP</span>
             <span>· = belum ada nilai</span>
+            @if($jenis==='rapor')<span><b class="text-slate-600 dark:text-slate-300">-</b> = nilai belum dikonfirmasi guru mapel (tidak ikut dihitung di Rata²)</span>@endif
             @if($jenis==='rapor')<span><b class="text-primary">Klik / arahkan kursor</b> ke nilai untuk lihat deskripsi capaian</span>@endif
         </div>
     </div>

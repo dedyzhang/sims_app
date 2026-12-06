@@ -159,6 +159,13 @@
         <div>
             <b>Cetak Rapor</b>
             <span class="muted">&nbsp;Kelas {{ $kelas->tingkat }}{{ $kelas->kelas }} &middot; Semester {{ $sem?->semester }} &middot; {{ $sem?->tahun }} &middot; {{ $siswas->count() }} siswa</span>
+            {{-- Info layar saja (toolbar tidak ikut tercetak) --}}
+            @if(isset($ngajarBelumKonfirmasi) && $ngajarBelumKonfirmasi->isNotEmpty())
+            <div style="margin-top:4px; font-size:12px; color:#fcd34d;">
+                &#9888; {{ $ngajarBelumKonfirmasi->count() }} mapel belum dikonfirmasi guru mapel — tercetak "-":
+                {{ $ngajarBelumKonfirmasi->map(fn ($ng) => ($ng->pelajaran?->nama ?? '?').($ng->guru ? ' ('.$ng->guru->nama.')' : ''))->implode(', ') }}
+            </div>
+            @endif
         </div>
         <div style="display:flex; gap:10px;">
             <a href="{{ route('cetak.rapor.index', ['kelas' => $kelas->uuid]) }}" class="btn btn-outline-light btn-sm">&larr; Kembali</a>
@@ -338,14 +345,15 @@
                         {!! $hdrNilai !!}
                         <tbody>
                             @foreach($chunk as $i => $ng)
-                                @php $o = $olah[$ng->uuid][$siswa->uuid] ?? null; @endphp
+                                @php $o = $olah[$ng->uuid][$siswa->uuid] ?? null; $belumKonf = isset($belumKonfirmasi[$ng->uuid]); @endphp
                                 <tr>
                                     <td rowspan="2" class="t-no">{{ $i + 1 }}</td>
                                     <td rowspan="2" class="t-mapel">{{ $ng->pelajaran?->nama }}</td>
-                                    <td rowspan="2" class="t-nilai">{{ $o['nilai'] ?? 0 }}</td>
-                                    <td class="t-cap">{{ $o['pos'] ?? '' }}</td>
+                                    {{-- "-" = nilai belum dikonfirmasi guru mapel (FL 06-12-2026) --}}
+                                    <td rowspan="2" class="t-nilai">{{ $belumKonf ? '-' : ($o['nilai'] ?? 0) }}</td>
+                                    <td class="t-cap">{{ $belumKonf ? '-' : ($o['pos'] ?? '') }}</td>
                                 </tr>
-                                <tr><td class="t-cap">{{ $o['neg'] ?? '' }}</td></tr>
+                                <tr><td class="t-cap">{{ $belumKonf ? '' : ($o['neg'] ?? '') }}</td></tr>
                             @endforeach
                         </tbody>
                     </table>
@@ -389,7 +397,7 @@
                         foreach ($p['komponen'] as $k) { if (($p['nilai'][$siswa->uuid][$k->uuid] ?? null) !== null) { $punya = true; break; } }
                     @endphp
                     @if($punya)
-                    @php $kmb = $p['kktp']; $no = 1; $jml = 0; $cnt = 0; @endphp
+                    @php $kmb = $p['kktp']; $no = 1; $jml = 0; $cnt = 0; $belumP = $p['belum_konfirmasi'] ?? false; @endphp
                     <p class="m-0 mt-1 fs-12">Ketuntasan Minimal Belajar : {{ $kmb }}</p>
                     <table class="penj">
                         <tr class="hd"><td colspan="4">{{ $huruf[$bi] ?? '' }}. {{ $p['nama'] }}</td></tr>
@@ -400,13 +408,13 @@
                                 <td style="width:5%">{{ $no }}</td>
                                 <td style="width:40%">{{ $k->nama }}</td>
                                 <td style="width:10%; text-align:center">{{ $nv }}</td>
-                                <td style="width:45%">@if($nv < $kmb){{ $sem?->semester == 1 ? 'Belum Tuntas' : 'Tidak Tuntas' }}@elseif($nv == $kmb)Tuntas @else Terlampaui @endif</td>
+                                <td style="width:45%">@if($belumP)-@elseif($nv < $kmb){{ $sem?->semester == 1 ? 'Belum Tuntas' : 'Tidak Tuntas' }}@elseif($nv == $kmb)Tuntas @else Terlampaui @endif</td>
                             </tr>
-                            @php $no++; $cnt++; $jml += $nv; @endphp
+                            @php $no++; $cnt++; if (! $belumP) { $jml += $nv; } @endphp
                             @endif
                         @endforeach
-                        <tr class="sum"><td colspan="2"><b>Jumlah</b></td><td style="text-align:center"><b>{{ $jml }}</b></td><td></td></tr>
-                        <tr class="hd"><td colspan="2"><b>Rata-rata</b></td><td style="text-align:center"><b>{{ $cnt ? round($jml / $cnt, 2) : 0 }}</b></td><td></td></tr>
+                        <tr class="sum"><td colspan="2"><b>Jumlah</b></td><td style="text-align:center"><b>{{ $belumP ? '-' : $jml }}</b></td><td></td></tr>
+                        <tr class="hd"><td colspan="2"><b>Rata-rata</b></td><td style="text-align:center"><b>{{ $belumP ? '-' : ($cnt ? round($jml / $cnt, 2) : 0) }}</b></td><td></td></tr>
                     </table>
                     @php $bi++; @endphp
                     @endif

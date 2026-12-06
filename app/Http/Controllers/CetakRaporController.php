@@ -75,13 +75,18 @@ class CetakRaporController extends Controller
         $pelajaranEkskul = $ekskuls->whereNotNull('id_pelajaran')->pluck('id_pelajaran')->all();
 
         // Penugasan mengajar (mapel) kelas ini, urut.
-        $ngajars = Ngajar::with('pelajaran')->where('id_kelas', $selKelas)->whereNotNull('id_pelajaran')->get()
+        $ngajars = Ngajar::with(['pelajaran', 'guru'])->where('id_kelas', $selKelas)->whereNotNull('id_pelajaran')->get()
             ->sortBy(fn ($n) => [$n->pelajaran?->urutan ?? 99, $n->pelajaran?->nama])->values();
         $ngajarMapel = $ngajars->reject(fn ($n) => in_array($n->id_pelajaran, $pelajaranEkskul, true))->values();
 
         // Olah rapor (nilai + predikat + deskripsi) SEMUA ngajar sekaligus (5 query flat,
         // bukan 5×N di dalam loop) — hasil identik dgn olah() per ngajar (RaporHitungBulkTest).
-        $olah = RaporHitung::olahBanyak($ngajars, $siswas, $sem?->id, $rumus);
+        // FL 06-12-2026: yg dicetak HANYA nilai yg sudah dikonfirmasi guru mapel. Yg belum → "-"
+        // (nilai, capaian, ekskul-dari-mapel, penjabaran). Nilainya tidak dihitung/dikirim ke halaman.
+        $sudahKonfirmasi = \App\Models\RaporKonfirmasi::terkonfirmasi($ngajars->pluck('uuid'), $sem?->id);
+        $belumKonfirmasi = $ngajars->reject(fn ($ng) => isset($sudahKonfirmasi[$ng->uuid]))
+            ->mapWithKeys(fn ($ng) => [$ng->uuid => true])->all();
+        $olah = RaporHitung::olahBanyak($ngajars->filter(fn ($ng) => isset($sudahKonfirmasi[$ng->uuid]))->values(), $siswas, $sem?->id, $rumus);
 
         // Ekskul per siswa (manual = ketik; dari mapel = olahan rapor).
         $manualIds = $ekskuls->filter(fn ($e) => !$e->dariMapel())->pluck('uuid')->all();
@@ -96,6 +101,10 @@ class CetakRaporController extends Controller
             foreach ($ekskuls as $e) {
                 if ($e->dariMapel()) {
                     $ng = $ngajars->firstWhere('id_pelajaran', $e->id_pelajaran);
+                    if ($ng && isset($belumKonfirmasi[$ng->uuid])) {
+                        $ekskulRows[$s->uuid][] = ['nama' => $e->nama, 'desk' => '-'];
+                        continue;
+                    }
                     $o = $ng ? ($olah[$ng->uuid][$s->uuid] ?? null) : null;
                     if (!$o) continue;
                     $desk = $this->formatEkskul($o);
@@ -113,9 +122,12 @@ class CetakRaporController extends Controller
             $komp = PenjabaranKomponen::where('id_pelajaran', $ng->id_pelajaran)->orderBy('urutan')->get();
             if ($komp->isEmpty()) continue;
             $vals = NilaiPenjabaran::where('id_ngajar', $ng->uuid)->where('id_semester', $sem?->id)->get();
+            $belum = isset($belumKonfirmasi[$ng->uuid]);
             $map = [];
-            foreach ($vals as $v) { $map[$v->id_siswa][$v->id_komponen] = $v->nilai; }
-            $penjabaran[] = ['nama' => $ng->pelajaran?->nama, 'komponen' => $komp, 'nilai' => $map, 'kktp' => $ng->kktp];
+            // Belum dikonfirmasi: angka diganti "-" (komponen yg sudah diisi tetap terdaftar supaya
+            // terlihat masih menunggu konfirmasi, bukan hilang).
+            foreach ($vals as $v) { $map[$v->id_siswa][$v->id_komponen] = $belum ? '-' : $v->nilai; }
+            $penjabaran[] = ['nama' => $ng->pelajaran?->nama, 'komponen' => $komp, 'nilai' => $map, 'kktp' => $ng->kktp, 'belum_konfirmasi' => $belum];
         }
 
         // Ketidakhadiran per siswa.
@@ -160,6 +172,8 @@ class CetakRaporController extends Controller
             'fase'        => self::FASE[$kelas->tingkat] ?? '-',
             'ngajarMapel' => $ngajarMapel,
             'olah'        => $olah,
+            'belumKonfirmasi' => $belumKonfirmasi,
+            'ngajarBelumKonfirmasi' => $ngajars->filter(fn ($ng) => isset($belumKonfirmasi[$ng->uuid]))->values(),
             'ekskulRows'  => $ekskulRows,
             'kokurikuler' => $kokurikuler,
             'penjabaran'  => $penjabaran,
