@@ -8,7 +8,12 @@
     <form method="POST" action="{{ route('setting.fitur') }}" class="space-y-2.5 mt-5">
         @csrf
         @foreach($modulFitur as $kode => $meta)
-        @php $on = ($settings[\App\Support\ModulAktif::settingKey($kode)] ?? '1') === '1'; @endphp
+        @php
+            // Status ASLI modul (bukan tebakan "belum ada setting = aktif"): Kokurikuler & Arena
+            // Petualangan SD bawaannya NONAKTIF. Dulu saklarnya tampil "Aktif" sebelum pernah disimpan,
+            // lalu ikut menyala tanpa sengaja saat admin menekan Simpan Fitur (temuan 06-12-2026).
+            $on = \App\Support\ModulAktif::aktif($kode);
+        @endphp
         <div class="flex items-start justify-between gap-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 px-4 py-3"
              x-data="{ on: {{ $on ? 'true' : 'false' }} }">
             <div class="min-w-0 flex items-start gap-3">

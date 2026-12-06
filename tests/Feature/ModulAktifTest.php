@@ -82,6 +82,58 @@ class ModulAktifTest extends TestCase
         $this->assertSame('0', Setting::get(ModulAktif::settingKey('keuangan')));
     }
 
+    /** Posisi saklar (true = tampil Aktif) utk modul $kode di halaman Fitur. */
+    private function saklarTampil(string $html, string $kode): bool
+    {
+        $pos = strpos($html, 'name="'.$kode.'"');
+        $this->assertNotFalse($pos, "Saklar {$kode} tidak ada di halaman.");
+        preg_match_all('/x-data="\{ on: (true|false) \}"/', substr($html, 0, $pos), $m);
+
+        return end($m[1]) === 'true';
+    }
+
+    public function test_saklar_fitur_menampilkan_status_asli_sebelum_pernah_disimpan(): void
+    {
+        // Temuan 06-12-2026: belum ada baris setting → saklar Kokurikuler & Arena Petualangan SD
+        // tampil "Aktif" padahal modulnya NONAKTIF.
+        $admin = $this->admin();
+
+        foreach ([route('setting.index', ['tab' => 'fitur']), route('setting.roles')] as $url) {
+            $html = $this->actingAs($admin)->get($url)->assertOk()->getContent();
+
+            $this->assertFalse($this->saklarTampil($html, 'kokurikuler'), "Kokurikuler harus tampil Nonaktif di {$url}");
+            $this->assertFalse($this->saklarTampil($html, 'ludensa'), "Ludensa harus tampil Nonaktif di {$url}");
+            $this->assertTrue($this->saklarTampil($html, 'absensi'), "Modul bawaan-aktif tetap tampil Aktif di {$url}");
+        }
+
+        Setting::set(ModulAktif::settingKey('kokurikuler'), '1');
+        Setting::set(ModulAktif::settingKey('absensi'), '0');
+        $html = $this->actingAs($admin)->get(route('setting.index', ['tab' => 'fitur']))->assertOk()->getContent();
+        $this->assertTrue($this->saklarTampil($html, 'kokurikuler'));
+        $this->assertFalse($this->saklarTampil($html, 'absensi'));
+    }
+
+    public function test_simpan_fitur_tanpa_sentuh_kokurikuler_tidak_menyalakannya(): void
+    {
+        // Admin cuma mematikan Keuangan lalu Simpan. Form mengirim saklar yg TAMPIL menyala saja —
+        // jadi bentuk kiriman diambil dari halaman yg dirender, bukan dikarang.
+        $admin = $this->admin();
+        $html = $this->actingAs($admin)->get(route('setting.index', ['tab' => 'fitur']))->assertOk()->getContent();
+
+        $kirim = [];
+        foreach (ModulAktif::kodeValid() as $kode) {
+            if ($kode !== 'keuangan' && $this->saklarTampil($html, $kode)) {
+                $kirim[$kode] = '1';
+            }
+        }
+        $this->actingAs($admin)->post(route('setting.fitur'), $kirim)->assertRedirect();
+
+        $this->assertFalse(ModulAktif::aktif('keuangan'));
+        $this->assertFalse(ModulAktif::aktif('kokurikuler'), 'Kokurikuler tak boleh ikut menyala.');
+        $this->assertFalse(ModulAktif::aktif('ludensa'), 'Arena Petualangan SD tak boleh ikut menyala.');
+        $this->assertTrue(ModulAktif::aktif('absensi'));
+    }
+
     public function test_arena_petualangan_sd_bisa_diaktif_nonaktif_dari_pengaturan(): void
     {
         $this->assertArrayHasKey('ludensa', ModulAktif::semua());
