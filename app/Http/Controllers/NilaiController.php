@@ -623,7 +623,11 @@ class NilaiController extends Controller
             ->where('aktif', true)->orderBy('urutan')->get();
         $tupeAll = $materi->flatMap(fn ($m) => $m->tujuan);   // semua TP materi aktif
         $tupeText = $tupeAll->pluck('tupe', 'uuid');
-        $tupeList = $tupeAll->pluck('tupe')->filter()->values();   // utk dropdown deskripsi
+        // Dropdown deskripsi: teks TP UNIK (whitespace dirapikan hanya utk tampilan; data TP tak diubah).
+        // TP berteks sama di 2 materi dulu bikin key x-for kembar → Alpine gagal render, dropdown kosong.
+        $tupeList = $tupeAll->pluck('tupe')
+            ->map(fn ($t) => trim(preg_replace('/\s+/u', ' ', (string) $t) ?? (string) $t))
+            ->filter()->unique(null, true)->values();
 
         // ambil nilai
         $fmt = []; // [siswa][tupe] => nilai

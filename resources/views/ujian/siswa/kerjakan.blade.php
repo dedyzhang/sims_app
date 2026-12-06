@@ -28,9 +28,11 @@
         urlStatus: {{ Js::from(route('ujian.siswa.status', [$ujian, $attempt])) }},
         urlKeluar: {{ Js::from(route('ujian.siswa.keluar', [$ujian, $attempt])) }},
         urlSubmit: {{ Js::from(route('ujian.siswa.submit', [$ujian, $attempt])) }},
+        urlHasil: {{ Js::from(route('ujian.siswa.hasil', [$ujian, $attempt])) }},
         urlTerkunci: {{ Js::from(route('ujian.siswa.gate', $ujian)) }},
      })"
-     x-init="init()"
+     {{-- Sengaja TANPA x-init="init()": Alpine sudah memanggil init() otomatis. Dulu keduanya ada →
+          init() jalan 2x → hitung mundur & listener (kirim jawaban saat pindah tab/tutup) dobel. --}}
      @copy.prevent @cut.prevent @paste.prevent @contextmenu.prevent
 >
     {{-- Overlay: wajib layar penuh sebelum mulai (gesture langsung dari klik). Disembunyikan
@@ -339,6 +341,9 @@ function ujianKerjakan(cfg) {
         _sinkronDitolakValidasi: false,
         // Sinkron terakhir menjelang waktu habis sudah dikirim (lihat tickCountdown()).
         _flushAkhirDikirim: false,
+        // Sedang pindah ke hasil krn ujian ternyata sudah dikumpulkan (lihat pindahKeHasil()).
+        _pindahKeHasil: false,
+        _cekStatusJalan: false,
         // Kumpul otomatis (waktu habis) yg gagal: dicoba ulang dgn jeda bertingkat, BUKAN tiap
         // detik spt dulu (dulu: 1 HP sampai 201 kali "kumpul" dlm beberapa menit).
         _kumpulGagalBeruntun: 0,
@@ -462,6 +467,14 @@ function ujianKerjakan(cfg) {
                 if (Object.keys(this._dirtyQueue).length > 0) {
                     this.flushPendingAnswersBeacon();
                 }
+            });
+
+            // Halaman soal dipulihkan dari cache Back/Forward browser (bfcache) — mis. siswa menekan
+            // Back setelah Selesai (laporan FL 05-12-2026). Tanya status ke server SEKALI: sudah
+            // dikumpulkan → pindah ke hasil. Masih dikerjakan → lanjut spt biasa (state & jawaban
+            // yg belum terkirim di memori tetap utuh, makanya TIDAK reload).
+            window.addEventListener('pageshow', (e) => {
+                if (e.persisted) this.cekStatusSetelahKembali();
             });
 
             // Auto-unlock audio saat interaksi pertama siswa agar alarm berbunyi tanpa tertahan browser
@@ -697,6 +710,12 @@ function ujianKerjakan(cfg) {
                 // (422 validasi membawa `errors` — itu bukan penolakan final, cukup tak diulang kali ini.)
                 if (res && res.status === 422) {
                     const errData = await res.clone().json().catch(() => ({}));
+                    if (errData.sudah_dikumpulkan) {
+                        // Halaman soal lama (dibuka lagi lewat Back) — ujiannya sudah terkumpul.
+                        this._isSyncing = false;
+                        this.pindahKeHasil(errData.redirect);
+                        return;
+                    }
                     if (!errData.errors) {
                         this._sinkronDitutup = true;
                     } else {
@@ -847,6 +866,42 @@ function ujianKerjakan(cfg) {
                     batal: { text: 'Batal' },
                 },
             });
+        },
+        /**
+         * Ujian ini ternyata SUDAH dikumpulkan (halaman soal lama dibuka lagi lewat Back): hentikan
+         * semua timer & sinkron lalu pindah ke hasil dgn replace (tak menambah riwayat Back).
+         * Salinan jawaban di perangkat SENGAJA tak dihapus — dipakai lagi bila guru membuka ulang
+         * ujian ini utk siswa tsb.
+         */
+        pindahKeHasil(url) {
+            if (this._pindahKeHasil) return;
+            this._pindahKeHasil = true;
+            this._sinkronDitutup = true;
+            this.intentional = true; // keluar layar penuh di bawah bukan pelanggaran
+            clearInterval(this._timerHandle);
+            clearInterval(this._syncTimer);
+            clearInterval(this._statusHandle);
+            if (this._debounceTimer) clearTimeout(this._debounceTimer);
+            this.simpanStatus = 'Ujian ini sudah dikumpulkan';
+            if (document.fullscreenElement || document.webkitFullscreenElement) {
+                try { (document.exitFullscreen || document.webkitExitFullscreen)?.call(document); } catch (e) {}
+            }
+            window.location.replace(url || cfg.urlHasil);
+        },
+        /** Dipanggil saat halaman dipulihkan dari bfcache: 1 request ringan ke status. Gagal/offline → lanjut saja (server tetap menolak jawaban utk ujian yg sudah terkumpul). */
+        async cekStatusSetelahKembali() {
+            // Penjaga: cegah status ditanya berulang bila pageshow terpicu lagi sebelum jawaban datang.
+            if (this._cekStatusJalan) return;
+            this._cekStatusJalan = true;
+            try {
+                const res = await fetch(cfg.urlStatus, { headers: { 'Accept': 'application/json' }, cache: 'no-store' });
+                if (!res.ok) return;
+                const data = await res.json();
+                if (data && data.status && data.status !== 'in_progress') this.pindahKeHasil(cfg.urlHasil);
+            } catch (e) {
+            } finally {
+                this._cekStatusJalan = false;
+            }
         },
         /** Salinan jawaban di perangkat HANYA dihapus bila semuanya sudah masuk server (FL 01-12-2026). */
         hapusSimpananLokalBilaTersinkron() {
@@ -1010,7 +1065,9 @@ function ujianKerjakan(cfg) {
                 
                 if (res.redirected) { 
                     this.hapusSimpananLokalBilaTersinkron();
-                    window.location.href = res.url; 
+                    // replace (bukan href): halaman soal dibuang dari riwayat → tombol Back tak
+                    // bisa kembali ke soal setelah Selesai (laporan FL 05-12-2026).
+                    window.location.replace(res.url);
                     return; 
                 }
                 
@@ -1019,11 +1076,11 @@ function ujianKerjakan(cfg) {
                     try {
                         const data = await res.json();
                         if (data && data.redirect) {
-                            window.location.href = data.redirect;
+                            window.location.replace(data.redirect);
                             return;
                         }
                     } catch (err) {}
-                    window.location.href = cfg.urlTerkunci;
+                    window.location.replace(cfg.urlTerkunci);
                     return;
                 }
                 

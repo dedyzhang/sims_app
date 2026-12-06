@@ -3,10 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Models\Kelas;
+use App\Models\KokurikulerSiswa;
 use App\Models\Sekretaris;
+use App\Models\Semester;
 use App\Models\Siswa;
 use App\Support\TableSort;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 
 /**
  * Fitur Wali Kelas: akses data siswa kelasnya sendiri (biodata, reset password,
@@ -63,6 +66,61 @@ class WalikelasController extends Controller
     {
         $this->siswaSaya($uuid);
         return app(SiswaController::class)->resetOrangtua($uuid);
+    }
+
+    /**
+     * Kokurikuler (FL 04-12-2026): wali kelas mengisi deskripsi kokurikuler tiap siswa kelasnya
+     * utk SEMESTER AKTIF (semester yg juga dipakai Cetak Rapor). Rute dijaga modul:kokurikuler.
+     */
+    public function kokurikulerIndex()
+    {
+        $kelas = $this->kelasSaya();
+        $semester = Semester::aktif();
+        $siswas = Siswa::where('id_kelas', $kelas->uuid)->orderBy('nama')->get(['uuid', 'nama', 'nis']);
+        $deskripsi = $semester
+            ? KokurikulerSiswa::where('id_semester', $semester->id)->whereIn('id_siswa', $siswas->pluck('uuid'))->pluck('deskripsi', 'id_siswa')
+            : collect();
+
+        return view('walikelas.kokurikuler', compact('kelas', 'semester', 'siswas', 'deskripsi'));
+    }
+
+    public function kokurikulerSimpan(Request $request)
+    {
+        $kelas = $this->kelasSaya();
+        $semester = Semester::aktif();
+        if (! $semester) {
+            return back()->with('error', 'Belum ada semester aktif — hubungi admin untuk mengaktifkan semester.');
+        }
+
+        $data = $request->validate([
+            'deskripsi'   => 'nullable|array',
+            'deskripsi.*' => 'nullable|string|max:1000',
+        ], [
+            'deskripsi.*.max' => 'Deskripsi kokurikuler maksimal 1.000 karakter per siswa.',
+        ]);
+
+        // Hanya siswa kelas ini — id siswa kelas lain yg ikut terkirim diabaikan diam-diam.
+        $siswaKelas = Siswa::where('id_kelas', $kelas->uuid)->pluck('uuid')->flip();
+        $sekarang = now();
+        $baris = [];
+        foreach ($data['deskripsi'] ?? [] as $idSiswa => $teks) {
+            if (! $siswaKelas->has($idSiswa)) {
+                continue;
+            }
+            $teks = trim((string) $teks);
+            $baris[] = [
+                'uuid' => (string) Str::uuid(), 'id_siswa' => $idSiswa, 'id_semester' => $semester->id,
+                'deskripsi' => $teks === '' ? null : $teks, 'diisi_oleh' => auth()->user()->uuid,
+                'created_at' => $sekarang, 'updated_at' => $sekarang,
+            ];
+        }
+
+        // Satu query utk seluruh kelas (bukan 1 query per siswa).
+        if ($baris !== []) {
+            KokurikulerSiswa::upsert($baris, ['id_siswa', 'id_semester'], ['deskripsi', 'diisi_oleh', 'updated_at']);
+        }
+
+        return back()->with('success', 'Deskripsi kokurikuler semester ' . $semester->semester . ' (' . $semester->tahun . ') tersimpan.');
     }
 
     public function sekretarisForm()

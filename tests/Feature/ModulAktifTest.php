@@ -43,6 +43,11 @@ class ModulAktifTest extends TestCase
             if ($kode === 'ludensa') {
                 continue;
             }
+            // 'kokurikuler' juga sengaja default NONAKTIF (FL 04-12-2026) — begitu ON, bagiannya
+            // muncul di rapor semua kelas. Lihat KokurikulerTest.
+            if ($kode === 'kokurikuler') {
+                continue;
+            }
             $this->assertTrue(ModulAktif::aktif($kode), "Modul {$kode} harus aktif by default");
         }
     }

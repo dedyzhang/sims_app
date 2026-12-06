@@ -981,6 +981,11 @@ Route::middleware(['auth', EnsureFaceRegistered::class])->group(function () {
         Route::post('/siswa/{siswa}/reset-ortu', [WalikelasController::class, 'resetOrangtua'])->name('siswa.resetOrtu');
         Route::get('/sekretaris', [WalikelasController::class, 'sekretarisForm'])->name('sekretaris.form');
         Route::post('/sekretaris', [WalikelasController::class, 'sekretarisStore'])->name('sekretaris.store');
+        // Kokurikuler (FL 04-12-2026): deskripsi per siswa per semester aktif → tercetak di rapor.
+        Route::middleware('modul:kokurikuler')->group(function () {
+            Route::get('/kokurikuler', [WalikelasController::class, 'kokurikulerIndex'])->name('kokurikuler.index');
+            Route::post('/kokurikuler', [WalikelasController::class, 'kokurikulerSimpan'])->name('kokurikuler.simpan');
+        });
                 Route::get('/nilai', [NilaiController::class, 'walikelasNilaiIndex'])->name('nilai.index');
         Route::get('/ruang-kelas', [WalikelasController::class, 'ruangKelasIndex'])->name('ruang_kelas.index');
         Route::get('/ruang-kelas/{classroom:class_code}', [WalikelasController::class, 'ruangKelasShow'])->name('ruang_kelas.show');

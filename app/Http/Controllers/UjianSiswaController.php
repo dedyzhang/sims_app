@@ -442,7 +442,7 @@ class UjianSiswaController extends Controller implements HasMiddleware
             $this->pastikanMilikSiswa($request, $attempt);
 
             if ($attempt->isLocked()) {
-                return view('ujian.siswa.terkunci', compact('ujian', 'attempt'));
+                return self::tanpaCacheBrowser(response()->view('ujian.siswa.terkunci', compact('ujian', 'attempt')));
             }
             if ($attempt->status !== UjianAttempt::STATUS_IN_PROGRESS) {
                 if ($request->wantsJson()) { return response()->json(['redirect' => route('ujian.siswa.hasil', [$ujian, $attempt])]); } return redirect()->route('ujian.siswa.hasil', [$ujian, $attempt]);
@@ -496,9 +496,11 @@ class UjianSiswaController extends Controller implements HasMiddleware
                     return $item;
                 });
 
-            return view('ujian.siswa.kerjakan', [
+            // no-store: tombol Back browser WAJIB bertanya ke server (yg mengalihkan ke hasil bila
+            // sudah dikumpulkan), bukan menampilkan salinan lama halaman soal (laporan FL 05-12-2026).
+            return self::tanpaCacheBrowser(response()->view('ujian.siswa.kerjakan', [
                 'ujian' => $ujian, 'attempt' => $attempt, 'soalTampil' => $soalTampil, 'jawabanTersimpan' => $jawabanTersimpan,
-            ]);
+            ]));
         });
     }
 
@@ -524,7 +526,9 @@ class UjianSiswaController extends Controller implements HasMiddleware
         return $this->retryOnDbBusy(function () use ($request, $ujian, $attempt) {
             $this->pastikanMilikSiswa($request, $attempt);
             abort_if($attempt->isLocked(), 403, 'Ujian terkunci — hubungi guru/panitia untuk membuka kembali.');
-            abort_unless($attempt->status === UjianAttempt::STATUS_IN_PROGRESS, 422, 'Ujian ini sudah dikumpulkan.');
+            if ($attempt->status !== UjianAttempt::STATUS_IN_PROGRESS) {
+                return self::tolakSudahDikumpulkan($ujian, $attempt);
+            }
             abort_if($attempt->isExpired(), 422, 'Waktu ujian sudah habis.');
 
             $data = $request->validate([
@@ -565,7 +569,9 @@ class UjianSiswaController extends Controller implements HasMiddleware
         return $this->retryOnDbBusy(function () use ($request, $ujian, $attempt) {
             $this->pastikanMilikSiswa($request, $attempt);
             abort_if($attempt->isLocked(), 403, 'Ujian terkunci — hubungi guru/panitia untuk membuka kembali.');
-            abort_unless($attempt->status === UjianAttempt::STATUS_IN_PROGRESS, 422, 'Ujian ini sudah dikumpulkan.');
+            if ($attempt->status !== UjianAttempt::STATUS_IN_PROGRESS) {
+                return self::tolakSudahDikumpulkan($ujian, $attempt);
+            }
             abort_if($attempt->isExpired(), 422, 'Waktu ujian sudah habis.');
 
             $validated = $request->validate([
@@ -744,6 +750,36 @@ class UjianSiswaController extends Controller implements HasMiddleware
 
             return view('ujian.siswa.hasil', compact('ujian', 'attempt', 'soalList', 'jawabanBySoal'));
         });
+    }
+
+    /**
+     * Header "jangan disimpan" utk halaman soal: tanpa ini (bawaan Laravel `no-cache, private`)
+     * tombol Back browser boleh menampilkan salinan lama halaman soal TANPA bertanya ke server,
+     * sehingga siswa yg sudah menekan Selesai melihat soal lagi & bisa mengklik jawaban
+     * (laporan FL 05-12-2026 — jawabannya tetap ditolak server, tapi membingungkan).
+     */
+    private static function tanpaCacheBrowser(\Symfony\Component\HttpFoundation\Response $response): \Symfony\Component\HttpFoundation\Response
+    {
+        $response->headers->set('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0, private');
+        $response->headers->set('Pragma', 'no-cache');
+        $response->headers->set('Expires', '0');
+
+        return $response;
+    }
+
+    /**
+     * Jawaban dikirim utk ujian yg SUDAH dikumpulkan (mis. dari halaman soal lama yg dibuka lagi
+     * lewat tombol Back). Tetap 422 & tetap TIDAK disimpan spt sebelumnya; bedanya kini membawa
+     * alamat hasil supaya halaman lama itu langsung pindah ke hasil, bukan diam2 menampilkan
+     * "Tersimpan di perangkat" seolah jawaban baru masih berlaku.
+     */
+    private static function tolakSudahDikumpulkan(Ujian $ujian, UjianAttempt $attempt): \Illuminate\Http\JsonResponse
+    {
+        return response()->json([
+            'message'           => 'Ujian ini sudah dikumpulkan.',
+            'sudah_dikumpulkan' => true,
+            'redirect'          => route('ujian.siswa.hasil', [$ujian, $attempt]),
+        ], 422);
     }
 
     private function pastikanMilikSiswa(Request $request, UjianAttempt $attempt): void

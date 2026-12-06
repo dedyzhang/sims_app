@@ -980,6 +980,9 @@
                             ? ['poin.siswa.index', ['poin.siswa.*'], 'shield-alert', 'Poin Siswa Kelas']
                             : ['p3.siswa.index', ['p3.siswa.*'], 'shield-alert', 'P3 Siswa Kelas'];
                     }
+                    if ($modulOn('kokurikuler')) {
+                        $walikelasItems[] = ['walikelas.kokurikuler.index', ['walikelas.kokurikuler.*'], 'clipboard-list', 'Kokurikuler'];
+                    }
                     if ($modulOn('akademik') && \App\Models\Setting::get('walikelas_lihat_nilai', '0') === '1') {
                         $walikelasItems[] = ['walikelas.nilai.index', ['walikelas.nilai.*'], 'graduation-cap', 'Nilai Kelas Saya'];
                     }

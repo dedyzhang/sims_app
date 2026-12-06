@@ -26,6 +26,11 @@ class ModulAktif
                 'deskripsi' => 'Ruang kelas, jadwal, penilaian, rapor, perangkat ajar, dan ekskul.',
                 'ikon' => 'book-open',
             ],
+            'kokurikuler' => [
+                'label' => 'Kokurikuler',
+                'deskripsi' => 'Wali kelas mengisi deskripsi kokurikuler tiap siswa per semester (menu Wali Kelas → Kokurikuler); tercetak di rapor sebelum tanda tangan. Bawaan nonaktif.',
+                'ikon' => 'clipboard-list',
+            ],
             'asisten_guru' => [
                 'label' => 'Asisten Guru',
                 'deskripsi' => 'Nalar Guru, generator soal, RPM Learning, rangkuman, dan draft feedback.',
@@ -156,6 +161,12 @@ class ModulAktif
         // route tak pernah muncul secara tak sengaja; sekolah yang sudah pasang
         // paketnya tetap bisa menyalakan manual lewat Setting.
         if ($kode === 'ludensa') {
+            return Setting::get(self::settingKey($kode), '0') === '1';
+        }
+
+        // Kokurikuler (FL 04-12-2026) bawaan NONAKTIF: begitu ON, bagian "Kokurikuler" muncul di
+        // rapor SEMUA kelas — jangan sampai muncul kosong begitu saja setelah upload.
+        if ($kode === 'kokurikuler') {
             return Setting::get(self::settingKey($kode), '0') === '1';
         }
 

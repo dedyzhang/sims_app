@@ -229,8 +229,8 @@
             <?php return ob_get_clean();
         };
 
-        // Blok Ekstrakurikuler + Ketidakhadiran + Keputusan + Tanda tangan.
-        $blokEkskulTtd = function ($siswa) use ($ekskulRows, $absensi, $sem, $kota, $tanggal, $walikelas, $kepala, $nikKepala, $sekolah, $ttdWalikelas, $ttdKepala, $capSekolah) {
+        // Blok Ekstrakurikuler + Ketidakhadiran + Keputusan + Kokurikuler + Tanda tangan.
+        $blokEkskulTtd = function ($siswa) use ($ekskulRows, $absensi, $sem, $kota, $tanggal, $walikelas, $kepala, $nikKepala, $sekolah, $ttdWalikelas, $ttdKepala, $capSekolah, $kokurikuler) {
             $eksS = $ekskulRows[$siswa->uuid] ?? [];
             $absS = $absensi[$siswa->uuid] ?? [];
             ob_start(); ?>
@@ -257,6 +257,13 @@
                 <p class="m-0 mt-1">Naik / Tinggal di kelas <span class="ln"></span></p>
                 <p class="m-0 mt-1" style="font-style:italic">*) Coret yang tidak perlu</p>
             </div>
+            <?php endif; ?>
+
+            <?php if ($kokurikuler !== null): /* modul Kokurikuler ON (FL 04-12-2026) — tepat sebelum tanda tangan */ ?>
+            <div class="sub-h">Kokurikuler</div>
+            <table class="mini"><tbody>
+                <tr style="height:42px"><td style="white-space:pre-line; vertical-align:top"><?= e($kokurikuler[$siswa->uuid] ?? '') ?></td></tr>
+            </tbody></table>
             <?php endif; ?>
 
             <div class="fill"></div>

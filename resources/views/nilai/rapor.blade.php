@@ -172,7 +172,7 @@
                     <label class="form-label">Tujuan Pembelajaran</label>
                     <select x-model="deskTp" class="form-select">
                         <option value="">— pilih TP —</option>
-                        <template x-for="tp in tupeList" :key="tp"><option :value="tp" x-text="tp"></option></template>
+                        <template x-for="(tp, i) in tupeList" :key="i"><option :value="tp" x-text="tp"></option></template>
                     </select>
                     <p x-show="!tupeList.length" class="text-xs text-amber-600 mt-1">Belum ada TP. Pakai mode "Ketik sendiri".</p>
                 </div>

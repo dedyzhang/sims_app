@@ -142,6 +142,12 @@ class CetakRaporController extends Controller
             ?: ($kepalaGuru?->tanda_tangan ? $this->signatureUrl($kepalaGuru->tanda_tangan) : null);
         $capSekolah = $this->signatureUrl(Setting::get('cap_sekolah'));
 
+        // Kokurikuler (FL 04-12-2026): null = modul OFF → bagiannya tak dicetak sama sekali.
+        // Satu query utk semua siswa yg dicetak, hanya semester yg sama dgn rapor ini.
+        $kokurikuler = \App\Support\ModulAktif::aktif('kokurikuler')
+            ? \App\Models\KokurikulerSiswa::where('id_semester', $sem?->id)->whereIn('id_siswa', $siswas->pluck('uuid'))->pluck('deskripsi', 'id_siswa')->all()
+            : null;
+
         $walikelasGuru = $kelas->walikelas?->guru;
         $ttdWalikelas = ($walikelasGuru?->tanda_tangan ? $this->signatureUrl($walikelasGuru->tanda_tangan) : null)
             ?: $this->signatureUrl(Setting::get('ttd_walikelas_' . $kelas->uuid))
@@ -155,6 +161,7 @@ class CetakRaporController extends Controller
             'ngajarMapel' => $ngajarMapel,
             'olah'        => $olah,
             'ekskulRows'  => $ekskulRows,
+            'kokurikuler' => $kokurikuler,
             'penjabaran'  => $penjabaran,
             'absensi'     => $absensi,
             'sekolah'     => $sekolah,
