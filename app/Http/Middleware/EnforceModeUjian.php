@@ -25,6 +25,10 @@ class EnforceModeUjian
         'logout',
         'login',
         'login.post',
+        // Halaman jembatan login aplikasi Android (FL 07-12-2026): browser ujian di HP yg dipakai
+        // bergantian harus bisa menukar kode login siswa lain. Setelah masuk tetap ke /ujian/saya.
+        'mobile.auth.continue',
+        'mobile.auth.confirm',
     ];
 
     public function handle(Request $request, Closure $next): Response

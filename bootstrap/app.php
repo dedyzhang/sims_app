@@ -17,6 +17,8 @@ use Illuminate\Http\Request;
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
         web: __DIR__.'/../routes/web.php',
+        // Pintu login aplikasi Android (/api/mobile/auth/*) — FL 07-12-2026.
+        api: __DIR__.'/../routes/api.php',
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
     )
@@ -28,6 +30,10 @@ return Application::configure(basePath: dirname(__DIR__))
         // Gerbang fcm-token (FL 03-12-2026): APK Android mengirimnya di SETIAP halaman — saat Mode
         // Ujian / toggle "Pendaftaran HP" OFF ditolak di sini, SEBELUM sesi & cek login dibuka.
         $middleware->prepend(\App\Http\Middleware\TolakFcmTokenDini::class);
+
+        // /api/mobile/* (APK Android) selalu dijawab JSON — tak pernah redirect 3xx, termasuk
+        // validasi gagal, rate limit, 404/405. Cuma cek path utk request lain (tanpa query).
+        $middleware->prepend(\App\Http\Middleware\PaksaJsonApiMobile::class);
 
         // Kiosk absensi: bebaskan CSRF untuk endpoint presensi live (karena diproteksi EnsureKioskOrPermission / token _kiosk dan agar kios berjalan nonstop tanpa terkena 419 Page Expired).
         $middleware->validateCsrfTokens(except: [

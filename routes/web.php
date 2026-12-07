@@ -33,6 +33,7 @@ use App\Http\Controllers\JadwalController;
 use App\Http\Controllers\KaihController;
 use App\Http\Controllers\KelasController;
 use App\Http\Controllers\LoginController;
+use App\Http\Controllers\MobileAuthController;
 use App\Http\Controllers\NilaiController;
 use App\Http\Controllers\PelajaranController;
 use App\Http\Controllers\PanduanController;
@@ -115,6 +116,11 @@ Route::middleware('guest')->group(function () {
 });
 // Throttle: PIN cuma 6 digit, tanpa throttle gampang di-brute force.
 Route::post('/login/pin', [LoginController::class, 'loginPin'])->middleware('throttle:login')->name('login.pin');
+// Login aplikasi Android (FL 07-12-2026): halaman jembatan yg menukar kode sekali pakai dari
+// POST /api/mobile/auth/login (kode di #fragment, tak terkirim ke server) jadi sesi web.
+// Sengaja DI LUAR grup 'guest': HP yg dipakai bergantian tetap bisa pindah akun.
+Route::get('/mobile/auth/continue', [MobileAuthController::class, 'lanjut'])->name('mobile.auth.continue');
+Route::post('/mobile/auth/continue', [MobileAuthController::class, 'tukarKode'])->middleware('throttle:mobile-tukar-kode')->name('mobile.auth.confirm');
 // Fallback untuk stale/direct link dari browser lama. Route resmi bernama `logout`
 // tetap POST agar tombol UI memakai CSRF dan tidak menghasilkan GET 405.
 Route::get('/logout', [LoginController::class, 'logoutFallback']);

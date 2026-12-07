@@ -48,3 +48,9 @@ Schedule::call(static fn () => \App\Models\Langganan::sinkronkanStatusKadaluarsa
     ->dailyAt('00:05')
     ->name('langganan.sinkronkan-status')
     ->withoutOverlapping();
+
+// Login aplikasi Android: buang kode login sekali pakai & token biometrik yg sudah kedaluwarsa /
+// dicabut. Sekali sehari (dini hari) — cukup 1 DELETE per tabel, bukan per request/menit.
+Schedule::command('model:prune', [
+    '--model' => [\App\Models\MobileLoginCode::class, \App\Models\MobileBiometricToken::class],
+])->dailyAt('02:30')->withoutOverlapping();

@@ -74,6 +74,33 @@ class AppServiceProvider extends ServiceProvider
             );
         });
 
+        // Login aplikasi Android (/api/mobile/auth/*, FL 07-12-2026) — selain limiter 'login' di atas
+        // (counter per kredensial+IP yg SAMA dgn web), ada batas per IP. Longgar & hanya menghitung
+        // percobaan GAGAL: ratusan siswa satu WiFi (1 IP) yg login benar tak pernah kena.
+        RateLimiter::for('mobile-login-ip', function (Request $request) {
+            return Limit::perMinute(60)->by('mobile-login-ip|'.$request->ip())
+                ->after(fn () => (bool) request()->attributes->get('login_kredensial_salah'))
+                ->response(fn (Request $request, array $headers) => response()->json(
+                    ['message' => 'Terlalu banyak percobaan login dari jaringan ini. Coba lagi sebentar lagi.'], 429, $headers
+                ));
+        });
+        RateLimiter::for('mobile-biometric', function (Request $request) {
+            return Limit::perMinute(30)->by('mobile-biometric|'.$request->ip())
+                ->after(fn () => (bool) request()->attributes->get('biometrik_gagal'))
+                ->response(fn (Request $request, array $headers) => response()->json(
+                    ['message' => 'Terlalu banyak percobaan login biometrik. Coba lagi sebentar lagi.'], 429, $headers
+                ));
+        });
+        // Penukaran kode di /mobile/auth/continue: kode 64 karakter acak mustahil ditebak; batas ini
+        // cuma meredam iseng. Hanya kode SALAH/kedaluwarsa yg dihitung (1 IP sekolah tetap aman).
+        RateLimiter::for('mobile-tukar-kode', function (Request $request) {
+            return Limit::perMinute(30)->by('mobile-tukar-kode|'.$request->ip())
+                ->after(fn () => (bool) request()->attributes->get('kode_login_gagal'))
+                ->response(fn (Request $request, array $headers) => response()->json(
+                    ['message' => 'Terlalu banyak percobaan. Silakan login ulang dari aplikasi sebentar lagi.'], 429, $headers
+                ));
+        });
+
         // WebAuthn: samakan Relying Party ID dengan host yang sedang diakses
         // (localhost saat dev, atau domain tunnel HTTPS saat uji dari HP). Tanpa ini
         // server memvalidasi RP ID = host APP_URL (localhost), sehingga pendaftaran
