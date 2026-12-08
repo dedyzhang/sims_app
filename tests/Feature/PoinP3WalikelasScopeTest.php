@@ -14,12 +14,14 @@ use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
 /**
- * Regresi: user yang PUNYA DUA peran sekaligus (kesiswaan + wali kelas) sebelumnya melihat
- * SEMUA siswa se-sekolah di halaman "Poin Siswa Kelas"/"P3 Siswa Kelas" (menu Wali Kelas),
- * karena PoinController/P3Controller mengutamakan izin manage_disiplin (kesiswaan) di atas
- * status wali kelasnya sendiri. Wali kelas dgn peran lain harus tetap melihat kelasnya SAJA,
- * sama seperti wali kelas lain — akses "semua siswa" tetap ada, tapi lewat menu Poin & Aturan
- * (bukan menu Wali Kelas) untuk user yang BUKAN wali kelas.
+ * User yang PUNYA DUA peran sekaligus (kesiswaan + wali kelas). Kedua menu membuka route yg
+ * sama (poin.siswa.index / p3.siswa.index), dibedakan lewat param ?lingkup=kelas:
+ * - menu Wali Kelas "Poin/P3 Siswa Kelas" (?lingkup=kelas) → kelasnya SAJA (regresi lama:
+ *   dulu menu ini malah menampilkan semua siswa);
+ * - menu Poin & Aturan / P3 Kedisiplinan "Poin/P3 Siswa" (tanpa param) → SEMUA siswa
+ *   (permintaan FL 08-12-2026: "jika sudah diberi akses, maka bisa melihat seluruh siswa";
+ *   sebelumnya terkunci ke kelasnya karena status wali kelas didahulukan).
+ * Wali kelas TANPA izin manage_disiplin tetap kelasnya saja, apa pun param URL-nya.
  */
 class PoinP3WalikelasScopeTest extends TestCase
 {
@@ -44,7 +46,7 @@ class PoinP3WalikelasScopeTest extends TestCase
         return $user;
     }
 
-    public function test_poin_siswa_index_wali_kelas_kesiswaan_hanya_lihat_kelasnya(): void
+    public function test_poin_kesiswaan_wali_kelas_menu_poin_lihat_semua_menu_wali_hanya_kelasnya(): void
     {
         $kelasSaya = Kelas::create(['tingkat' => 7, 'kelas' => 'G']);
         $kelasLain = Kelas::create(['tingkat' => 7, 'kelas' => 'H']);
@@ -53,15 +55,26 @@ class PoinP3WalikelasScopeTest extends TestCase
         $siswaSaya = Siswa::create(['nama' => 'Siswa Kelas Saya Poin', 'nis' => 'POIN001', 'jk' => 'L', 'id_kelas' => $kelasSaya->uuid]);
         $siswaLain = Siswa::create(['nama' => 'Siswa Kelas Lain Poin', 'nis' => 'POIN002', 'jk' => 'P', 'id_kelas' => $kelasLain->uuid]);
 
-        $response = $this->actingAs($user)->get(route('poin.siswa.index'))->assertOk();
-        $response->assertSee('Siswa Kelas Saya Poin');
-        $response->assertDontSee('Siswa Kelas Lain Poin');
+        // Menu Poin & Aturan → "Poin Siswa": seluruh siswa.
+        $semua = $this->actingAs($user)->get(route('poin.siswa.index'))->assertOk();
+        $semua->assertSee('Siswa Kelas Saya Poin');
+        $semua->assertSee('Siswa Kelas Lain Poin');
 
+        // Menu Wali Kelas → "Poin Siswa Kelas": kelasnya saja, termasuk saat mencari.
+        $kelas = $this->actingAs($user)->get(route('poin.siswa.index', ['lingkup' => 'kelas']))->assertOk();
+        $kelas->assertSee('Siswa Kelas Saya Poin');
+        $kelas->assertDontSee('Siswa Kelas Lain Poin');
+        $kelas->assertSee('name="lingkup" value="kelas"', false);
+        $this->actingAs($user)->get(route('poin.siswa.index', ['lingkup' => 'kelas', 'search' => 'Poin']))
+            ->assertOk()->assertSee('Siswa Kelas Saya Poin')->assertDontSee('Siswa Kelas Lain Poin');
+
+        // Detail & cetak: punya izin kelola → siswa kelas lain pun boleh.
         $this->actingAs($user)->get(route('poin.siswa.show', $siswaSaya))->assertOk();
-        $this->actingAs($user)->get(route('poin.siswa.show', $siswaLain))->assertForbidden();
+        $this->actingAs($user)->get(route('poin.siswa.show', $siswaLain))->assertOk();
+        $this->actingAs($user)->get(route('poin.siswa.print', $siswaLain))->assertOk();
     }
 
-    public function test_p3_siswa_index_wali_kelas_kesiswaan_hanya_lihat_kelasnya(): void
+    public function test_p3_kesiswaan_wali_kelas_menu_p3_lihat_semua_menu_wali_hanya_kelasnya(): void
     {
         $kelasSaya = Kelas::create(['tingkat' => 8, 'kelas' => 'G']);
         $kelasLain = Kelas::create(['tingkat' => 8, 'kelas' => 'H']);
@@ -70,12 +83,51 @@ class PoinP3WalikelasScopeTest extends TestCase
         $siswaSaya = Siswa::create(['nama' => 'Siswa Kelas Saya P3', 'nis' => 'P3001', 'jk' => 'L', 'id_kelas' => $kelasSaya->uuid]);
         $siswaLain = Siswa::create(['nama' => 'Siswa Kelas Lain P3', 'nis' => 'P3002', 'jk' => 'P', 'id_kelas' => $kelasLain->uuid]);
 
-        $response = $this->actingAs($user)->get(route('p3.siswa.index'))->assertOk();
-        $response->assertSee('Siswa Kelas Saya P3');
-        $response->assertDontSee('Siswa Kelas Lain P3');
+        $semua = $this->actingAs($user)->get(route('p3.siswa.index'))->assertOk();
+        $semua->assertSee('Siswa Kelas Saya P3');
+        $semua->assertSee('Siswa Kelas Lain P3');
+
+        $kelas = $this->actingAs($user)->get(route('p3.siswa.index', ['lingkup' => 'kelas']))->assertOk();
+        $kelas->assertSee('Siswa Kelas Saya P3');
+        $kelas->assertDontSee('Siswa Kelas Lain P3');
+        $kelas->assertSee('name="lingkup" value="kelas"', false);
 
         $this->actingAs($user)->get(route('p3.siswa.show', $siswaSaya))->assertOk();
-        $this->actingAs($user)->get(route('p3.siswa.show', $siswaLain))->assertForbidden();
+        $this->actingAs($user)->get(route('p3.siswa.show', $siswaLain))->assertOk();
+    }
+
+    /** Wali kelas TANPA izin manage_disiplin tak bisa memperluas cakupan dgn membuang ?lingkup=kelas. */
+    public function test_wali_kelas_biasa_tetap_kelasnya_saja_walau_tanpa_param_lingkup(): void
+    {
+        $kelasSaya = Kelas::create(['tingkat' => 9, 'kelas' => 'G']);
+        $kelasLain = Kelas::create(['tingkat' => 9, 'kelas' => 'H']);
+        $user = $this->waliKelasGuru($kelasSaya);
+
+        Siswa::create(['nama' => 'Siswa Wali Biasa Saya', 'nis' => 'WB001', 'jk' => 'L', 'id_kelas' => $kelasSaya->uuid]);
+        $siswaLain = Siswa::create(['nama' => 'Siswa Wali Biasa Lain', 'nis' => 'WB002', 'jk' => 'P', 'id_kelas' => $kelasLain->uuid]);
+
+        foreach (['poin', 'p3'] as $modul) {
+            foreach ([[], ['lingkup' => 'kelas'], ['lingkup' => 'semua']] as $param) {
+                $this->actingAs($user)->get(route($modul.'.siswa.index', $param))->assertOk()
+                    ->assertSee('Siswa Wali Biasa Saya')->assertDontSee('Siswa Wali Biasa Lain');
+            }
+            $this->actingAs($user)->get(route($modul.'.siswa.show', $siswaLain))->assertForbidden();
+        }
+        $this->actingAs($user)->get(route('poin.siswa.print', $siswaLain))->assertForbidden();
+    }
+
+    /** Link menu: Wali Kelas membawa ?lingkup=kelas, menu Poin & Aturan tidak. */
+    public function test_menu_wali_kelas_membawa_lingkup_kelas_menu_disiplin_tidak(): void
+    {
+        $kelas = Kelas::create(['tingkat' => 7, 'kelas' => 'K']);
+        $user = $this->dualRoleWalikelas($kelas);
+
+        foreach (['p3', 'poin'] as $jenis) {
+            \App\Models\Setting::set('jenis_aturan', $jenis);
+            $html = $this->actingAs($user)->get(route('dashboard'))->getContent();
+            $this->assertStringContainsString('href="'.route($jenis.'.siswa.index', ['lingkup' => 'kelas']).'"', $html, "Menu Wali Kelas ($jenis)");
+            $this->assertStringContainsString('href="'.route($jenis.'.siswa.index').'"', $html, "Menu disiplin ($jenis) tanpa param");
+        }
     }
 
     public function test_kesiswaan_murni_tanpa_wali_kelas_tetap_lihat_semua_siswa(): void

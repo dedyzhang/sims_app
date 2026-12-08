@@ -528,9 +528,13 @@ class NilaiController extends Controller
             $skor[$r->id_komponen][$r->id_siswa] = $r->nilai;
         }
 
+        // Komponen yg ikut Jumlah & Rata-rata DI HALAMAN INI (dipilih admin di Pengaturan).
+        // Rapor tidak memakai pilihan ini — di rapor tetap semua komponen (CetakRaporController).
+        $komponenHitung = $komponen->where('dihitung', true)->values();
+
         $kktp = $ngajar->kktp;
         $terkunci = $this->terkunci($ngajar);
-        return view('nilai.penjabaran', compact('ngajar', 'komponen', 'siswas', 'skor', 'sem', 'kktp', 'terkunci', 'readOnly'));
+        return view('nilai.penjabaran', compact('ngajar', 'komponen', 'komponenHitung', 'siswas', 'skor', 'sem', 'kktp', 'terkunci', 'readOnly'));
     }
 
     public function penjabaranCell(Request $request, string $uuid)

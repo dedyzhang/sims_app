@@ -185,7 +185,9 @@ class CetakRaporController extends Controller
             'ttdKepala'   => $ttdKepala,
             'capSekolah'  => $capSekolah,
             'ttdWalikelas' => $ttdWalikelas,
-            'tanggal'     => Carbon::now()->locale('id')->translatedFormat('d F Y'),
+            // Tanggal rapor dari Pengaturan (tab Penilaian); kosong/tak valid → hari ini.
+            'tanggal'     => rescue(fn () => Carbon::parse(Setting::get('tanggal_rapor') ?: 'now'), Carbon::now(), false)
+                ->locale('id')->translatedFormat('d F Y'),
             // Kop surat dapat diatur admin (upload logo, teks, backdrop)
             'kopLogoKiri'  => $this->kopImg('kop_logo_kiri', 'img/tutwuri.png'),
             'kopLogoKanan' => $this->kopImg('kop_logo_kanan', 'img/maitreyawira_square.png'),

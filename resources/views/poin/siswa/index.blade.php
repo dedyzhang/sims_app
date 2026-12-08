@@ -20,13 +20,15 @@
     <form method="GET" class="card p-4 flex flex-wrap gap-2">
         @if(request('sort'))<input type="hidden" name="sort" value="{{ request('sort') }}">@endif
         @if(request('dir'))<input type="hidden" name="dir" value="{{ request('dir') }}">@endif
+        {{-- Menu Wali Kelas (?lingkup=kelas): pencarian tetap di kelas sendiri. --}}
+        @if(request('lingkup') === 'kelas')<input type="hidden" name="lingkup" value="kelas">@endif
         <div class="relative flex-1 min-w-48">
             <i data-lucide="search" class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400"></i>
             <input type="text" name="search" value="{{ request('search') }}" placeholder="Cari nama atau NIS..." class="form-input pl-9 py-2 text-sm">
         </div>
         <button type="submit" class="px-4 py-2 rounded-xl text-sm font-medium border border-slate-200 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition">Cari</button>
         @if(request('search'))
-        <a href="{{ route('poin.siswa.index') }}" class="px-4 py-2 rounded-xl text-sm text-slate-500 hover:text-slate-700 transition">Reset</a>
+        <a href="{{ route('poin.siswa.index', request('lingkup') === 'kelas' ? ['lingkup' => 'kelas'] : []) }}" class="px-4 py-2 rounded-xl text-sm text-slate-500 hover:text-slate-700 transition">Reset</a>
         @endif
     </form>
 

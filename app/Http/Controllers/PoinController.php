@@ -43,15 +43,35 @@ class PoinController extends Controller
         return $this->bisaKelola() || $this->isWalikelas();
     }
 
-    /**
-     * User yang JUGA wali kelas (walau punya izin manage_disiplin lewat peran lain, mis.
-     * kesiswaan) tetap dibatasi ke kelasnya sendiri di sini — supaya "Poin Siswa Kelas" di
-     * menu Wali Kelas selalu tampil sama utk semua wali kelas, tidak berubah jadi lihat
-     * semua siswa hanya karena kebetulan yg login juga kesiswaan.
-     */
     private function isWalikelas(): bool
     {
         return (bool) auth()->user()->guru?->walikelas;
+    }
+
+    /**
+     * Halaman ringkasan dibatasi ke kelas sendiri?
+     * - Wali kelas TANPA izin manage_disiplin: selalu (param URL diabaikan — tak bisa diperluas).
+     * - User dgn izin manage_disiplin (mis. kesiswaan) yg JUGA wali kelas: hanya saat dibuka
+     *   dari menu Wali Kelas "Poin Siswa Kelas" (?lingkup=kelas). Dari menu Poin & Aturan
+     *   "Poin Siswa" ia melihat SEMUA siswa — permintaan FL 08-12-2026: "jika sudah diberi
+     *   akses, maka bisa melihat seluruh siswa" (sebelumnya selalu terkunci ke kelasnya).
+     */
+    private function hanyaKelasSendiri(): bool
+    {
+        if (!$this->isWalikelas()) {
+            return false;
+        }
+        return !$this->bisaKelola() || request('lingkup') === 'kelas';
+    }
+
+    /** Detail/cetak siswa: yg punya izin kelola boleh siswa mana pun; wali kelas biasa hanya kelasnya. */
+    private function guardSiswaKelasSendiri(Siswa $siswa): void
+    {
+        if ($this->bisaKelola()) {
+            return;
+        }
+        $u = auth()->user();
+        abort_unless($u->guru?->walikelas && $siswa->id_kelas === $u->guru->walikelas->id_kelas, 403, 'Siswa ini bukan siswa kelas Anda.');
     }
 
     private function guardLihatSiswa(): void
@@ -404,7 +424,7 @@ class PoinController extends Controller
         $this->guardLihatSiswa();
         [$sort, $dir] = \App\Support\TableSort::resolve($request, ['nama', 'nis', 'kelas', 'sisa'], 'nama');
 
-        $siswas = ($this->bisaKelola() && !$this->isWalikelas() ? Siswa::with('kelas') : $this->siswaScope()->with('kelas'))
+        $siswas = ($this->hanyaKelasSendiri() ? $this->siswaScope()->with('kelas') : Siswa::with('kelas'))
             ->when($request->search, fn ($q) => $q->where(fn ($q2) => $q2
                 ->where('nama', 'like', '%' . $request->search . '%')
                 ->orWhere('nis', 'like', '%' . $request->search . '%')))
@@ -431,10 +451,7 @@ class PoinController extends Controller
     public function poinShow(Request $request, Siswa $siswa)
     {
         $this->guardLihatSiswa();
-        if (!$this->bisaKelola() || $this->isWalikelas()) {
-            $u = auth()->user();
-            abort_unless($u->guru?->walikelas && $siswa->id_kelas === $u->guru->walikelas->id_kelas, 403, 'Siswa ini bukan siswa kelas Anda.');
-        }
+        $this->guardSiswaKelasSendiri($siswa);
         $h = self::hitung($siswa->uuid);
         return view('poin.siswa.show', [
             'siswa' => $siswa, 'ledger' => $this->ledgerSorted($h['ledger'], $request),
@@ -451,9 +468,7 @@ class PoinController extends Controller
 
         if (!$isOwnSiswa && !$isOwnOrtu) {
             $this->guardLihatSiswa();
-            if (!$this->bisaKelola() || $this->isWalikelas()) {
-                abort_unless($u->guru?->walikelas && $siswa->id_kelas === $u->guru->walikelas->id_kelas, 403, 'Siswa ini bukan siswa kelas Anda.');
-            }
+            $this->guardSiswaKelasSendiri($siswa);
         }
 
         $h = self::hitung($siswa->uuid);

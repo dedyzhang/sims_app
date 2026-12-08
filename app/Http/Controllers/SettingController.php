@@ -542,6 +542,10 @@ class SettingController extends Controller
             'k_pelajaran.*' => 'nullable|string',
             'k_nama' => 'array',
             'k_nama.*' => 'nullable|string|max:60',
+            // Sejajar per indeks dgn k_nama (hidden input 0/1, bukan checkbox — checkbox yg tak
+            // dicentang tak terkirim & menggeser indeks). Tak terkirim (form lama) = dihitung.
+            'k_dihitung' => 'array',
+            'k_dihitung.*' => 'nullable|in:0,1',
         ]);
 
         DB::transaction(function () use ($data) {
@@ -555,11 +559,12 @@ class SettingController extends Controller
                 }
                 $uuid = $data['k_uuid'][$i] ?? null;
                 $urut = ($urutByPel[$pel] = ($urutByPel[$pel] ?? 0) + 1);
+                $dihitung = (string) ($data['k_dihitung'][$i] ?? '1') !== '0';
                 if ($uuid && ($row = PenjabaranKomponen::find($uuid))) {
-                    $row->update(['nama' => $nama, 'urutan' => $urut]);
+                    $row->update(['nama' => $nama, 'urutan' => $urut, 'dihitung' => $dihitung]);
                     $keep[] = $uuid;
                 } else {
-                    $keep[] = PenjabaranKomponen::create(['id_pelajaran' => $pel, 'nama' => $nama, 'urutan' => $urut])->uuid;
+                    $keep[] = PenjabaranKomponen::create(['id_pelajaran' => $pel, 'nama' => $nama, 'urutan' => $urut, 'dihitung' => $dihitung])->uuid;
                 }
             }
             // hapus komponen yang dibuang dari form (beserta nilainya)

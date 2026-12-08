@@ -544,6 +544,17 @@
             <button type="submit" class="btn-primary px-6 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2"><i data-lucide="save" class="w-4 h-4"></i> Simpan Rumus Rapor</button>
         </form>
 
+        {{-- Tanggal yang tercetak di rapor (di atas tanda tangan wali kelas). Kosong = tanggal hari ini. --}}
+        <form method="POST" action="{{ route('setting.tanggalRapor') }}" class="card p-6 space-y-3">
+            @csrf
+            <div>
+                <h3 class="font-bold text-slate-800 dark:text-slate-100">Tanggal Rapor</h3>
+                <p class="text-xs text-slate-500 mt-0.5">Tanggal yang tercetak di rapor &amp; halaman penjabaran (mis. "Kota Tanjungpinang, 19 Desember 2026"). Bila belum diatur, rapor memakai tanggal hari dicetak.</p>
+            </div>
+            <input type="date" name="tanggal_rapor" value="{{ $settings['tanggal_rapor'] ?? '' }}" class="form-input py-2 text-sm max-w-xs">
+            <button type="submit" class="btn-primary px-6 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2"><i data-lucide="save" class="w-4 h-4"></i> Simpan Tanggal Rapor</button>
+        </form>
+
         {{-- Wali kelas boleh lihat nilai mapel lain di kelasnya --}}
         <form method="POST" action="{{ route('setting.walikelasLihatNilai') }}" class="card p-6"
               x-data="{ on: {{ ($settings['walikelas_lihat_nilai'] ?? '0')=='1' ? 'true' : 'false' }} }">

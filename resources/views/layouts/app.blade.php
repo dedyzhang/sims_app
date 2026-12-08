@@ -976,9 +976,11 @@
                         }
                     }
                     if ($modulOn('disiplin')) {
+                        // ?lingkup=kelas: wali kelas yg juga kesiswaan tetap melihat KELASNYA saja di
+                        // menu ini; menu "Poin Siswa"/"P3 Siswa" (grup disiplin) tanpa param = semua siswa.
                         $walikelasItems[] = $jenisAturan === 'poin'
-                            ? ['poin.siswa.index', ['poin.siswa.*'], 'shield-alert', 'Poin Siswa Kelas']
-                            : ['p3.siswa.index', ['p3.siswa.*'], 'shield-alert', 'P3 Siswa Kelas'];
+                            ? ['poin.siswa.index', ['poin.siswa.*'], 'shield-alert', 'Poin Siswa Kelas', ['lingkup' => 'kelas']]
+                            : ['p3.siswa.index', ['p3.siswa.*'], 'shield-alert', 'P3 Siswa Kelas', ['lingkup' => 'kelas']];
                     }
                     if ($modulOn('kokurikuler')) {
                         $walikelasItems[] = ['walikelas.kokurikuler.index', ['walikelas.kokurikuler.*'], 'clipboard-list', 'Kokurikuler'];

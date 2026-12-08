@@ -121,6 +121,15 @@
         .page-penjabaran .ident-grid { font-size: 13.5px; margin-bottom: 4px; }
         .page-penjabaran table.penj { margin-bottom: 6px; font-size: 12px; }
         .page-penjabaran table.penj td { padding: 2px 5px; }
+        /* Tabel penjabaran mengisi ruang kosong halaman: .fill jadi kolom flex, tiap blok
+           (KKM + tabel) tumbuh sebanding jumlah barisnya (flex-grow diisi per blok di view),
+           tabel ikut memanjang → tinggi baris membesar merata. Dibatasi --penj-baris-maks per
+           baris supaya mapel dgn sedikit komponen tak jadi kotak raksasa; sisa ruang tetap kosong. */
+        .page-penjabaran { --penj-baris-maks: 12mm; }
+        .page-penjabaran .fill { display: flex; flex-direction: column; min-height: 0; }
+        .page-penjabaran .penj-blok { display: flex; flex-direction: column; flex-shrink: 0; flex-basis: auto; margin-bottom: 6px; }
+        .page-penjabaran .penj-blok table.penj { flex: 1 1 auto; margin-bottom: 0; }
+        .page-penjabaran .penj-blok table.penj td { vertical-align: middle; }
         .page-penjabaran .ttd { margin-top: 10px; font-size: 13.5px; }
         .page-penjabaran .ttd .b .nm { margin-top: 36px; }
         .page-penjabaran .ttd-img-wrap { height: 34px; margin-top: 2px; margin-bottom: 0; }
@@ -397,7 +406,13 @@
                         foreach ($p['komponen'] as $k) { if (($p['nilai'][$siswa->uuid][$k->uuid] ?? null) !== null) { $punya = true; break; } }
                     @endphp
                     @if($punya)
-                    @php $kmb = $p['kktp']; $no = 1; $jml = 0; $cnt = 0; $belumP = $p['belum_konfirmasi'] ?? false; @endphp
+                    @php
+                        $kmb = $p['kktp']; $no = 1; $jml = 0; $cnt = 0; $belumP = $p['belum_konfirmasi'] ?? false;
+                        // Baris tabel = judul + komponen terisi + Jumlah + Rata-rata. Blok tumbuh mengisi
+                        // sisa halaman sebanding jumlah barisnya (tinggi baris seragam antar-tabel).
+                        $barisPenj = collect($p['komponen'])->filter(fn ($k) => ($p['nilai'][$siswa->uuid][$k->uuid] ?? null) !== null)->count() + 3;
+                    @endphp
+                    <div class="penj-blok" style="flex-grow: {{ $barisPenj }}; max-height: calc({{ $barisPenj }} * var(--penj-baris-maks) + 8mm);">
                     <p class="m-0 mt-1 fs-12">Ketuntasan Minimal Belajar : {{ $kmb }}</p>
                     <table class="penj">
                         <tr class="hd"><td colspan="4">{{ $huruf[$bi] ?? '' }}. {{ $p['nama'] }}</td></tr>
@@ -416,6 +431,7 @@
                         <tr class="sum"><td colspan="2"><b>Jumlah</b></td><td style="text-align:center"><b>{{ $belumP ? '-' : $jml }}</b></td><td></td></tr>
                         <tr class="hd"><td colspan="2"><b>Rata-rata</b></td><td style="text-align:center"><b>{{ $belumP ? '-' : ($cnt ? round($jml / $cnt, 2) : 0) }}</b></td><td></td></tr>
                     </table>
+                    </div>
                     @php $bi++; @endphp
                     @endif
                 @endforeach
