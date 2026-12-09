@@ -26,6 +26,8 @@
         // BUKAN dari session — supaya membuka link kiosk tak pernah memengaruhi tab lain di
         // browser yang sama yg mungkin sedang login sbg user lain.
         $kioskChrome = (bool) ($isKiosk ?? false);
+        // Dibuka dari aplikasi Android SIMS (WebView utama): sembunyikan elemen yang terasa "situs".
+        $diAplikasiAndroid = \App\Support\AplikasiAndroid::dari(request());
         $halamanSurvei = request()->routeIs('survei.*');
         $isPanduanPage = request()->routeIs('panduan.visual');
         $tickerBawahAktif = !$halamanSurvei && \App\Models\Setting::get('ticker_bawah_aktif', '1') === '1';
@@ -614,7 +616,7 @@
     <link rel="stylesheet" href="{{ asset('css/theme-experiences.css') }}?v={{ filemtime(public_path('css/theme-experiences.css')) }}">
     <link rel="stylesheet" href="{{ asset('css/sims-net.css') }}?v={{ filemtime(public_path('css/sims-net.css')) }}">
 </head>
-<body data-ui-theme="{{ $pref->dashboard_theme ?? 'windows11' }}" data-saved-ui-theme="{{ $pref->dashboard_theme ?? 'windows11' }}"
+<body @if($diAplikasiAndroid) data-sims-app="android" @endif data-ui-theme="{{ $pref->dashboard_theme ?? 'windows11' }}" data-saved-ui-theme="{{ $pref->dashboard_theme ?? 'windows11' }}"
       data-wallpaper-base="{{ asset('images/themes') }}" data-appearance-owner="{{ auth()->id() }}" data-appearance-enabled="{{ !$kioskChrome && auth()->check() && !(\App\Support\ModeUjian::aktif() && $access === 'siswa') ? '1' : '0' }}"
       class="app-bg antialiased text-slate-800 dark:text-slate-100 relative overflow-hidden" data-motif="{{ $pref->motif ?? 'botanical' }}" data-style="{{ $pref->ui_style ?? 'soft' }}">
 
@@ -1396,7 +1398,7 @@
             @endif
 
             {{-- Unduh Aplikasi: tampil untuk semua pengguna bila diaktifkan admin & ada file --}}
-            @if($appDownloadOn)
+            @if($appDownloadOn && ! $diAplikasiAndroid)
             <a href="{{ route('app.download') }}" data-tip="Unduh Aplikasi" class="nav-link flex items-center px-3 py-2.5 {{ request()->routeIs('app.download') ? 'active' : '' }}" :class="mini ? 'justify-center' : 'gap-3'">
                 <i data-lucide="download" class="nav-icon w-[18px] h-[18px] flex-shrink-0"></i>
                 <span x-show="!mini" class="text-sm truncate">Unduh Aplikasi</span>
@@ -1731,7 +1733,7 @@
                 'min-h-0 flex flex-col' => $isPanduanPage,
             ])>@yield('content')</div>
             {{-- Footer — selalu menempel di bawah berkat mt-auto (konten flex-1 mendorongnya turun) --}}
-            @unless(View::hasSection('hide_page_footer'))
+            @unless(View::hasSection('hide_page_footer') || $diAplikasiAndroid)
             <footer class="mt-auto pt-4 border-t border-slate-200/70 dark:border-slate-700/60 text-center text-xs text-slate-400">
                 &copy; {{ date('Y') }} <span class="font-semibold text-slate-500 dark:text-slate-400">{{ $namaSekolah ?? 'Edutive' }}</span>. Seluruh hak cipta dilindungi.
             </footer>
