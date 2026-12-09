@@ -230,6 +230,11 @@ Route::middleware(['modul:ujian'])
 // oleh middleware EnforceLangganan tetap bisa melihat penjelasannya.
 Route::get('/langganan-berakhir', fn () => response()->view('langganan.berakhir'))->name('langganan.berakhir');
 
+// Kebijakan privasi & permintaan hapus data — PUBLIK (tanpa login), wajib untuk Google Play
+// (ditautkan dari layar login aplikasi Android dan diisi di Play Console).
+Route::get('/kebijakan-privasi', fn () => view('legal.privasi', \App\Support\HalamanLegal::data()))->name('legal.privasi');
+Route::get('/hapus-data', fn () => view('legal.hapus-data', \App\Support\HalamanLegal::data()))->name('legal.hapus-data');
+
 // Panduan SIMS: sengaja hanya auth, tidak melewati gate wajah, agar user baru tetap bisa membaca tutorial awal.
 Route::middleware('auth')->group(function () {
     Route::get('/panduan-sims', [PanduanController::class, 'visual'])->name('panduan.visual');

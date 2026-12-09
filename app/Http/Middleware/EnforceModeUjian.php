@@ -29,6 +29,8 @@ class EnforceModeUjian
         // bergantian harus bisa menukar kode login siswa lain. Setelah masuk tetap ke /ujian/saya.
         'mobile.auth.continue',
         'mobile.auth.confirm',
+        'legal.privasi',
+        'legal.hapus-data',
     ];
 
     public function handle(Request $request, Closure $next): Response
