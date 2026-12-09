@@ -1047,6 +1047,7 @@ Route::middleware(['auth', EnsureFaceRegistered::class])->group(function () {
         Route::put('/pelajaran/{uuid}', [PelajaranController::class, 'update'])->name('pelajaran.update');
         Route::delete('/pelajaran/{uuid}', [PelajaranController::class, 'destroy'])->name('pelajaran.destroy');
         Route::post('/pelajaran/sorting', [PelajaranController::class, 'sorting'])->name('pelajaran.sorting');
+        Route::patch('/pelajaran/{uuid}/tampil-rapor', [PelajaranController::class, 'tampilRapor'])->name('pelajaran.tampilRapor');
 
         // Import Siswa
         Route::get('/siswa/import', [SiswaController::class, 'importForm'])->name('siswa.importForm');

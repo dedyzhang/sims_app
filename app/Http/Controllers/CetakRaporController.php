@@ -77,7 +77,11 @@ class CetakRaporController extends Controller
         // Penugasan mengajar (mapel) kelas ini, urut.
         $ngajars = Ngajar::with(['pelajaran', 'guru'])->where('id_kelas', $selKelas)->whereNotNull('id_pelajaran')->get()
             ->sortBy(fn ($n) => [$n->pelajaran?->urutan ?? 99, $n->pelajaran?->nama])->values();
-        $ngajarMapel = $ngajars->reject(fn ($n) => in_array($n->id_pelajaran, $pelajaranEkskul, true))->values();
+        // Toggle Data Pelajaran "Tampil di Rapor" OFF → dilewati di tabel nilai & penjabaran.
+        // $ngajars sendiri tetap utuh: ekskul yg diambil dari mapel diatur lewat menu Ekskul.
+        $tampilDiRapor = fn ($n) => $n->pelajaran?->tampil_rapor !== false;
+        $ngajarMapel = $ngajars->reject(fn ($n) => in_array($n->id_pelajaran, $pelajaranEkskul, true))
+            ->filter($tampilDiRapor)->values();
 
         // Olah rapor (nilai + predikat + deskripsi) SEMUA ngajar sekaligus (5 query flat,
         // bukan 5×N di dalam loop) — hasil identik dgn olah() per ngajar (RaporHitungBulkTest).
@@ -118,7 +122,7 @@ class CetakRaporController extends Controller
 
         // Penjabaran nilai per pelajaran (yang punya komponen).
         $penjabaran = [];
-        foreach ($ngajars as $ng) {
+        foreach ($ngajars->filter($tampilDiRapor) as $ng) {
             $komp = PenjabaranKomponen::where('id_pelajaran', $ng->id_pelajaran)->orderBy('urutan')->get();
             if ($komp->isEmpty()) continue;
             $vals = NilaiPenjabaran::where('id_ngajar', $ng->uuid)->where('id_semester', $sem?->id)->get();
@@ -173,7 +177,9 @@ class CetakRaporController extends Controller
             'ngajarMapel' => $ngajarMapel,
             'olah'        => $olah,
             'belumKonfirmasi' => $belumKonfirmasi,
-            'ngajarBelumKonfirmasi' => $ngajars->filter(fn ($ng) => isset($belumKonfirmasi[$ng->uuid]))->values(),
+            // Peringatan "belum dikonfirmasi" hanya utk yg memang tercetak: mapel tampil di rapor, atau sumber ekskul.
+            'ngajarBelumKonfirmasi' => $ngajars->filter(fn ($ng) => isset($belumKonfirmasi[$ng->uuid])
+                && ($tampilDiRapor($ng) || in_array($ng->id_pelajaran, $pelajaranEkskul, true)))->values(),
             'ekskulRows'  => $ekskulRows,
             'kokurikuler' => $kokurikuler,
             'penjabaran'  => $penjabaran,

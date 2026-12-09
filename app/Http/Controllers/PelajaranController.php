@@ -63,6 +63,22 @@ class PelajaranController extends Controller
         return response()->json(['success' => true, 'message' => 'Pelajaran dihapus.']);
     }
 
+    /** Toggle "Tampil di Rapor" per pelajaran (AJAX dari halaman Data Pelajaran). */
+    public function tampilRapor(Request $request, string $uuid)
+    {
+        $data = $request->validate(['tampil_rapor' => 'required|boolean']);
+        $pelajaran = Pelajaran::findOrFail($uuid);
+        $pelajaran->update(['tampil_rapor' => (bool) $data['tampil_rapor']]);
+
+        return response()->json([
+            'success' => true,
+            'tampil_rapor' => $pelajaran->tampil_rapor,
+            'message' => $pelajaran->tampil_rapor
+                ? "{$pelajaran->nama} ditampilkan di rapor."
+                : "{$pelajaran->nama} disembunyikan dari rapor.",
+        ]);
+    }
+
     public function sorting(Request $request)
     {
         $request->validate(['urutans' => 'required|array']);

@@ -33,6 +33,7 @@
                         <th class="w-10">#</th>
                         <th>Nama Pelajaran</th>
                         <th>Kode</th>
+                        <th class="text-center w-20 !whitespace-normal leading-tight" title="Matikan agar pelajaran ini tidak dicetak di rapor (tabel nilai & penjabaran)">Tampil di<br>Rapor</th>
                         <th class="text-right">Aksi</th>
                     </tr>
                 </thead>
@@ -51,6 +52,18 @@
                             <span class="text-slate-300 text-sm">—</span>
                             @endif
                         </td>
+                        {{-- Toggle tampil di Cetak Rapor. Tombol (bukan checkbox sr-only) — checkbox tersembunyi
+                             yg difokus menggulung area kerja overflow-hidden (halaman "lompat"). --}}
+                        <td class="text-center" x-data="{ on: {{ $p->tampil_rapor ? 'true' : 'false' }}, busy: false }">
+                            <button type="button" role="switch" :aria-checked="on ? 'true' : 'false'" :disabled="busy"
+                                    @click="busy = true; toggleRapor('{{ $p->uuid }}', !on).then(v => { if (v !== null) on = v; busy = false; })"
+                                    class="relative inline-flex h-6 w-11 items-center rounded-full transition disabled:opacity-60"
+                                    :class="on ? 'bg-primary' : 'bg-slate-300 dark:bg-slate-600'"
+                                    :title="on ? 'Tampil di rapor — klik untuk sembunyikan' : 'Tidak tampil di rapor — klik untuk tampilkan'">
+                                <span class="inline-block h-5 w-5 rounded-full bg-white shadow transition-transform"
+                                      :class="on ? 'translate-x-5' : 'translate-x-0.5'"></span>
+                            </button>
+                        </td>
                         <td>
                             <div class="flex items-center gap-1 justify-end">
                                 <button @click="openEdit('{{ $p->uuid }}','{{ addslashes($p->nama) }}','{{ $p->kode ?? '' }}','{{ $p->mode_skor_ujian ?? 'rata_rata' }}')"
@@ -66,7 +79,7 @@
                     </tr>
                     @empty
                     <tr>
-                        <td colspan="5" class="text-center py-12 text-slate-400">
+                        <td colspan="6" class="text-center py-12 text-slate-400">
                             <i data-lucide="book-open" class="w-10 h-10 mx-auto mb-2 opacity-30"></i>
                             <p>Belum ada mata pelajaran</p>
                         </td>
@@ -166,6 +179,21 @@ function pelajaranApp() {
                 }
             } catch { this.formError = 'Gagal menghubungi server.'; }
             this.loading = false;
+        },
+
+        /** Simpan toggle "Tampil di Rapor". Mengembalikan nilai baru, atau null bila gagal (toggle tak berubah). */
+        async toggleRapor(id, nilai) {
+            try {
+                const res = await fetch(`/pelajaran/${id}/tampil-rapor`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': $('meta[name=csrf-token]').attr('content'), Accept: 'application/json' },
+                    body: JSON.stringify({ tampil_rapor: nilai })
+                });
+                const data = await res.json();
+                if (!res.ok) { showToast(data.message || 'Gagal menyimpan.', 'error'); return null; }
+                showToast(data.message || 'Tersimpan.');
+                return data.tampil_rapor;
+            } catch { showToast('Gagal menghubungi server.', 'error'); return null; }
         },
 
         hapus(id, nama) {
