@@ -10,9 +10,9 @@ class HalamanLegal
     public static function data(): array
     {
         try {
-            $namaSekolah = Setting::get('nama_sekolah', 'SIMS') ?: 'SIMS';
+            $namaSekolah = Setting::get('nama_sekolah', 'sekolah') ?: 'sekolah';
         } catch (\Throwable) {
-            $namaSekolah = 'SIMS';
+            $namaSekolah = 'sekolah';
         }
 
         $p = config('privasi');
