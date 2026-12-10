@@ -63,7 +63,8 @@
                         <a href="{{ route('classroom.arena.result', [$classroom, $quiz, $myAttempt]) }}" class="arena-rx-cta-big solo">
                             <i data-lucide="trophy" class="w-5 h-5"></i> Lihat skor
                         </a>
-                        @if($quiz->allowsLive())
+                        {{-- Live hanya utk kuis terbit; draf/ditutup → GameLiveController 403 "Kuis belum diterbitkan" --}}
+                        @if($quiz->allowsLive() && $quiz->isPublished())
                             @if($requiresJoinToken && !$hasJoinUnlock)
                             <button type="button" class="arena-rx-cta-big live" @click="showLiveToken = true">
                                 <i data-lucide="radio" class="w-5 h-5"></i> {{ $isLive ? 'Gabung Live' : 'Lobby Live' }}
@@ -125,7 +126,8 @@
                             </form>
                             @endif
                         </div>
-                        @if($quiz->allowsLive())
+                        {{-- Live hanya utk kuis terbit; draf/ditutup → GameLiveController 403 "Kuis belum diterbitkan" --}}
+                        @if($quiz->allowsLive() && $quiz->isPublished())
                             @if($requiresJoinToken && !$hasJoinUnlock)
                             <button type="button" class="arena-rx-cta-big live" @click="showLiveToken = true">
                                 <i data-lucide="radio" class="w-5 h-5"></i> {{ $isLive ? 'Masuk Live' : 'Gabung Live' }}
