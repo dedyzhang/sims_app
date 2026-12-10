@@ -740,7 +740,7 @@
                         $presensiItems[] = ['wajah.galeri',        ['wajah.*'],         'scan-face',       'Validasi Wajah'];
                         $presensiItems[] = ['qr.absensi',          ['qr.*'],            'qr-code',         'QR Absensi'];
                         // Pantau Lokasi: admin / kepala / kesiswaan (sekolah) — riwayat GPS absen, bukan live track.
-                        if (\App\Support\PantauLokasi::aktif() && \App\Support\PantauLokasi::canViewSchoolWide(auth()->user())) {
+                        if (\App\Support\PantauLokasi::menuTampil() && \App\Support\PantauLokasi::canViewSchoolWide(auth()->user())) {
                             $presensiItems[] = ['pantau-lokasi.index', ['pantau-lokasi.*'], 'map-pinned', 'Pantau Lokasi'];
                         }
                     }
@@ -976,7 +976,7 @@
                         $walikelasItems[] = ['absensi.index', ['absensi.*'], 'clipboard-check', 'Absensi Kelas Saya'];
                         $walikelasItems[] = ['wajah.galeri', ['wajah.*'], 'scan-face', 'Validasi Wajah Kelas'];
                         $walikelasItems[] = ['kaih.rekap', ['kaih.rekap', 'kaih.override.*'], 'list-checks', 'Rekap 7 KAIH Kelas'];
-                        if (\App\Support\PantauLokasi::aktif()) {
+                        if (\App\Support\PantauLokasi::menuTampil()) {
                             $walikelasItems[] = ['pantau-lokasi.index', ['pantau-lokasi.*'], 'map-pinned', 'Pantau Lokasi Kelas'];
                         }
                     }
@@ -1243,7 +1243,7 @@
                 if ($modulOn('keuangan') && (auth()->user()?->siswa || auth()->user()?->access === 'orangtua')) {
                     $registerNav('keuangan.tagihan.index', ['keuangan.tagihan.*'], 'wallet', 'Tagihan SPP');
                 }
-                if ($modulOn('absensi') && $access === 'orangtua' && \App\Support\PantauLokasi::aktif() && \App\Support\PantauLokasi::canAccess(auth()->user())) {
+                if ($modulOn('absensi') && $access === 'orangtua' && \App\Support\PantauLokasi::menuTampil() && \App\Support\PantauLokasi::canAccess(auth()->user())) {
                     $registerNav('pantau-lokasi.index', ['pantau-lokasi.*'], 'map-pinned', 'Pantau Lokasi');
                 }
                 $registerNav('pembaruan.riwayat', ['pembaruan.riwayat'], 'sparkles', 'Info Pembaruan');
@@ -1428,7 +1428,7 @@
             @endif
 
             {{-- Pantau Lokasi: orang tua (anaknya) — riwayat titik absen QR --}}
-            @if($modulOn('absensi') && $access === 'orangtua' && \App\Support\PantauLokasi::aktif() && \App\Support\PantauLokasi::canAccess(auth()->user()))
+            @if($modulOn('absensi') && $access === 'orangtua' && \App\Support\PantauLokasi::menuTampil() && \App\Support\PantauLokasi::canAccess(auth()->user()))
             <a href="{{ route('pantau-lokasi.index') }}" data-tip="Pantau Lokasi" class="nav-link flex items-center px-3 py-2.5 {{ request()->routeIs('pantau-lokasi.*') ? 'active' : '' }}" :class="mini ? 'justify-center' : 'gap-3'">
                 <i data-lucide="map-pinned" class="nav-icon w-[18px] h-[18px] flex-shrink-0"></i>
                 <span x-show="!mini" class="text-sm truncate">Pantau Lokasi</span>

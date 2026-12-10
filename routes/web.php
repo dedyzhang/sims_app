@@ -1079,6 +1079,9 @@ Route::middleware(['auth', EnsureFaceRegistered::class])->group(function () {
 
     // Kartu ID digital milik guru sendiri Ã¢â‚¬â€ akun guru mana pun (bukan hanya manage_users)
     Route::get('/kartu-saya', [\App\Http\Controllers\KartuGuruController::class, 'self'])->name('kartu-guru.self');
+    // PDF kartu milik guru yg login (tombol "Unduh Kartu" di /kartu-saya). Dulu menautkan ke
+    // kartu-guru.lihat yg khusus admin (manage_users) → guru dapat 403.
+    Route::get('/kartu-saya/pdf', [\App\Http\Controllers\KartuGuruController::class, 'pdfSaya'])->name('kartu-guru.saya.pdf');
 
     // Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬ Cetak Data (admin only) Ã¢â‚¬â€ export Excel siswa/guru/kelas/absensi guru/agenda/nilai Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
     Route::middleware(['role:admin', 'modul:cetak'])->prefix('cetak')->name('cetak.')->controller(CetakController::class)->group(function () {

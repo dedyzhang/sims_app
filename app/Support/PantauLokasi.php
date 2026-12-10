@@ -27,6 +27,16 @@ class PantauLokasi
     }
 
     /**
+     * Menu Pantau Lokasi hanya ditampilkan bila halamannya bisa dibuka: fitur aktif DAN pin sekolah
+     * sudah diatur. Tanpa pin, PantauLokasiController menjawab 403 → menu terlihat "rusak"
+     * (temuan audit pra-Play 10-12-2026).
+     */
+    public static function menuTampil(): bool
+    {
+        return self::aktif() && self::sekolahPinSiap();
+    }
+
+    /**
      * Pin & radius sekolah, dibaca SEKALI lalu dioper ke titikDiDalamArea().
      * Dipisah agar pengecekan banyak titik tidak membaca Setting berulang —
      * benar tanpa bergantung pada memo per-request di model Setting.
