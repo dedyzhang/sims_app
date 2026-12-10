@@ -2,7 +2,7 @@
 @section('title', 'Catat Pemanggilan Ortu/Siswa')
 
 @section('content')
-<div class="max-w-2xl mx-auto space-y-4" x-data="panggilanForm(@js(route('pemanggilan.cari-siswa')))" x-init="init()">
+<div class="max-w-2xl mx-auto space-y-4" x-data="panggilanForm(@js(route('pemanggilan.cari-siswa')))">{{-- init() sudah dipanggil otomatis oleh Alpine; x-init="init()" membuat TomSelect dobel ("already initialized") --}}
     <a href="{{ auth()->user()->canAccess('manage_disiplin') ? route('pemanggilan.index') : route('pemanggilan.riwayat') }}" class="inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-primary">
         <i data-lucide="arrow-left" class="w-4 h-4"></i> Kembali
     </a>
