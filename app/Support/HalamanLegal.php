@@ -24,6 +24,8 @@ class HalamanLegal
         return [
             'namaSekolah' => $namaSekolah,
             'p' => $p,
+            // Kosong -> nama umum dari nama sekolah, agar kode yang sama aman untuk setiap sekolah.
+            'namaAplikasi' => $p['nama_aplikasi'] ?: 'SIMS ' . $namaSekolah,
             'pengelola' => $p['pengelola'] ?: 'penyelenggara ' . $namaSekolah,
             // Sudah di-escape per bagian; dirender dengan {!! !!}.
             'kontak' => $kontak,

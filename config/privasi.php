@@ -13,4 +13,8 @@ return [
     'hari_proses'    => (int) env('PRIVASI_HARI_PROSES', 14),   // hari kerja memproses permintaan
     'hari_cadangan'  => (int) env('PRIVASI_HARI_CADANGAN', 30), // cadangan server terhapus otomatis
     'developer_play' => env('PRIVASI_DEVELOPER_PLAY'),     // nama akun developer di Google Play
+    // Aplikasi Android sekolah ini (satu aplikasi per sekolah): nama di Play Store + ID paket.
+    // Contoh SMPMW-TPI: "SMP Maitreyawira Tanjungpinang" / id.sch.maitreyawira.smp.
+    'nama_aplikasi'  => env('PRIVASI_NAMA_APLIKASI'),
+    'paket_android'  => env('PRIVASI_PAKET_ANDROID'),
 ];

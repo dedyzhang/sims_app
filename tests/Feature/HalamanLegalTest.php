@@ -27,6 +27,16 @@ class HalamanLegalTest extends TestCase
             ->assertSee('Data yang tetap disimpan');
     }
 
+    public function test_nama_aplikasi_dan_paket_per_sekolah(): void
+    {
+        config(['privasi.nama_aplikasi' => 'SMP Maitreyawira Tanjungpinang', 'privasi.paket_android' => 'id.sch.maitreyawira.smp']);
+
+        $this->get('/kebijakan-privasi')->assertOk()
+            ->assertSee('SMP Maitreyawira Tanjungpinang')
+            ->assertSee('id.sch.maitreyawira.smp');
+        $this->get('/hapus-data')->assertOk()->assertSee('SMP Maitreyawira Tanjungpinang');
+    }
+
     public function test_kontak_dari_config_tampil_dan_di_escape(): void
     {
         config(['privasi.email' => 'privasi@sekolah.test', 'privasi.whatsapp' => '<b>0812</b>']);

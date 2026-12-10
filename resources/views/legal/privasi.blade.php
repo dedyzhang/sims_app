@@ -2,7 +2,7 @@
 @section('judul', 'Kebijakan Privasi')
 @section('isi')
 <h1>Kebijakan Privasi</h1>
-<p class="meta">SIMS {{ $namaSekolah }} · Berlaku sejak {{ $p['berlaku_sejak'] }} · Berlaku untuk portal SIMS {{ url('/') }} dan aplikasi Android "SIMS Maitreyawira" (<code>id.sch.maitreyawira.smp</code>).</p>
+<p class="meta">SIMS {{ $namaSekolah }} · Berlaku sejak {{ $p['berlaku_sejak'] }} · Berlaku untuk portal SIMS {{ url('/') }} dan aplikasi Android "{{ $namaAplikasi }}"@if($p['paket_android']) (<code>{{ $p['paket_android'] }}</code>)@endif.</p>
 
 <p>Data pribadi di SIMS dikelola oleh {{ $pengelola }}@if($p['alamat']), {{ $p['alamat'] }}@endif ("Sekolah"). Kebijakan ini menjelaskan data apa yang diproses, untuk apa, siapa yang dapat mengaksesnya, berapa lama disimpan, dan hak Anda, dengan mengacu pada UU No. 27 Tahun 2022 tentang Pelindungan Data Pribadi dan Kebijakan Data Pengguna Google Play. Pertanyaan tentang data pribadi dapat disampaikan melalui {!! $kontak !!}.</p>
 

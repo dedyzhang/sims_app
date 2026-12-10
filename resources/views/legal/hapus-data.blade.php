@@ -2,7 +2,7 @@
 @section('judul', 'Permintaan Hapus Data')
 @section('isi')
 <h1>Permintaan Hapus Akun dan Data</h1>
-<p class="meta">Aplikasi Android "SIMS Maitreyawira"@if($p['developer_play']) (pengembang di Google Play: {{ $p['developer_play'] }})@endif dan portal SIMS {{ $namaSekolah }}.</p>
+<p class="meta">Aplikasi Android "{{ $namaAplikasi }}"@if($p['developer_play']) (pengembang di Google Play: {{ $p['developer_play'] }})@endif dan portal SIMS {{ $namaSekolah }}.</p>
 
 <p>Akun SIMS dibuat dan dikelola oleh Sekolah. Siswa, orang tua/wali, guru, atau staf dapat meminta penghapusan seluruh akun atau sebagian data.</p>
 
