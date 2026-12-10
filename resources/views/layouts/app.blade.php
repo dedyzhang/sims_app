@@ -699,7 +699,9 @@
                 // ── Absensi (self-service: absen QR + absensi guru pribadi) ──
                 if ($modulOn('absensi')) {
                     $absensiSayaItems = [];
-                    if (auth()->user()?->siswa || auth()->user()?->guru) {
+                    // Absen QR hanya ditawarkan bila metode absensi sekolah mengizinkan QR
+                    // (default 'wajah' → menu yang selalu ditolak server tidak ditampilkan).
+                    if ((auth()->user()?->siswa || auth()->user()?->guru) && \App\Support\AbsensiGuru::bolehQr()) {
                         $absensiSayaItems[] = ['absen.qr', ['absen.qr'], 'qr-code', 'Absen QR'];
                     }
                     if (auth()->user()?->guru) {

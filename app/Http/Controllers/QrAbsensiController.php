@@ -141,6 +141,10 @@ class QrAbsensiController extends Controller
             'points' => $points,
             'rushBonus' => $rushBonus,
             'aktif'  => Setting::get('qr_absensi_aktif', '1') == '1',
+            // Metode absensi sekolah bukan QR (default 'wajah') → halaman tak menawarkan scan
+            // yang pasti ditolak server (dulu siswa isi KAIH + buka kamera lalu "dikunci").
+            'qrBoleh' => AbsensiGuru::bolehQr(),
+            'labelMetode' => AbsensiGuru::label(),
             'geoWajib' => Geofence::wajib(),
             'isGuru' => (bool) auth()->user()->guru,   // guru bisa absen masuk & pulang
             'kaihBelum'       => $kaihBelum,

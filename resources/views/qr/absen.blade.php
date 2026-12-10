@@ -27,7 +27,13 @@
         <p class="text-sm text-slate-500 dark:text-slate-400 mt-0.5" x-text="geoWajib ? 'Pindai QR absensi sekolah hari ini. Lokasi Anda harus berada di area sekolah.' : 'Pindai QR absensi sekolah hari ini.'"></p>
     </div>
 
-    @if($kaihBelum)
+    @if(!($qrBoleh ?? true))
+    {{-- Metode absensi sekolah bukan QR: server pasti menolak scan, jadi jangan tawarkan kamera. --}}
+    <div class="card p-4 border-l-4 !border-l-sky-500 text-sm text-slate-700 dark:text-slate-200 flex items-start gap-2">
+        <i data-lucide="info" class="w-4 h-4 flex-shrink-0 mt-0.5"></i>
+        <span>Sekolah saat ini memakai metode absensi <b>{{ $labelMetode ?? 'Scan Wajah' }}</b>, bukan QR. Absen dilakukan lewat perangkat scan wajah di sekolah.</span>
+    </div>
+    @elseif($kaihBelum)
     {{-- Wajib isi 7 KAIH dulu — tombol/scanner absen disembunyikan sampai kuesioner hari ini terisi. --}}
     <div class="card p-4 border-l-4 !border-l-amber-500 text-sm text-amber-700 dark:text-amber-300 flex items-center gap-2">
         <i data-lucide="clipboard-list" class="w-4 h-4 flex-shrink-0"></i> Isi kuesioner 7 KAIH dulu sebelum bisa absen hari ini.
