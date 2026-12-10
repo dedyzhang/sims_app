@@ -71,4 +71,13 @@ class HalamanLegalTest extends TestCase
             ModeUjian::nonaktifkan();
         }
     }
+
+    public function test_profil_menautkan_kebijakan_privasi_dan_hapus_data(): void
+    {
+        $u = \App\Models\User::create(['username' => 'UJI-legal-profil', 'password' => \Illuminate\Support\Facades\Hash::make('password'), 'access' => 'siswa']);
+        $this->actingAs($u)->get('/profile')->assertOk()
+            ->assertSee(route('legal.privasi'), false)
+            ->assertSee(route('legal.hapus-data'), false)
+            ->assertSee('Hapus Akun &amp; Data', false);
+    }
 }
