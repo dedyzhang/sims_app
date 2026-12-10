@@ -1744,7 +1744,8 @@
 </div>
 
         {{-- SIMS-NET System Ticker Bar (Integrated for all roles, displaying real dashboard statistics) — disembunyikan di mode kiosk, mode ujian, atau jika dinonaktifkan di pengaturan --}}
-        @unless($kioskChrome || \App\Support\ModeUjian::aktif() || !$tickerBawahAktif)
+        {{-- Ticker & polling-nya (/dashboard/ticker-stats tiap 60 dtk, ±16 query) tak dipakai di halaman ujian siswa ($ujianRingan). --}}
+        @unless($kioskChrome || \App\Support\ModeUjian::aktif() || !$tickerBawahAktif || $ujianRingan)
             @include('partials.sims-net')
             <script src="{{ asset('js/sims-net.js') }}?v={{ filemtime(public_path('js/sims-net.js')) }}"></script>
         @endunless
@@ -2601,7 +2602,7 @@
         }, 0);
     });
 
-    @if($tickerBawahAktif && !$kioskChrome && !\App\Support\ModeUjian::aktif())
+    @if($tickerBawahAktif && !$kioskChrome && !\App\Support\ModeUjian::aktif() && !$ujianRingan)
     // Realtime update for footer ticker statistics from the database
     document.addEventListener('DOMContentLoaded', () => {
         const tickerValues = Array.from(document.querySelectorAll('[data-sims-ticker] [class*="ticker-val-"]'));

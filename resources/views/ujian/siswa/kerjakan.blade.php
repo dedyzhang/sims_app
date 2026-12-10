@@ -392,7 +392,6 @@ function ujianKerjakan(cfg) {
         _flushAkhirDikirim: false,
         // Sedang pindah ke hasil krn ujian ternyata sudah dikumpulkan (lihat pindahKeHasil()).
         _pindahKeHasil: false,
-        _cekStatusJalan: false,
         // Kumpul otomatis (waktu habis) yg gagal: dicoba ulang dgn jeda bertingkat, BUKAN tiap
         // detik spt dulu (dulu: 1 HP sampai 201 kali "kumpul" dlm beberapa menit).
         _kumpulGagalBeruntun: 0,
@@ -596,8 +595,7 @@ function ujianKerjakan(cfg) {
             // yg belum terkirim di memori tetap utuh, makanya TIDAK reload).
             // Integrasi 10-12-2026: penanganan bfcache disatukan di listener 'pageshow' bagian
             // pelanggaran (muat ulang → server mengalihkan ke hasil bila sudah dikumpulkan; jawaban
-            // yg belum terkirim aman di _dirtyQueue/localStorage). cekStatusSetelahKembali() tetap
-            // tersedia sbg cadangan bila reload gagal.
+            // yg belum terkirim aman di _dirtyQueue/localStorage).
 
             // Auto-unlock audio saat interaksi pertama siswa agar alarm berbunyi tanpa tertahan browser
             const unlockAudio = () => {
@@ -1163,21 +1161,6 @@ function ujianKerjakan(cfg) {
                 try { (document.exitFullscreen || document.webkitExitFullscreen)?.call(document); } catch (e) {}
             }
             window.location.replace(url || cfg.urlHasil);
-        },
-        /** Dipanggil saat halaman dipulihkan dari bfcache: 1 request ringan ke status. Gagal/offline → lanjut saja (server tetap menolak jawaban utk ujian yg sudah terkumpul). */
-        async cekStatusSetelahKembali() {
-            // Penjaga: cegah status ditanya berulang bila pageshow terpicu lagi sebelum jawaban datang.
-            if (this._cekStatusJalan) return;
-            this._cekStatusJalan = true;
-            try {
-                const res = await fetch(cfg.urlStatus, { headers: { 'Accept': 'application/json' }, cache: 'no-store' });
-                if (!res.ok) return;
-                const data = await res.json();
-                if (data && data.status && data.status !== 'in_progress') this.pindahKeHasil(cfg.urlHasil);
-            } catch (e) {
-            } finally {
-                this._cekStatusJalan = false;
-            }
         },
         /** Salinan di perangkat hanya memuat jawaban yg BELUM terkirim; kosong → dihapus. */
         terapkanJawabanServer(daftar) {
