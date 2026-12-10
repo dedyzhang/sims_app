@@ -66,6 +66,10 @@ class FeedbackController extends Controller
         return view('feedback.create', [
             'categories' => UserFeedback::CATEGORIES,
             'contextUrl' => $request->query('from', url()->previous()),
+            // Isian awal dari tombol "Laporkan jawaban AI" (App\Support\LaporanAi).
+            'prefillCategory' => array_key_exists((string) $request->query('kategori'), UserFeedback::CATEGORIES)
+                ? (string) $request->query('kategori') : null,
+            'prefillSubject' => mb_substr((string) $request->query('subjek', ''), 0, 160),
         ]);
     }
 

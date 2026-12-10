@@ -9,6 +9,7 @@
             <span class="grid place-items-center w-9 h-9 rounded-xl text-white" style="background:linear-gradient(135deg,#6366f1,#8b5cf6)"><i data-lucide="sparkles" class="w-5 h-5"></i></span>
             Asisten Bendahara SPP
         </h1>
+        @include('partials.lapor-ai', ['fitur' => 'Bendahara AI'])
         <p class="text-sm text-slate-500 dark:text-slate-400 mt-0.5">Tahun Ajaran {{ $ta }} · alat operasional harian (bukan narasi pimpinan)</p>
     </div>
 

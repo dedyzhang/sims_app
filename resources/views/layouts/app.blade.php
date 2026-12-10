@@ -1881,9 +1881,11 @@
 </script>
 @endif
 
-{{-- Widget AsistenAI (Fase 2) — Hanya untuk siswa & orang tua. Role staf & admin dinonaktifkan sesuai permintaan.
+{{-- Widget AsistenAI (Fase 2) — hanya untuk peran yang diizinkan route ai.chat.* (staf/admin).
+     Siswa & orang tua memakai "Asisten Sekolah" (handoff). Sebelumnya tampil ke siswa/ortu padahal
+     route menolak mereka (403) -> widget rusak; Google Play menolak aplikasi dengan fitur tak berfungsi.
      Tidak tampil di halaman ujian siswa (gerbang/kerjakan/terkunci) walau Mode Ujian global mati (temuan L-2). --}}
-@if(in_array($access, ['siswa', 'orangtua']) && !($isScanKioskSurface ?? false) && !$kioskChrome && !$ujianRingan
+@if(in_array($access, \App\Support\LaporanAi::PERAN_WIDGET, true) && !($isScanKioskSurface ?? false) && !$kioskChrome && !$ujianRingan
     && !request()->routeIs('ujian.siswa.gate', 'ujian.siswa.start', 'ujian.siswa.kerjakan'))
 @include('partials.ai-assistant')
 @endif

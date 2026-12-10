@@ -1372,7 +1372,8 @@
                 </span>
                 Asisten Guru
             </h1>
-            <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">Nalar Guru · generator soal · RPM · ringkasan · umpan balik</p>
+            <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">Nalar Guru · generator soal · RPM · ringkasan · umpan balik
+                · <a href="{{ \App\Support\LaporanAi::url('Asisten Guru') }}" class="underline hover:text-rose-500">Laporkan hasil AI</a></p>
         </div>
     </div>
 
