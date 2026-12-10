@@ -485,6 +485,7 @@ class ChatbotService
             'cek_absensi' => $this->handleAbsensi($user),
             'cek_walikelas' => $this->handleWaliKelas($user),
             'cek_nilai' => $this->handleNilaiBlocked(),
+            'cek_ujian' => $this->handleUjian($user),
             'cek_spp' => $this->handleNeedAdmin('cek_spp'),
             default => $this->handleFallback(),
         };
@@ -521,6 +522,23 @@ class ChatbotService
             'Maaf, informasi nilai/rapor tidak bisa ditampilkan lewat chat demi privasi. 🙏',
             'Nilai resmi bisa kamu lihat di menu Rapor/Nilai pada aplikasi, atau tanyakan langsung ke wali kelasmu.',
             'Butuh bantuan lain? Klik "Hubungkan ke Admin" di atas.',
+        ]);
+    }
+
+    /**
+     * Pertanyaan tentang ujian (jadwal/daftar ujian). Siswa diarahkan ke menu Ujian Saya, yang
+     * menampilkan ujian yang sedang dibuka untuk kelasnya. Role lain → arahkan ke admin.
+     */
+    private function handleUjian(User $user): string
+    {
+        if ($user->access !== 'siswa') {
+            return $this->handleNeedAdmin('cek_ujian');
+        }
+
+        return implode("\n", [
+            'Daftar ujian yang sedang dibuka untuk kelasmu ada di menu "Ujian Saya". 📝',
+            'Token masuk ujian diberikan oleh guru/pengawas saat ujian dimulai.',
+            'Jadwal lengkap ujian biasanya diumumkan sekolah di menu Pengumuman. Butuh bantuan lain? Klik "Hubungkan ke Admin" di atas.',
         ]);
     }
 
@@ -613,6 +631,7 @@ class ChatbotService
             'cek_jadwal' => 'jadwal pelajaran',
             'cek_biodata' => 'biodata/data diri',
             'cek_walikelas' => 'wali kelas/kelas',
+            'cek_ujian' => 'ujian',
             default => 'informasi itu',
         };
 
