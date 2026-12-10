@@ -1149,6 +1149,7 @@ Route::middleware(['auth', EnsureFaceRegistered::class])->group(function () {
             Route::post('/waktu-terlambat', 'setWaktuTerlambat')->name('setting.waktuTerlambat');
             Route::post('/mapel-rapor', 'setMapelRapor')->name('setting.mapelRapor');
             Route::post('/tanggal-rapor', 'setTanggalRapor')->name('setting.tanggalRapor');
+            Route::post('/urutan-rapor', 'setUrutanRapor')->name('setting.urutanRapor');
             Route::post('/cara-absensi', 'setCaraAbsensi')->name('setting.caraAbsensi');
             Route::post('/scan-kiosk-mode', 'setScanKioskMode')->name('setting.scanKioskMode');
             Route::post('/face-engine', 'setFaceEngine')->name('setting.faceEngine');

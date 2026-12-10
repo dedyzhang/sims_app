@@ -362,6 +362,20 @@ class SettingController extends Controller
         return back()->with('success', 'Tanggal rapor disimpan.');
     }
 
+    /** Urutan bagian rapor setelah tabel nilai: Ekstrakurikuler, Ketidakhadiran, Kokurikuler. */
+    public function setUrutanRapor(Request $request)
+    {
+        $kunci = implode(',', array_keys(\App\Support\UrutanRapor::BLOK));
+        $data = $request->validate([
+            'urutan'   => 'required|array|size:'.count(\App\Support\UrutanRapor::BLOK),
+            'urutan.*' => 'required|string|distinct|in:'.$kunci,
+        ]);
+        \App\Support\UrutanRapor::simpan($data['urutan']);
+
+        // Kembali ke tab Penilaian (back() polos membuka tab pertama "Identitas").
+        return redirect()->route('setting.index', ['tab' => 'penilaian'])->with('success', 'Urutan bagian rapor disimpan.');
+    }
+
     public function setCaraAbsensi(Request $request)
     {
         $request->validate(['cara_absensi' => 'required|in:wajah,barcode,keduanya']);

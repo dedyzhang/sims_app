@@ -555,6 +555,55 @@
             <button type="submit" class="btn-primary px-6 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2"><i data-lucide="save" class="w-4 h-4"></i> Simpan Tanggal Rapor</button>
         </form>
 
+        {{-- Urutan bagian rapor setelah tabel nilai (FL 10-12-2026). Tabel nilai tetap pertama;
+             Keputusan (semester 2) & tanda tangan tetap paling akhir. Ikon panah inline SVG karena
+             isi <template x-for> belum ada di DOM saat lucide.createIcons() jalan. --}}
+        <form method="POST" action="{{ route('setting.urutanRapor') }}" class="card p-6 space-y-3"
+              x-data="{
+                  urutan: @js(\App\Support\UrutanRapor::urutan()),
+                  label: @js(\App\Support\UrutanRapor::BLOK),
+                  geser(i, arah) {
+                      const j = i + arah;
+                      if (j < 0 || j >= this.urutan.length) return;
+                      const u = [...this.urutan];
+                      [u[i], u[j]] = [u[j], u[i]];
+                      this.urutan = u;
+                  }
+              }">
+            @csrf
+            <div>
+                <h3 class="font-bold text-slate-800 dark:text-slate-100">Urutan Bagian Rapor</h3>
+                <p class="text-xs text-slate-500 mt-0.5">Atur bagian mana yang dicetak lebih dulu setelah tabel nilai. Tabel nilai mata pelajaran selalu pertama; keputusan kenaikan kelas (semester 2) dan tanda tangan selalu paling akhir.</p>
+            </div>
+            <ol class="space-y-2 max-w-md">
+                <li class="flex items-center gap-3 px-3 py-2 rounded-xl border border-dashed border-slate-200 dark:border-slate-600 text-slate-400">
+                    <span class="w-6 h-6 rounded-full bg-slate-100 dark:bg-slate-700 text-xs font-bold flex items-center justify-center">1</span>
+                    <span class="flex-1 text-sm font-medium">Nilai Mata Pelajaran</span>
+                    <span class="text-[11px]">tetap pertama</span>
+                    <i data-lucide="lock" class="w-4 h-4"></i>
+                </li>
+                <template x-for="(blok, i) in urutan" :key="blok">
+                    <li class="flex items-center gap-3 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-600 bg-white/60 dark:bg-slate-800/60">
+                        <input type="hidden" name="urutan[]" :value="blok">
+                        <span class="w-6 h-6 rounded-full bg-primary/10 text-primary text-xs font-bold flex items-center justify-center" x-text="i + 2"></span>
+                        <span class="flex-1 text-sm font-medium text-slate-700 dark:text-slate-200" x-text="label[blok]"></span>
+                        @unless(\App\Support\ModulAktif::aktif('kokurikuler'))
+                        <span x-show="blok === 'kokurikuler'" class="text-[11px] text-amber-600 dark:text-amber-400" title="Aktifkan modul Kokurikuler di tab Fitur agar bagian ini dicetak">modul nonaktif</span>
+                        @endunless
+                        <button type="button" @click="geser(i, -1)" :disabled="i === 0" :aria-label="'Naikkan ' + label[blok]"
+                                class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-30 disabled:hover:bg-transparent transition" title="Naikkan">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg>
+                        </button>
+                        <button type="button" @click="geser(i, 1)" :disabled="i === urutan.length - 1" :aria-label="'Turunkan ' + label[blok]"
+                                class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-30 disabled:hover:bg-transparent transition" title="Turunkan">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>
+                        </button>
+                    </li>
+                </template>
+            </ol>
+            <button type="submit" class="btn-primary px-6 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2"><i data-lucide="save" class="w-4 h-4"></i> Simpan Urutan Rapor</button>
+        </form>
+
         {{-- Wali kelas boleh lihat nilai mapel lain di kelasnya --}}
         <form method="POST" action="{{ route('setting.walikelasLihatNilai') }}" class="card p-6"
               x-data="{ on: {{ ($settings['walikelas_lihat_nilai'] ?? '0')=='1' ? 'true' : 'false' }} }">

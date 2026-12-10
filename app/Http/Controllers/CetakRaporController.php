@@ -182,6 +182,8 @@ class CetakRaporController extends Controller
                 && ($tampilDiRapor($ng) || in_array($ng->id_pelajaran, $pelajaranEkskul, true)))->values(),
             'ekskulRows'  => $ekskulRows,
             'kokurikuler' => $kokurikuler,
+            // Urutan Ekstrakurikuler / Ketidakhadiran / Kokurikuler setelah tabel nilai (Pengaturan → Penilaian).
+            'urutanBlok'  => \App\Support\UrutanRapor::urutan(),
             'penjabaran'  => $penjabaran,
             'absensi'     => $absensi,
             'sekolah'     => $sekolah,

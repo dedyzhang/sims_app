@@ -245,11 +245,15 @@
             <?php return ob_get_clean();
         };
 
-        // Blok Ekstrakurikuler + Ketidakhadiran + Keputusan + Kokurikuler + Tanda tangan.
-        $blokEkskulTtd = function ($siswa) use ($ekskulRows, $absensi, $sem, $kota, $tanggal, $walikelas, $kepala, $nikKepala, $sekolah, $ttdWalikelas, $ttdKepala, $capSekolah, $kokurikuler) {
+        // Blok Ekstrakurikuler + Ketidakhadiran + Kokurikuler (urutan dari Pengaturan → Penilaian,
+        // FL 10-12-2026) lalu Keputusan (semester 2) + Tanda tangan yg selalu paling akhir.
+        $urutanBlok = $urutanBlok ?? array_keys(\App\Support\UrutanRapor::BLOK);
+        $blokEkskulTtd = function ($siswa) use ($ekskulRows, $absensi, $sem, $kota, $tanggal, $walikelas, $kepala, $nikKepala, $sekolah, $ttdWalikelas, $ttdKepala, $capSekolah, $kokurikuler, $urutanBlok) {
             $eksS = $ekskulRows[$siswa->uuid] ?? [];
             $absS = $absensi[$siswa->uuid] ?? [];
-            ob_start(); ?>
+            ob_start();
+            foreach ($urutanBlok as $blok):
+            if ($blok === 'ekskul'): ?>
             <div class="sub-h">Ekstrakurikuler</div>
             <table class="mini"><tbody>
                 <?php foreach ($eksS as $e): ?>
@@ -259,6 +263,7 @@
                 <?php endfor; ?>
             </tbody></table>
 
+            <?php elseif ($blok === 'ketidakhadiran'): ?>
             <div class="sub-h">Ketidakhadiran</div>
             <table class="mini" style="width:48%"><tbody>
                 <tr><td style="width:60%">Sakit</td><td class="text-center"><?= (int) ($absS['sakit'] ?? 0) ?></td></tr>
@@ -266,20 +271,22 @@
                 <tr><td>Tanpa Keterangan (Alpha)</td><td class="text-center"><?= (int) (($absS['alpa'] ?? 0) + ($absS['alpha'] ?? 0)) ?></td></tr>
             </tbody></table>
 
-            <?php if ($sem?->semester == 2): ?>
+            <?php elseif ($blok === 'kokurikuler' && $kokurikuler !== null): /* null = modul Kokurikuler OFF → tak dicetak */ ?>
+            <div class="sub-h">Kokurikuler</div>
+            <table class="mini"><tbody>
+                <tr style="height:42px"><td style="white-space:pre-line; vertical-align:top"><?= e($kokurikuler[$siswa->uuid] ?? '') ?></td></tr>
+            </tbody></table>
+
+            <?php endif;
+            endforeach; ?>
+
+            <?php if ($sem?->semester == 2): /* Keputusan naik/tinggal kelas selalu terakhir, tepat sebelum tanda tangan */ ?>
             <div class="keputusan">
                 <p class="m-0"><b>Keputusan :</b></p>
                 <p class="m-0">Berdasarkan pencapaian kompetensi pada semester ke-1 dan ke-2, peserta didik ditetapkan *):</p>
                 <p class="m-0 mt-1">Naik / Tinggal di kelas <span class="ln"></span></p>
                 <p class="m-0 mt-1" style="font-style:italic">*) Coret yang tidak perlu</p>
             </div>
-            <?php endif; ?>
-
-            <?php if ($kokurikuler !== null): /* modul Kokurikuler ON (FL 04-12-2026) — tepat sebelum tanda tangan */ ?>
-            <div class="sub-h">Kokurikuler</div>
-            <table class="mini"><tbody>
-                <tr style="height:42px"><td style="white-space:pre-line; vertical-align:top"><?= e($kokurikuler[$siswa->uuid] ?? '') ?></td></tr>
-            </tbody></table>
             <?php endif; ?>
 
             <div class="fill"></div>
