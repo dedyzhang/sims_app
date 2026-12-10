@@ -40,7 +40,10 @@
         // AsistenAI & chatbot, popup "Apa yang Baru", foto profil, & breadcrumb dilewati — semua
         // itu tak dipakai (dan rutenya memang dikunci EnforceModeUjian) saat ujian, tapi dulu
         // tetap dirender & di-query di SETIAP halaman ujian ×ribuan siswa.
-        $ujianRingan = $access === 'siswa' && \App\Support\ModeUjian::aktif();
+        // Halaman gerbang/kerjakan/terkunci ujian siswa selalu ringan, juga saat Mode Ujian nonaktif
+        // (ujian harian): query layout yg tak dipakai di sana (izin peran, grup chat, "Apa yang Baru") dilewati.
+        $halamanUjianSiswa = $access === 'siswa' && request()->routeIs('ujian.siswa.gate', 'ujian.siswa.start', 'ujian.siswa.kerjakan');
+        $ujianRingan = $access === 'siswa' && ($halamanUjianSiswa || \App\Support\ModeUjian::aktif());
         $canManageFeedback = ! $ujianRingan && (auth()->user()?->canAccess('manage_feedback') ?? false);
         $modulOn = fn (string $kode) => \App\Support\ModulAktif::aktif($kode);
         // Default aman (array kosong) — nilai sungguhan cuma dihitung di dalam <aside>. Dulu
@@ -52,7 +55,7 @@
         // Dihitung di sini (blok yg SELALU jalan, termasuk mode kios tanpa sidebar) — dipakai di
         // 3 tempat (menu, item, skrip badge). Kalau didefinisikan di dalam <aside> saja, skrip
         // badge grup di bawah (di luar aside) kena "Undefined variable" saat kios (bug nyata).
-        $grupChatTampil = auth()->user() ? \App\Support\GrupChatMenu::tampil(auth()->user()) : false;
+        $grupChatTampil = auth()->user() && ! $ujianRingan ? \App\Support\GrupChatMenu::tampil(auth()->user()) : false;
         $navRegistry = [
             'dashboard' => [
                 'route'    => 'dashboard',
@@ -1791,7 +1794,7 @@
     @endif
 </div>
 
-@if(\App\Support\ModulAktif::aktif('chatbot') && in_array($access, ['siswa', 'orangtua']) && !$kioskChrome && !$ujianRingan)
+@if(\App\Support\ModulAktif::aktif('chatbot') && in_array($access, ['siswa', 'orangtua']) && !$kioskChrome && !$ujianRingan && !request()->routeIs('ujian.siswa.gate', 'ujian.siswa.start', 'ujian.siswa.kerjakan'))
 {{-- ─── Floating Asisten Sekolah ─────────────────────────────────────────────
      Bola mengambang khusus SISWA & ORANG TUA untuk menghubungi admin manusia
      (handoff). Staf & admin memakai widget AsistenAI, bukan ini — agar tiap
@@ -1876,8 +1879,10 @@
 </script>
 @endif
 
-{{-- Widget AsistenAI (Fase 2) — Hanya untuk siswa & orang tua. Role staf & admin dinonaktifkan sesuai permintaan. --}}
-@if(in_array($access, ['siswa', 'orangtua']) && !($isScanKioskSurface ?? false) && !$kioskChrome && !$ujianRingan)
+{{-- Widget AsistenAI (Fase 2) — Hanya untuk siswa & orang tua. Role staf & admin dinonaktifkan sesuai permintaan.
+     Tidak tampil di halaman ujian siswa (gerbang/kerjakan/terkunci) walau Mode Ujian global mati (temuan L-2). --}}
+@if(in_array($access, ['siswa', 'orangtua']) && !($isScanKioskSurface ?? false) && !$kioskChrome && !$ujianRingan
+    && !request()->routeIs('ujian.siswa.gate', 'ujian.siswa.start', 'ujian.siswa.kerjakan'))
 @include('partials.ai-assistant')
 @endif
 

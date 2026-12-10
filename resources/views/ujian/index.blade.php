@@ -33,18 +33,23 @@
                 </a>
                 @endcan
 
+                {{-- Restore hanya untuk admin / pemegang manage_ujian (sama dgn UjianBackupController::restore) --}}
+                @if(auth()->user()->isAdmin() || auth()->user()->canAccess('manage_ujian'))
                 <button type="button" @click="openRestore = true" class="btn-secondary px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 shadow-sm">
                     <i data-lucide="upload-cloud" class="w-4 h-4"></i>
                     <span>Restore Backup</span>
                 </button>
+                @endif
 
-                <form method="POST" action="{{ route('ujian.mode-ujian.toggle') }}" class="m-0">
-                    @csrf
-                    <button type="submit" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 border transition {{ \App\Support\ModeUjian::aktif() ? 'bg-amber-500 hover:bg-amber-600 text-slate-900 border-amber-600' : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-600' }}" title="Sakelar Mode Ujian Massal">
-                        <i data-lucide="shield-alert" class="w-4 h-4"></i>
-                        <span>Mode Ujian: {{ \App\Support\ModeUjian::aktif() ? 'AKTIF' : 'NONAKTIF' }}</span>
-                    </button>
-                </form>
+                @if(\App\Http\Controllers\SettingController::bolehMengubahModeUjian(auth()->user()))
+                    <form method="POST" action="{{ route('ujian.mode-ujian.toggle') }}" class="m-0">
+                        @csrf
+                        <button type="submit" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 border transition {{ \App\Support\ModeUjian::aktif() ? 'bg-amber-500 hover:bg-amber-600 text-slate-900 border-amber-600' : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-600' }}" title="Sakelar Mode Ujian Massal">
+                            <i data-lucide="shield-alert" class="w-4 h-4"></i>
+                            <span>Mode Ujian: {{ \App\Support\ModeUjian::aktif() ? 'AKTIF' : 'NONAKTIF' }}</span>
+                        </button>
+                    </form>
+                @endif
             </div>
 
             {{-- Modal Restore Backup --}}

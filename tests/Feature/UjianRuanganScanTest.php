@@ -243,7 +243,7 @@ class UjianRuanganScanTest extends TestCase
         $guruUser = User::create(['username' => 'guru_scan_bebas', 'password' => Hash::make('rahasia123'), 'access' => 'guru']);
         Guru::create(['id_login' => $guruUser->uuid, 'nama' => 'Guru Scan Bebas', 'nik' => '9555555555', 'jk' => 'L', 'face_descriptor' => [0.1, 0.2]]);
 
-        $this->actingAs($guruUser)->get(route('ujian.ruangan.scan', $this->ruangan))
+        $this->actingAs($guruUser)->get(\App\Support\KlaimPengawas::urlScan($this->ruangan))
             ->assertRedirect(route('ujian.ruangan.monitor', $this->ruangan));
     }
 
@@ -252,7 +252,7 @@ class UjianRuanganScanTest extends TestCase
         $guruUser = User::create(['username' => 'guru_scan_tanpa_jadwal', 'password' => Hash::make('rahasia123'), 'access' => 'guru']);
         Guru::create(['id_login' => $guruUser->uuid, 'nama' => 'Guru Tanpa Jadwal', 'nik' => '9666666666', 'jk' => 'L', 'face_descriptor' => [0.1, 0.2]]);
 
-        $this->actingAs($guruUser)->get(route('ujian.ruangan.scan', $this->ruangan))->assertForbidden();
+        $this->actingAs($guruUser)->get(\App\Support\KlaimPengawas::urlScan($this->ruangan))->assertForbidden();
     }
 
     public function test_akun_bukan_siswa_bukan_guru_ditolak_scan(): void
@@ -260,7 +260,7 @@ class UjianRuanganScanTest extends TestCase
         $this->beriJadwalHariIni();
         $bendahara = User::create(['username' => 'bendahara_scan', 'password' => Hash::make('rahasia123'), 'access' => 'bendahara']);
 
-        $this->actingAs($bendahara)->get(route('ujian.ruangan.scan', $this->ruangan))->assertForbidden();
+        $this->actingAs($bendahara)->get(\App\Support\KlaimPengawas::urlScan($this->ruangan))->assertForbidden();
     }
 
     /**
@@ -274,7 +274,7 @@ class UjianRuanganScanTest extends TestCase
         $guruUser = User::create(['username' => 'guru_scan_pengawas', 'password' => Hash::make('rahasia123'), 'access' => 'guru']);
         $guru = Guru::create(['id_login' => $guruUser->uuid, 'nama' => 'Guru Scan Pengawas', 'nik' => '9888888888', 'jk' => 'L', 'face_descriptor' => [0.1, 0.2]]);
 
-        $this->actingAs($guruUser)->get(route('ujian.ruangan.scan', $this->ruangan))->assertRedirect();
+        $this->actingAs($guruUser)->get(\App\Support\KlaimPengawas::urlScan($this->ruangan))->assertRedirect();
 
         $this->assertDatabaseHas('ujian_berita_acara', [
             'id_ruangan' => $this->ruangan->uuid, 'id_sesi' => $sesi->uuid,
@@ -294,8 +294,8 @@ class UjianRuanganScanTest extends TestCase
         $guru2User = User::create(['username' => 'guru_scan_2', 'password' => Hash::make('rahasia123'), 'access' => 'guru']);
         Guru::create(['id_login' => $guru2User->uuid, 'nama' => 'Guru Scan Dua', 'nik' => '9222200002', 'jk' => 'L', 'face_descriptor' => [0.1, 0.2]]);
 
-        $this->actingAs($guru1User)->get(route('ujian.ruangan.scan', $this->ruangan));
-        $this->actingAs($guru2User)->get(route('ujian.ruangan.scan', $this->ruangan))
+        $this->actingAs($guru1User)->get(\App\Support\KlaimPengawas::urlScan($this->ruangan));
+        $this->actingAs($guru2User)->get(\App\Support\KlaimPengawas::urlScan($this->ruangan))
             ->assertRedirect(route('ujian.ruangan.monitor', $this->ruangan)); // tetap boleh masuk monitor
 
         $this->assertSame(1, \App\Models\UjianBeritaAcara::where('id_ruangan', $this->ruangan->uuid)->where('id_sesi', $sesi->uuid)->count());
@@ -330,17 +330,17 @@ class UjianRuanganScanTest extends TestCase
             ->where('id_sesi', $sesi[$label]->uuid)->value('id_guru_pengawas');
 
         $this->travelTo(now()->setTime(8, 5));
-        $this->actingAs($userSesi1)->get(route('ujian.ruangan.scan', $this->ruangan))->assertRedirect();
+        $this->actingAs($userSesi1)->get(\App\Support\KlaimPengawas::urlScan($this->ruangan))->assertRedirect();
         $this->assertSame($guruSesi1->uuid, $pengawas('1'));
 
         // Pengawas sesi 2 datang lebih awal — sesi 1 masih berjalan.
         $this->travelTo(now()->setTime(9, 10));
-        $this->actingAs($userSesi2)->get(route('ujian.ruangan.scan', $this->ruangan))->assertRedirect();
+        $this->actingAs($userSesi2)->get(\App\Support\KlaimPengawas::urlScan($this->ruangan))->assertRedirect();
         $this->assertSame($guruSesi1->uuid, $pengawas('1'), 'Pengawas sesi 1 yg sudah tersimpan tak boleh berganti.');
 
         // Scan lagi setelah sesi 2 mulai → tercatat di sesi 2; sesi 1 tetap.
         $this->travelTo(now()->setTime(9, 30));
-        $this->actingAs($userSesi2)->get(route('ujian.ruangan.scan', $this->ruangan))->assertRedirect();
+        $this->actingAs($userSesi2)->get(\App\Support\KlaimPengawas::urlScan($this->ruangan))->assertRedirect();
         $this->assertSame($guruSesi2->uuid, $pengawas('2'));
         $this->assertSame($guruSesi1->uuid, $pengawas('1'));
     }
@@ -353,7 +353,7 @@ class UjianRuanganScanTest extends TestCase
         $guruUser = User::create(['username' => 'guru_isi_kosong', 'password' => Hash::make('rahasia123'), 'access' => 'guru']);
         $guru = Guru::create(['id_login' => $guruUser->uuid, 'nama' => 'Guru Isi Kosong', 'nik' => '9666600006', 'jk' => 'L', 'face_descriptor' => [0.1, 0.2]]);
 
-        $this->actingAs($guruUser)->get(route('ujian.ruangan.scan', $this->ruangan))->assertRedirect();
+        $this->actingAs($guruUser)->get(\App\Support\KlaimPengawas::urlScan($this->ruangan))->assertRedirect();
 
         $this->assertSame(1, \App\Models\UjianBeritaAcara::where('id_ruangan', $this->ruangan->uuid)->where('id_sesi', $sesi->uuid)->count());
         $this->assertDatabaseHas('ujian_berita_acara', [
@@ -381,7 +381,7 @@ class UjianRuanganScanTest extends TestCase
         $guruUser = User::create(['username' => 'guru_scan_diluar_jam', 'password' => Hash::make('rahasia123'), 'access' => 'guru']);
         Guru::create(['id_login' => $guruUser->uuid, 'nama' => 'Guru Di Luar Jam', 'nik' => '9333300003', 'jk' => 'L', 'face_descriptor' => [0.1, 0.2]]);
 
-        $this->actingAs($guruUser)->get(route('ujian.ruangan.scan', $this->ruangan))->assertRedirect();
+        $this->actingAs($guruUser)->get(\App\Support\KlaimPengawas::urlScan($this->ruangan))->assertRedirect();
 
         $this->assertDatabaseMissing('ujian_berita_acara', ['id_ruangan' => $this->ruangan->uuid]);
     }

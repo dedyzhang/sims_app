@@ -284,6 +284,67 @@
     </div>
 
     {{-- QR Ruangan --}}
+    {{-- Penugasan pengawas (opsional, temuan uji 06) --}}
+    <div class="card p-6 space-y-4">
+        <div>
+            <h2 class="font-bold text-slate-800 dark:text-slate-100">Pengawas Ditugaskan ({{ $penugasan->count() }})</h2>
+            <p class="text-xs text-slate-500 mt-1">
+                @if($penugasan->isEmpty())
+                    Belum ada penugasan: guru mana pun yang memindai QR ruangan ini pada hari ujian boleh mengawasi.
+                @else
+                    Hanya guru di daftar ini yang boleh mengawasi ruangan ini (tetap wajib memindai QR ruangan). Satu guru hanya bisa mengawasi satu ruangan dalam satu waktu.
+                @endif
+            </p>
+        </div>
+        @if($penugasan->isNotEmpty())
+        <div class="table-responsive">
+            <table class="data-table w-full text-sm">
+                <thead><tr><th>Guru</th><th>Sesi</th><th class="text-right">Aksi</th></tr></thead>
+                <tbody>
+                    @foreach($penugasan as $tg)
+                    <tr>
+                        <td class="font-medium">{{ $tg->guru?->nama ?? '(guru terhapus)' }}</td>
+                        <td class="text-slate-500">
+                            @if($tg->sesi)
+                                {{ $tg->sesi->tanggal?->translatedFormat('d M Y') }} · {{ substr((string) $tg->sesi->jam_mulai, 0, 5) }}–{{ substr((string) $tg->sesi->jam_selesai, 0, 5) }}{{ $tg->sesi->label ? ' · Sesi ' . $tg->sesi->label : '' }}
+                            @else
+                                Semua sesi
+                            @endif
+                        </td>
+                        <td class="text-right">
+                            <form method="POST" action="{{ route('ujian.paket.ruangan.pengawas.destroy', [$paket, $ruangan, $tg->uuid]) }}" onsubmit="return confirmAction(this, 'Hapus penugasan {{ addslashes($tg->guru?->nama ?? '') }}?', 'orange')" class="inline">
+                                @csrf @method('DELETE')
+                                <button type="submit" class="text-xs text-rose-600 hover:underline">Hapus</button>
+                            </form>
+                        </td>
+                    </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </div>
+        @endif
+        <form method="POST" action="{{ route('ujian.paket.ruangan.pengawas.store', [$paket, $ruangan]) }}" class="flex flex-col sm:flex-row gap-3 sm:items-end">
+            @csrf
+            <label class="flex-1 text-xs text-slate-500">Guru
+                <select name="id_guru" class="form-input mt-1" required>
+                    <option value="">Pilih guru…</option>
+                    @foreach($guruList as $g)
+                        <option value="{{ $g->uuid }}">{{ $g->nama }}</option>
+                    @endforeach
+                </select>
+            </label>
+            <label class="flex-1 text-xs text-slate-500">Sesi
+                <select name="id_sesi" class="form-input mt-1">
+                    <option value="">Semua sesi</option>
+                    @foreach($sesiList as $sesi)
+                        <option value="{{ $sesi->uuid }}">{{ $sesi->tanggal?->translatedFormat('d M Y') }} · {{ substr((string) $sesi->jam_mulai, 0, 5) }}–{{ substr((string) $sesi->jam_selesai, 0, 5) }}{{ $sesi->label ? ' · Sesi ' . $sesi->label : '' }}</option>
+                    @endforeach
+                </select>
+            </label>
+            <button type="submit" class="btn-primary px-4 py-2 rounded-xl text-sm font-semibold">Tugaskan</button>
+        </form>
+    </div>
+
     <div class="card p-6 space-y-4">
         <h2 class="font-bold text-slate-800 dark:text-slate-100">QR Ruangan</h2>
         <p class="text-xs text-slate-400">

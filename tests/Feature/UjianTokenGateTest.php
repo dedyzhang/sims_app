@@ -188,8 +188,12 @@ class UjianTokenGateTest extends TestCase
             ->assertSee('qr-scanner@1.4.2', false);
     }
 
-    /** Bug report FL: sebagian HP siswa gagal masuk fullscreen (requestFullscreen() ditolak/tak didukung), siswa terjebak permanen di overlay wajib-fullscreen tanpa jalan keluar — perlu tombol lanjut tanpa fullscreen. */
-    public function test_halaman_kerjakan_menampilkan_tombol_lanjut_tanpa_layar_penuh(): void
+    /**
+     * Dulu (bug report FL) ada tombol "lanjut tanpa layar penuh". Temuan uji 10 + keputusan FL
+     * 2026-12-04: tanpa layar penuh TIDAK bisa memulai ujian di kebijakan apa pun; jalan pintas
+     * hanya utk klien terkunci terverifikasi server (Exam Key / BEK).
+     */
+    public function test_halaman_kerjakan_tanpa_jalan_pintas_layar_penuh(): void
     {
         $siswa = $this->buatSiswa('siswa_fs_escape', $this->kelas);
         $this->actingAs($siswa)->post(route('ujian.siswa.start', $this->ujian), ['token' => 'RAHASIA1'])->assertRedirect();
@@ -197,8 +201,9 @@ class UjianTokenGateTest extends TestCase
 
         $this->actingAs($siswa)->get(route('ujian.siswa.kerjakan', [$this->ujian, $attempt]))
             ->assertOk()
-            ->assertSee('Lanjutkan tanpa layar penuh')
-            ->assertSee('lanjutTanpaLayarPenuh()', false);
+            ->assertDontSee('Lanjutkan tanpa layar penuh')
+            ->assertSee('Safe Exam Browser (iPhone/iPad)')
+            ->assertSee('klienTerkunci: false', false);
     }
 
     public function test_index_siswa_mengabaikan_attempt_yang_dibatalkan(): void

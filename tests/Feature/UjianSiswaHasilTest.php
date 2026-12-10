@@ -94,7 +94,8 @@ class UjianSiswaHasilTest extends TestCase
 
     public function test_layar_hasil_dengan_pembahasan_bebas_n_plus_1_pada_soal_dan_opsi(): void
     {
-        $this->ujian->update(['tampilkan_pembahasan' => true]);
+        // Pembahasan baru boleh dilihat setelah ujian ditutup (anti-curang #15).
+        $this->ujian->update(['tampilkan_pembahasan' => true, 'status' => 'closed']);
 
         // Buat 5 soal (termasuk mcq_complex dengan proporsional untuk memicu potensi N+1 pada opsi)
         $soalUuids = [];

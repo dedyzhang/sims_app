@@ -11,10 +11,13 @@ use Kreait\Firebase\Messaging\Notification;
 /*
 | Pengirim push Firebase Cloud Messaging.
 |
-| Kirim Notification + data + Android priority high:
-| - background/killed → system tray menampilkan (butuh channel di app)
-| - foreground → SimsMessagingService.onMessageReceived menampilkan
-| - data (url/type/…) tetap ada untuk deep link
+| Dua bentuk pesan:
+| - Notification + data (web/iOS, dan Android bila data-only dimatikan): saat app Android di
+|   background, sistem/SDK yg menampilkan — app tidak bisa menahannya.
+| - DATA-ONLY ($dataOnly, default utk token Android): selalu lewat
+|   SimsMessagingService.onMessageReceived, sehingga gerbang "nol notifikasi selama ujian" di
+|   aplikasi berlaku. Batas Android: pesan data tidak dikirim ke app yang DIHENTIKAN PAKSA
+|   (force stop) sampai app dibuka lagi; priority high + TTL agar tetap terkirim saat Doze.
 */
 class FcmService
 {
@@ -24,6 +27,9 @@ class FcmService
 
     /** Channel ID harus sama dengan strings.xml fcm_channel_id di semua APK sekolah. */
     private const ANDROID_CHANNEL_ID = 'maitreyawira_default';
+
+    /** Masa simpan pesan data-only di server FCM bila perangkat offline. */
+    private const ANDROID_DATA_TTL = '3600s';
 
     public function __construct()
     {
@@ -40,7 +46,13 @@ class FcmService
      * Kirim satu pesan ke satu token. Melempar exception Kreait bila
      * token invalid/expired — biarkan pemanggil (job) yang menangani penghapusan.
      */
-    public function send(string $token, array $payload): void
+    public function send(string $token, array $payload, bool $dataOnly = false): void
+    {
+        $this->messaging()->send($this->message($token, $payload, $dataOnly));
+    }
+
+    /** Pesan FCM yang akan dikirim (dipisah agar bentuk payload bisa diuji tanpa Firebase). */
+    public function message(string $token, array $payload, bool $dataOnly = false): CloudMessage
     {
         // FCM data map wajib string => string.
         $data = [];
@@ -60,7 +72,18 @@ class FcmService
             $data['message'] = $body;
         }
 
-        $message = CloudMessage::withTarget('token', $token)
+        if ($dataOnly) {
+            $data['channel_id'] = self::ANDROID_CHANNEL_ID;
+            $data['title'] = $title;
+            return CloudMessage::withTarget('token', $token)
+                ->withData($data)
+                ->withAndroidConfig(AndroidConfig::fromArray([
+                    'priority' => 'high',
+                    'ttl' => self::ANDROID_DATA_TTL,
+                ]));
+        }
+
+        return CloudMessage::withTarget('token', $token)
             ->withNotification(Notification::create($title, $body !== '' ? $body : ' '))
             ->withData($data)
             ->withAndroidConfig(AndroidConfig::fromArray([
@@ -71,8 +94,6 @@ class FcmService
                     'default_vibrate_timings' => true,
                 ],
             ]));
-
-        $this->messaging()->send($message);
     }
 
     private function messaging(): Messaging

@@ -19,7 +19,22 @@ class Ujian extends Model
     protected $fillable = [
         'id_pelajaran', 'id_materi', 'id_ujian_paket', 'created_by', 'judul', 'instruksi', 'jenis',
         'target_nilai', 'mode_skor', 'durasi_menit', 'acak_soal', 'acak_opsi', 'tampilkan_pembahasan', 'status',
+        'navigasi', 'kebijakan_klien',
     ];
+
+    /** Kebijakan klien (fase 3-4); 'wajib_seb_ios' menyusul di fase 6. */
+    public const KLIEN_BEBAS = 'bebas';
+    public const KLIEN_SHELL_ANDROID = 'wajib_shell_android';
+    public const KLIEN_KIOSK_ANDROID = 'wajib_kiosk_android';
+    public const KLIEN_SEB_IOS = 'wajib_seb_ios';
+    /** Gabungan utk kelas campuran: Android SIMS (play/kiosk) ATAU SEB (iPhone/iPad). */
+    public const KLIEN_TERKUNCI = 'wajib_klien_terkunci';
+    public const KEBIJAKAN_KLIEN = [self::KLIEN_BEBAS, self::KLIEN_SHELL_ANDROID, self::KLIEN_KIOSK_ANDROID, self::KLIEN_SEB_IOS, self::KLIEN_TERKUNCI];
+
+    /** Mode navigasi soal (temuan uji 01). */
+    public const NAVIGASI_BEBAS = 'bebas';
+    public const NAVIGASI_SATU_ARAH = 'satu_arah';
+    public const NAVIGASI = [self::NAVIGASI_BEBAS, self::NAVIGASI_SATU_ARAH];
 
     protected function casts(): array
     {
@@ -285,6 +300,54 @@ class Ujian extends Model
     public function jadwalUjian()
     {
         return $this->hasMany(UjianJadwal::class, 'id_ujian', 'uuid');
+    }
+
+    /**
+     * Pembahasan (soal + penjelasan) boleh dilihat siswa HANYA setelah seluruh peserta selesai
+     * jadwalnya: guru sudah merilisnya DAN (ujian sudah ditutup ATAU semua kelas peserta sudah
+     * melewati dibuka_sampai). Mencegah siswa yg selesai lebih awal membocorkan soal ke teman
+     * yg masih mengerjakan (anti-curang #15).
+     */
+    public function pembahasanBolehDilihat(): bool
+    {
+        if (! $this->tampilkan_pembahasan) {
+            return false;
+        }
+        if ($this->isClosed()) {
+            return true;
+        }
+
+        $kelas = $this->kelas;
+        if ($kelas->isEmpty()) {
+            return false;
+        }
+
+        return $kelas->every(fn (UjianKelas $uk) => $uk->dibuka_sampai && now()->gt($uk->dibuka_sampai));
+    }
+
+    /** Satu arah: soal yg sudah dilewati dikunci & tak dikirim lagi ke klien (ditegakkan di server). */
+    public function navigasiSatuArah(): bool
+    {
+        return $this->navigasi === self::NAVIGASI_SATU_ARAH;
+    }
+
+    /** Ujian mewajibkan aplikasi ujian (shell/kiosk) → tanpa Exam Key sah, isi soal tidak dikirim. */
+    /** Kebijakan selain 'bebas': isi soal hanya utk klien terkunci terverifikasi (Exam Key). */
+    public function wajibShell(): bool
+    {
+        return in_array($this->kebijakan_klien, [self::KLIEN_SHELL_ANDROID, self::KLIEN_KIOSK_ANDROID, self::KLIEN_SEB_IOS, self::KLIEN_TERKUNCI], true);
+    }
+
+    /** Flavor Exam Key yg diterima kebijakan ini; null = semua klien terkunci (kebijakan bebas). */
+    public function flavorKlienDiizinkan(): ?array
+    {
+        return match ($this->kebijakan_klien) {
+            self::KLIEN_SHELL_ANDROID => ['play', 'kiosk'],
+            self::KLIEN_KIOSK_ANDROID => ['kiosk'],
+            self::KLIEN_SEB_IOS       => ['seb'],
+            self::KLIEN_TERKUNCI      => ['play', 'kiosk', 'seb'],
+            default                   => null,
+        };
     }
 
     public function isPublished(): bool
