@@ -675,7 +675,8 @@
             </div>
         </div>
 
-        <nav class="flex-1 overflow-y-auto px-3 py-2 pb-6 space-y-0.5">
+        {{-- overflow-x-hidden: label panjang di "Baru dibuka" dulu melebarkan nav (273 > 250 px) sehingga sidebar bisa digeser ke samping di HP. --}}
+        <nav class="flex-1 overflow-y-auto overflow-x-hidden px-3 py-2 pb-6 space-y-0.5">
             @if(\App\Support\ModeUjian::aktif() && auth()->user()?->access === 'siswa')
                 <div class="px-2 py-4 space-y-2">
                     <div class="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
@@ -1330,9 +1331,9 @@
                     </button>
                     <div x-show="mini || navSectionOpen.recent" x-collapse>
                     <template x-for="item in navRecent" :key="item.route">
-                        <div class="group/recent flex items-center justify-between">
+                        <div class="group/recent flex items-center justify-between min-w-0">
                             <a :href="item.url" :data-nav-route="item.route" :data-tip="item.label"
-                               class="nav-link flex-1 flex items-center gap-2.5 px-3 py-2"
+                               class="nav-link flex-1 min-w-0 flex items-center gap-2.5 px-3 py-2"
                                :class="isNavActive(item) ? 'active' : ''">
                                 <i :data-lucide="item.icon" class="nav-icon w-4 h-4 flex-shrink-0"></i>
                                 <span class="text-[13px] truncate" x-text="item.label"></span>
