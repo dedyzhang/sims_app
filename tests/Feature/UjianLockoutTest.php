@@ -230,11 +230,16 @@ class UjianLockoutTest extends TestCase
     public function test_widget_ai_asisten_tidak_tampil_di_halaman_ujian_siswa(): void
     {
         // L-2: tombol "AI Asisten SIMS" tak boleh muncul di halaman ujian walau Mode Ujian global mati.
+        // Sejak perbaikan review Play (10-12-2026) widget AI generatif memang tak lagi tampil utk siswa
+        // di halaman mana pun (route ai.chat.* menolak siswa → widget rusak). Kontrol: guru tetap melihatnya.
         $this->assertFalse(\App\Support\ModeUjian::aktif());
         $widget = 'x-data="aiAssistant()"';
 
+        $guru = \App\Models\User::create(['username' => 'UJI-guru-widget', 'password' => \Illuminate\Support\Facades\Hash::make('password'), 'access' => 'guru']);
+        $this->actingAs($guru)->get('/dashboard')->assertOk()->assertSee($widget, false);
+
         $this->actingAs($this->siswaUser)->get(route('ujian.siswa.index'))
-            ->assertOk()->assertSee($widget, false); // kontrol: di luar ujian widget tetap ada
+            ->assertOk()->assertDontSee($widget, false);
 
         $this->actingAs($this->siswaUser)->get(route('ujian.siswa.kerjakan', [$this->ujian, $this->attempt]))
             ->assertOk()->assertDontSee($widget, false);

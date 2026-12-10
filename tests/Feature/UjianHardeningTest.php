@@ -513,6 +513,8 @@ class UjianHardeningTest extends TestCase
 
     public function test_handshake_menolak_root_emulator_adb_tapi_developer_hanya_dicatat(): void
     {
+        // Tetapkan eksplisit: .env lokal pengembang boleh melonggarkan (mis. uji di emulator).
+        config(['ujian_shell.tolak_integritas' => ['root', 'emulator', 'adb']]);
         [$ujian, $soal] = $this->buatUjian();
         $att = $this->attempt($ujian, $soal);
         foreach (['root', 'emulator', 'adb'] as $m) {
