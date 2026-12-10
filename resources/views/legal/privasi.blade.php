@@ -26,12 +26,14 @@
     <tr><td>Catatan teknis: alamat IP, jenis browser, waktu akses, log aktivitas</td><td>Keamanan akun dan penanganan gangguan</td></tr>
     </tbody>
 </table>
-<p>Login sidik jari di aplikasi Android diverifikasi oleh Android; sidik jari tidak pernah dikirim ke Sekolah. Aplikasi Android tidak mengakses kontak, SMS, log panggilan, mikrofon, atau berkas di perangkat.</p>
+<p>Login sidik jari di aplikasi Android diverifikasi oleh Android; sidik jari tidak pernah dikirim ke Sekolah. Aplikasi Android tidak mengakses kontak, SMS, log panggilan, atau mikrofon, dan tidak membaca berkas di perangkat kecuali yang Anda pilih sendiri.</p>
 
 <h2>3. Izin aplikasi Android</h2>
 <ul>
     <li><strong>Notifikasi</strong> — menampilkan pemberitahuan sekolah; bisa dimatikan di Pengaturan.</li>
-    <li><strong>Kamera</strong> — hanya saat pendaftaran wajah; boleh ditolak.</li>
+    <li><strong>Kamera</strong> — hanya saat halaman SIMS memakai kamera (pendaftaran/pindai wajah, scan QR); boleh ditolak.</li>
+    <li><strong>Lokasi</strong> — hanya saat absen QR meminta posisi untuk memastikan Anda di area sekolah; boleh ditolak, tanpa pelacakan di latar belakang.</li>
+    <li><strong>Berkas</strong> — hanya berkas yang Anda pilih sendiri saat mengunggah, dan unduhan yang Anda minta.</li>
     <li><strong>Biometrik</strong> — hanya bila pengguna mengaktifkan masuk dengan sidik jari.</li>
     <li><strong>Jangan Ganggu dan penyembunyian jendela melayang</strong> — hanya selama Mode Ujian.</li>
 </ul>
