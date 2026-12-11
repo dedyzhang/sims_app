@@ -31,7 +31,11 @@ Dokumen teknis untuk tim: kontrak antara aplikasi ujian Android (repo `SMPMW-TPI
 5. **Exam Key** (`App\Support\ExamKey`): token bertanda tangan server, terikat attempt + perangkat + versi + flavor + kedaluwarsa (durasi attempt + `toleransi_detik`).
    - Dikirim lewat header `X-Sims-Exam-Key` atau cookie `sims_ek`.
    - Endpoint isi ujian tanpa key sah (pada ujian wajib shell) mencatat `bukti_shell_hilang` dan mengunci attempt.
-6. Sebelum soal tampil, aplikasi mewajibkan akses **Jangan Ganggu** dan **pin layar** (lock task).
+6. Sebelum soal tampil, aplikasi mewajibkan **Jangan Ganggu** dan **pin layar** (lock task).
+   - **Persiapan sejak awal:** setelah login, siswa yang belum memberi akses Jangan Ganggu ditawari sekali ("Siapkan HP untuk ujian", bisa *Nanti*, diulang maks 1×/24 jam). Peran dibaca dari `<body data-sims-peran>` (hanya di aplikasi Android); guru/wali/admin tak pernah ditanya. Hasilnya saat admin menyalakan Mode Ujian, HP siswa langsung senyap total + terkunci tanpa sentuhan.
+   - **Mode Ujian menjemput siswa:** siswa yang diam di halaman mana pun dibawa ke `/ujian/saya` ≤60 dtk (ticker menangani 403 `{redirect}` dari `EnforceModeUjian`; bila ticker mati, `GET /mode-ujian/cek` tanpa query statistik).
+   - **HP tanpa akses Jangan Ganggu** (Android Go, Family Link, ROM vendor): Jangan Ganggu yang dinyalakan siswa sendiri dari panel atas diterima, ujian lanjut otomatis. Setelah ujian aplikasi mengingatkan untuk mematikannya (aplikasi tak berhak mematikan DND milik siswa).
+   - Aplikasi tidak pernah menyalakan Jangan Ganggu di luar layar ujian (kebijakan Play).
    - Setelah diminta, Android menampilkan kotak sistem "App is pinned / Aplikasi disematkan". Kotak ini tidak terlihat oleh aplikasi, dan pin baru aktif setelah siswa menekan **Mengerti / Got it**. Selama menunggu, aplikasi hanya menampilkan teks yang mengarahkan ke kotak itu, tanpa tombol.
    - Bila pin belum aktif 15 detik setelah diminta, aplikasi menampilkan panduan (tekan kotak sistem, atau nyalakan *Pengaturan > Keamanan > Sematkan aplikasi*) dan tombol **Buka Pengaturan** (`PinPrompt`).
 7. **Pelanggaran native** `POST .../keluar-fullscreen` dengan body `tipe` dan `event_id` (UUID, idempoten):
@@ -52,6 +56,10 @@ Dokumen teknis untuk tim: kontrak antara aplikasi ujian Android (repo `SMPMW-TPI
 9. **Buka kunci** oleh pengawas: `POST /ujian/{ujian}/pemantauan/{attempt}/buka-kunci` (policy `resetLock`).
    - Halaman "Ujian Terkunci" mengecek ulang dirinya tiap 20–30 detik (hanya saat terlihat) dan lanjut otomatis setelah kunci dibuka.
 10. **Kumpul** `POST .../kumpul`: pin/lock task dilepas, aplikasi pindah ke hasil.
+11. **Token FCM hanya saat login.** APK baru mengirim `fcm_token` hanya di body `POST /api/mobile/auth/login` (dan login biometrik); `MobileAuthController::daftarkanFcm` menyimpannya (dilewati diam-diam saat Mode Ujian / toggle `fcm_token` OFF, login tetap sukses). APK baru **tidak** menyediakan bridge `AndroidFcm`, jadi `syncAndroidFcmToken` di layout tidak jalan dan tak ada `POST /notifications/fcm-token` per halaman.
+    - Teruji (log server, emulator): login + 8 halaman = 0 POST fcm-token, 0 × 403, 1 baris `user_fcm_tokens`; login saat Mode Ujian = 0 × 403, token dilewati.
+    - 403 fcm-token di log produksi berasal dari **APK lama** (POST di setiap halaman, ditolak dini `TolakFcmTokenDini`). Hilang sendiri setelah siswa pindah ke APK baru; jangan hapus `TolakFcmTokenDini` & alias `/fcm/token` selama masa peralihan.
+    - Token yang berganti (`onNewToken`) dikirim pada login berikutnya.
 
 ## 3. Uji lokal (emulator, tanpa produksi)
 
