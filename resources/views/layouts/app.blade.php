@@ -616,7 +616,7 @@
     <link rel="stylesheet" href="{{ asset('css/theme-experiences.css') }}?v={{ filemtime(public_path('css/theme-experiences.css')) }}">
     <link rel="stylesheet" href="{{ asset('css/sims-net.css') }}?v={{ filemtime(public_path('css/sims-net.css')) }}">
 </head>
-<body @if($diAplikasiAndroid) data-sims-app="android" @endif data-ui-theme="{{ $pref->dashboard_theme ?? 'windows11' }}" data-saved-ui-theme="{{ $pref->dashboard_theme ?? 'windows11' }}"
+<body @if($diAplikasiAndroid) data-sims-app="android" data-sims-peran="{{ $access }}" @endif data-ui-theme="{{ $pref->dashboard_theme ?? 'windows11' }}" data-saved-ui-theme="{{ $pref->dashboard_theme ?? 'windows11' }}"
       data-wallpaper-base="{{ asset('images/themes') }}" data-appearance-owner="{{ auth()->id() }}" data-appearance-enabled="{{ !$kioskChrome && auth()->check() && !(\App\Support\ModeUjian::aktif() && $access === 'siswa') ? '1' : '0' }}"
       class="app-bg antialiased text-slate-800 dark:text-slate-100 relative overflow-hidden" data-motif="{{ $pref->motif ?? 'botanical' }}" data-style="{{ $pref->ui_style ?? 'soft' }}">
 
@@ -2638,6 +2638,19 @@
                     return;
                 }
 
+                // Siswa saat Mode Ujian aktif: EnforceModeUjian membalas 403 {redirect: /ujian/saya}.
+                // Dulu diabaikan → siswa yg diam di satu halaman (mis. kamera Absen QR menyala) tetap
+                // di sana sampai pindah halaman sendiri. Kini langsung dibawa ke ruang ujian
+                // (di aplikasi Android URL ini membuka browser ujian terkunci & menutup kamera).
+                if (response.status === 403) {
+                    const info = await response.json().catch(() => null);
+                    if (info && info.redirect) {
+                        stopTickerPolling();
+                        window.location.replace(info.redirect);
+                    }
+                    return;
+                }
+
                 if (response.ok) {
                     const data = await response.json();
                     if (data.mode_ujian || data.stopped || data.auth === false) {
@@ -2661,6 +2674,33 @@
 
         // Ticker cache TTL is 60s; one keyed timer, paused in hidden tabs.
         window.simsPollInterval(updateTickerStats, 60000, 'ticker', 'footer-ticker');
+    });
+    @endif
+
+    @if(auth()->user()?->access === 'siswa' && !$kioskChrome && !\App\Support\ModeUjian::aktif() && !$ujianRingan)
+    // Penjaga Mode Ujian untuk siswa: begitu admin menyalakan Mode Ujian, siswa yg sedang diam di
+    // halaman mana pun (termasuk kamera Absen QR) langsung dibawa ke /ujian/saya — tanpa menunggu
+    // ia pindah halaman. Bila ticker SIMS-NET sedang polling, ticker yg menangani (tak ada request
+    // ganda); kalau ticker dimatikan/dijeda, cek ringan ini (0 query statistik) yg berjalan.
+    // kode null: tak boleh dimatikan lewat Performa Server. Saat aplikasi kembali dibuka
+    // (visibilitychange) pengecekan langsung jalan.
+    document.addEventListener('DOMContentLoaded', () => {
+        const cekModeUjian = async () => {
+            const ticker = document.querySelector('[data-sims-ticker]');
+            if (window.simsPollTimers && window.simsPollTimers.has('footer-ticker') && ticker?.dataset.paused !== 'true') return;
+            try {
+                const r = await fetch('{{ route('mode-ujian.cek') }}', {
+                    headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                });
+                if (r.status !== 403) return;
+                const info = await r.json().catch(() => null);
+                if (info && info.redirect) {
+                    if (typeof window.simsStopPoll === 'function') window.simsStopPoll('mode-ujian-siswa');
+                    window.location.replace(info.redirect);
+                }
+            } catch (_) { /* jaringan putus sesaat: coba lagi di putaran berikutnya */ }
+        };
+        window.simsPollInterval(cekModeUjian, 60000, null, 'mode-ujian-siswa');
     });
     @endif
 </script>
