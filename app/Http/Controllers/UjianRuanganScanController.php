@@ -9,6 +9,7 @@ use App\Models\UjianDaftarHadir;
 use App\Models\UjianKelas;
 use App\Models\UjianRuangan;
 use App\Models\UjianSesi;
+use App\Support\KlaimPengawas;
 use Illuminate\Http\Request;
 
 /**
@@ -42,8 +43,32 @@ class UjianRuanganScanController extends Controller
                 return $this->checkinSiswa($ruangan, $siswa);
             }
 
-            $this->authorize('awasi', $ruangan);
+            $this->authorize('pindai', $ruangan);
+
+            // Anti-curang #5: guru non-pengelola hanya diakui pengawas lewat URL BERTANDA TANGAN
+            // dari QR fisik (KlaimPengawas::urlScan). URL polos (cukup tahu UUID ruangan) ditolak —
+            // dan TIDAK mencatat guru sbg pengawas berita acara.
+            $pengelola = $user->isAdmin() || $user->canAccess('manage_ujian');
+            if (! $pengelola && ! KlaimPengawas::urlScanSah($request)) {
+                activity('ujian_ruangan')
+                    ->causedBy($user)
+                    ->performedOn($ruangan)
+                    ->withProperties(['ruangan' => $ruangan->nama])
+                    ->log('Scan pengawas ditolak: URL tanpa tanda tangan');
+                abort(403, 'Scan QR yang tertempel di ruangan ini untuk masuk sebagai pengawas. QR lama perlu dicetak ulang oleh admin ujian.');
+            }
+
             $this->catatPengawasSesiAktif($ruangan, $user->guru);
+
+            // Bukti hadir pengawas: klaim bertanda tangan utk guru ini & ruangan ini (di session).
+            if (! $pengelola) {
+                KlaimPengawas::terbitkan($user, $ruangan);
+            }
+            activity('ujian_ruangan')
+                ->causedBy($user)
+                ->performedOn($ruangan)
+                ->withProperties(['ruangan' => $ruangan->nama])
+                ->log('Pengawas memindai QR ruangan');
 
             return redirect()->route('ujian.ruangan.monitor', $ruangan)
                 ->with('success', 'Berhasil masuk sebagai pengawas ruangan ' . $ruangan->nama . '.');

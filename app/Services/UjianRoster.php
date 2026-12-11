@@ -18,15 +18,18 @@ class UjianRoster
 {
     /**
      * @param  Collection<int, UjianKelas>  $ujianKelasList  Wajib sudah eager-load relasi 'kelas'.
+     * @param  list<string>|null  $kolomSiswa  Kolom siswa yg dimuat (null = semua). Pemantauan live
+     *                                          cukup kolom tampilan — tanpa data wajah/kontak orang tua.
+     * @param  list<string>|null  $kolomAttempt Kolom attempt yg dimuat (null = semua).
      * @return Collection<int, array{siswa: Siswa, ujianKelas: ?UjianKelas, attempt: ?UjianAttempt}>
      */
-    public function untukKelas(Collection $ujianKelasList): Collection
+    public function untukKelas(Collection $ujianKelasList, ?array $kolomSiswa = null, ?array $kolomAttempt = null): Collection
     {
         if ($ujianKelasList->isEmpty()) {
             return collect();
         }
 
-        $siswaList = Siswa::whereIn('id_kelas', $ujianKelasList->pluck('id_kelas'))->get();
+        $siswaList = Siswa::whereIn('id_kelas', $ujianKelasList->pluck('id_kelas'))->get($kolomSiswa ?? ['*']);
 
         // attempts.id_siswa menyimpan uuid USER (bukan uuid Siswa) — dipakai sbg kunci
         // penjodoh lewat Siswa.id_login. 'dibatalkan' dikecualikan krn siswa ybs SUDAH bisa
@@ -34,7 +37,7 @@ class UjianRoster
         // baris lama yg dibatalkan bukan lagi status "terkini" siswa itu.
         $attempts = UjianAttempt::whereIn('id_ujian_kelas', $ujianKelasList->pluck('uuid'))
             ->where('status', '!=', UjianAttempt::STATUS_DIBATALKAN)
-            ->get();
+            ->get($kolomAttempt ?? ['*']);
 
         $attemptsBySiswa = $attempts->groupBy('id_siswa');
         $ujianKelasByKelas = $ujianKelasList->keyBy('id_kelas');

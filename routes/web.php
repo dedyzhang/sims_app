@@ -176,7 +176,7 @@ Route::middleware(['auth'])->prefix('admin/kegiatan')->name('kegiatan.')->group(
     Route::delete('/{kegiatan}', [App\Http\Controllers\EventKegiatanController::class, 'destroy'])->name('destroy');
     Route::get('/{kegiatan}/qr', [App\Http\Controllers\EventKegiatanController::class, 'printQr'])->name('qr');
     Route::get('/{kegiatan}/pdf', [App\Http\Controllers\EventKegiatanController::class, 'printPdf'])->name('pdf');
-    
+
     // Kelola Peserta
     Route::get('/peserta/{peserta}/edit', [App\Http\Controllers\EventPesertaController::class, 'edit'])->name('peserta.edit');
     Route::put('/peserta/{peserta}', [App\Http\Controllers\EventPesertaController::class, 'update'])->name('peserta.update');
@@ -230,6 +230,11 @@ Route::middleware(['modul:ujian'])
 // oleh middleware EnforceLangganan tetap bisa melihat penjelasannya.
 Route::get('/langganan-berakhir', fn () => response()->view('langganan.berakhir'))->name('langganan.berakhir');
 
+// Kebijakan privasi & permintaan hapus data — PUBLIK (tanpa login), wajib untuk Google Play
+// (ditautkan dari layar login aplikasi Android dan diisi di Play Console).
+Route::get('/kebijakan-privasi', fn () => view('legal.privasi', \App\Support\HalamanLegal::data()))->name('legal.privasi');
+Route::get('/hapus-data', fn () => view('legal.hapus-data', \App\Support\HalamanLegal::data()))->name('legal.hapus-data');
+
 // Panduan SIMS: sengaja hanya auth, tidak melewati gate wajah, agar user baru tetap bisa membaca tutorial awal.
 Route::middleware('auth')->group(function () {
     Route::get('/panduan-sims', [PanduanController::class, 'visual'])->name('panduan.visual');
@@ -254,6 +259,13 @@ Route::get('/dashboard/ticker-stats', function () {
         \App\Support\TickerStats::forRole(auth()->user()->access ?? '')
     );
 })->name('dashboard.ticker-stats');
+
+// Cek ringan Mode Ujian untuk siswa (dipoll layout bila ticker tak berjalan). Saat Mode Ujian aktif,
+// EnforceModeUjian sudah membalas 403 {redirect: /ujian/saya} SEBELUM sampai sini; di luar itu
+// cukup balasan kecil tanpa query statistik.
+Route::get('/mode-ujian/cek', fn () => response()->json(['aktif' => false]))
+    ->middleware('auth')
+    ->name('mode-ujian.cek');
 
 // Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬ Authenticated Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
 // Gate EnsureFaceRegistered: siswa & guru wajib daftar wajah dulu sebelum lanjut
@@ -1074,6 +1086,9 @@ Route::middleware(['auth', EnsureFaceRegistered::class])->group(function () {
 
     // Kartu ID digital milik guru sendiri Ã¢â‚¬â€ akun guru mana pun (bukan hanya manage_users)
     Route::get('/kartu-saya', [\App\Http\Controllers\KartuGuruController::class, 'self'])->name('kartu-guru.self');
+    // PDF kartu milik guru yg login (tombol "Unduh Kartu" di /kartu-saya). Dulu menautkan ke
+    // kartu-guru.lihat yg khusus admin (manage_users) → guru dapat 403.
+    Route::get('/kartu-saya/pdf', [\App\Http\Controllers\KartuGuruController::class, 'pdfSaya'])->name('kartu-guru.saya.pdf');
 
     // Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬ Cetak Data (admin only) Ã¢â‚¬â€ export Excel siswa/guru/kelas/absensi guru/agenda/nilai Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
     Route::middleware(['role:admin', 'modul:cetak'])->prefix('cetak')->name('cetak.')->controller(CetakController::class)->group(function () {
@@ -1134,6 +1149,9 @@ Route::middleware(['auth', EnsureFaceRegistered::class])->group(function () {
 
     });
 
+    // Kedua sakelar Mode Ujian memakai otorisasi khusus di SettingController.
+    Route::post('/settings/mode-ujian/toggle', [SettingController::class, 'toggleModeUjian'])->name('setting.mode-ujian.toggle');
+
     Route::middleware('permission:manage_settings')->group(function () {
         // Setting
         Route::controller(SettingController::class)->prefix('settings')->group(function () {
@@ -1157,7 +1175,6 @@ Route::middleware(['auth', EnsureFaceRegistered::class])->group(function () {
             Route::post('/face-reset-all', 'resetAllFaceVerification')->name('setting.faceResetAll');
             Route::post('/kiosk-token/regenerate', 'regenerateKioskToken')->name('setting.kioskToken.regenerate');
             Route::post('/agenda-wajib-pulang', 'setAgendaWajibPulang')->name('setting.agendaWajibPulang');
-            Route::post('/mode-ujian/toggle', 'toggleModeUjian')->name('setting.mode-ujian.toggle');
             Route::post('/polling-nonaktif', 'setPollingNonaktif')->name('setting.pollingNonaktif');
             Route::post('/jenis-aturan', 'setJenisAturan')->name('setting.jenisAturan');
             Route::post('/poin-terlambat-aturan', 'setPoinTerlambatAturan')->name('setting.poinTerlambatAturan');
@@ -1218,8 +1235,14 @@ Route::middleware(['auth', EnsureFaceRegistered::class])->group(function () {
     // Arena Belajar. Akses guru per-Ngajar ditegakkan di UjianPolicy, bukan di sini. Ã¢â€â‚¬Ã¢â€â‚¬
     Route::middleware('modul:ujian')->prefix('ujian')->name('ujian.')->group(function () {
         // Authoring (guru/admin/kurikulum)
-        Route::get('/', [UjianController::class, 'index'])->name('index');
-        Route::post('/mode-ujian/toggle', [\App\Http\Controllers\SettingController::class, 'toggleModeUjian'])->name('mode-ujian.toggle');
+        Route::get('/', function (\Illuminate\Http\Request $request, UjianController $controller) {
+            return match ($request->user()->access) {
+                'siswa' => redirect()->route('ujian.siswa.index'),
+                'orangtua', 'ortu' => redirect()->route('dashboard'),
+                default => $controller->index($request),
+            };
+        })->name('index');
+        Route::post('/mode-ujian/toggle', [SettingController::class, 'toggleModeUjian'])->name('mode-ujian.toggle');
         Route::get('/buat', [UjianController::class, 'create'])->name('create');
         Route::post('/', [UjianController::class, 'store'])->middleware('throttle:30,1')->name('store');
 
@@ -1232,6 +1255,9 @@ Route::middleware(['auth', EnsureFaceRegistered::class])->group(function () {
         Route::post('/{ujian}/mulai', [UjianSiswaController::class, 'start'])->middleware('throttle:10,1')->name('siswa.start');
         Route::get('/{ujian}/kerjakan/{attempt}', [UjianSiswaController::class, 'kerjakan'])->name('siswa.kerjakan');
         Route::post('/{ujian}/kerjakan/{attempt}/jawab', [UjianSiswaController::class, 'simpanJawaban'])->middleware('throttle:60,1')->name('siswa.jawab');
+        Route::post('/{ujian}/kerjakan/{attempt}/shell', [UjianSiswaController::class, 'handshakeShell'])->middleware('throttle:30,1')->name('siswa.shell');
+        Route::post('/{ujian}/kerjakan/{attempt}/seb', [UjianSiswaController::class, 'verifikasiSeb'])->middleware('throttle:30,1')->name('siswa.seb');
+        Route::post('/{ujian}/kerjakan/{attempt}/lanjut', [UjianSiswaController::class, 'lanjut'])->middleware('throttle:120,1')->name('siswa.lanjut');
         Route::post('/{ujian}/kerjakan/{attempt}/sinkron-batch', [UjianSiswaController::class, 'sinkronBatch'])->middleware('throttle:120,1')->name('siswa.sinkronBatch');
         Route::get('/{ujian}/kerjakan/{attempt}/status', [UjianSiswaController::class, 'status'])->middleware('throttle:360,1')->name('siswa.status');
         Route::post('/{ujian}/kerjakan/{attempt}/keluar-fullscreen', [UjianSiswaController::class, 'laporKeluar'])->middleware('throttle:30,1')->name('siswa.keluar');
@@ -1251,7 +1277,7 @@ Route::middleware(['auth', EnsureFaceRegistered::class])->group(function () {
         Route::post('/paket/{paket}/terbitkan-semua', [UjianPaketController::class, 'publishAll'])->name('paket.publishAll');
         Route::post('/paket/{paket}/tambah-ujian', [UjianPaketController::class, 'tambahUjian'])->name('paket.tambahUjian');
         Route::post('/paket/{paket}/lepas-ujian/{ujian}', [UjianPaketController::class, 'lepasUjian'])->name('paket.lepasUjian');
-        
+
         // Rekap Harian Berita Acara (seluruh ruangan)
         Route::get('/rekap', [\App\Http\Controllers\UjianRekapController::class, 'index'])->name('rekap.index');
         Route::get('/rekap/cetak', [\App\Http\Controllers\UjianRekapController::class, 'cetak'])->name('rekap.cetak');
@@ -1269,6 +1295,8 @@ Route::middleware(['auth', EnsureFaceRegistered::class])->group(function () {
         Route::get('/paket/{paket}/ruangan/{ruangan}', [UjianRuanganController::class, 'show'])->name('paket.ruangan.show');
         Route::get('/paket/{paket}/ruangan/{ruangan}/cetak', [UjianRuanganController::class, 'cetak'])->name('paket.ruangan.cetak');
         Route::post('/paket/{paket}/ruangan/{ruangan}/peserta', [UjianRuanganController::class, 'syncPeserta'])->name('paket.ruangan.peserta');
+        Route::post('/paket/{paket}/ruangan/{ruangan}/pengawas', [UjianRuanganController::class, 'tambahPengawas'])->name('paket.ruangan.pengawas.store');
+        Route::delete('/paket/{paket}/ruangan/{ruangan}/pengawas/{pengawas}', [UjianRuanganController::class, 'hapusPengawas'])->name('paket.ruangan.pengawas.destroy');
         Route::delete('/paket/{paket}/ruangan/{ruangan}/peserta/{peserta}', [UjianRuanganController::class, 'lepasPeserta'])->name('paket.ruangan.peserta.destroy');
 
         Route::post('/paket/{paket}/jadwal', [UjianJadwalController::class, 'store'])->name('paket.jadwal.store');

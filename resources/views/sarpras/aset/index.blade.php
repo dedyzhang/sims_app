@@ -10,9 +10,11 @@
         </button>
     @endcan
     @if(Route::has('sarpras.laporan.aset.excel'))
+    @can('sarpras.laporan.export')
         <a href="{{ route('sarpras.laporan.aset.excel') }}" class="sarpras-google-btn-ghost px-4 py-2 text-xs sm:text-sm">
             <i data-lucide="file-spreadsheet" class="w-4 h-4"></i> Export Excel
         </a>
+    @endcan
     @endif
     @can('sarpras.aset.kelola')
         <a href="{{ route('sarpras.aset.create') }}" class="sarpras-google-btn-primary px-5 py-2.5 text-xs sm:text-sm">

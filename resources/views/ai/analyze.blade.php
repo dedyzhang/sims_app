@@ -7,6 +7,7 @@
     {{-- Header --}}
     <div>
         <h1 class="page-title flex items-center gap-2"><i data-lucide="chart-line" class="w-6 h-6 text-primary"></i> Narasi Data</h1>
+        @include('partials.lapor-ai', ['fitur' => 'Narasi Data'])
         <p class="text-sm text-slate-500 dark:text-slate-400 mt-0.5">Sistem menghitung angkanya, lalu menyusun narasi siap pakai untuk laporan pimpinan dan orang tua.</p>
     </div>
 

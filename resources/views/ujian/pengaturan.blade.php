@@ -122,6 +122,29 @@
             </select>
         </div>
 
+        <div>
+            <label class="form-label" for="navigasi">Navigasi Soal</label>
+            <select id="navigasi" name="navigasi" class="form-input">
+                <option value="bebas" @selected(old('navigasi', $ujian->navigasi) === 'bebas')>Bebas (siswa bisa kembali ke soal sebelumnya)</option>
+                <option value="satu_arah" @selected(old('navigasi', $ujian->navigasi) === 'satu_arah')>Satu arah (soal yang sudah dilewati terkunci) — disarankan untuk PTS/PAS</option>
+            </select>
+            <p class="text-xs text-slate-500 mt-1">Satu arah: siswa hanya melihat satu soal; setelah menekan "Berikutnya", soal sebelumnya tidak bisa dibuka atau diubah lagi. Tidak bisa diubah selama ada siswa yang sedang mengerjakan.</p>
+            @error('navigasi')<p class="text-xs text-rose-600 mt-1">{{ $message }}</p>@enderror
+        </div>
+
+        <div>
+            <label class="form-label" for="kebijakan_klien">Perangkat yang Diizinkan</label>
+            <select id="kebijakan_klien" name="kebijakan_klien" class="form-input">
+                <option value="bebas" @selected(old('kebijakan_klien', $ujian->kebijakan_klien) === 'bebas')>Bebas (browser layar penuh atau aplikasi ujian)</option>
+                <option value="wajib_shell_android" @selected(old('kebijakan_klien', $ujian->kebijakan_klien) === 'wajib_shell_android')>Wajib aplikasi ujian SIMS (Android)</option>
+                <option value="wajib_kiosk_android" @selected(old('kebijakan_klien', $ujian->kebijakan_klien) === 'wajib_kiosk_android')>Wajib perangkat kiosk sekolah (Android) — untuk PTS/PAS formal</option>
+                <option value="wajib_seb_ios" @selected(old('kebijakan_klien', $ujian->kebijakan_klien) === 'wajib_seb_ios')>Wajib Safe Exam Browser (iPhone/iPad/laptop)</option>
+                <option value="wajib_klien_terkunci" @selected(old('kebijakan_klien', $ujian->kebijakan_klien) === 'wajib_klien_terkunci')>Wajib aplikasi ujian (Android SIMS atau SEB iPhone/iPad) — PTS/PAS kelas campuran</option>
+            </select>
+            <p class="text-xs text-slate-500 mt-1">Pada pilihan "wajib", soal tidak dikirim ke browser biasa. Tidak bisa diubah selama ada siswa yang sedang mengerjakan.</p>
+            @error('kebijakan_klien')<p class="text-xs text-rose-600 mt-1">{{ $message }}</p>@enderror
+        </div>
+
         <div class="grid sm:grid-cols-3 gap-3 pt-1">
             <label class="flex items-center gap-2 text-sm cursor-pointer">
                 <input type="checkbox" name="acak_soal" value="1" @checked(old('acak_soal', $ujian->acak_soal)) class="rounded text-primary focus:ring-primary"> Acak urutan soal

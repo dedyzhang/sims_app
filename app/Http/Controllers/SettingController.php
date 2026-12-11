@@ -12,9 +12,11 @@ use App\Models\RolePermission;
 use App\Models\Semester;
 use App\Models\Setting;
 use App\Models\Siswa;
+use App\Models\User;
 use App\Support\FaceEngine;
 use App\Support\ModulAktif;
 use App\Support\Uploads;
+use App\Support\UserRole;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -451,9 +453,21 @@ class SettingController extends Controller
         return back()->with('success', 'Pengaturan agenda sebelum pulang disimpan.');
     }
 
+    public static function bolehMengubahModeUjian(User $user): bool
+    {
+        if (UserRole::matches((string) $user->access, 'siswa', 'orangtua', 'ortu')) {
+            return false;
+        }
+
+        return UserRole::matches((string) $user->access, 'superadmin', 'admin', 'kurikulum', 'kepala')
+            || $user->canAccess('manage_settings');
+    }
+
     /** Sakelar Mode Ujian (Exam Lockdown Mode). */
     public function toggleModeUjian(Request $request)
     {
+        abort_unless(self::bolehMengubahModeUjian($request->user()), 403);
+
         $status = \App\Support\ModeUjian::toggle();
         $pesan = $status
             ? 'Mode Ujian DIAKTIFKAN. Seluruh polling, ticker SIMS-NET, dan notifikasi dinonaktifkan. Siswa dikunci hanya di ruang ujian.'

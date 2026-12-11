@@ -107,5 +107,22 @@
             @endif
         </div>
     </div>
+
+    {{-- Privasi & data: wajib mudah ditemukan di dalam aplikasi (Google Play User Data / Account Deletion). --}}
+    <div class="card p-5">
+        <h3 class="text-sm font-bold text-slate-700 dark:text-slate-200 flex items-center gap-2 mb-3">
+            <i data-lucide="shield" class="w-[18px] h-[18px] text-primary"></i> Privasi &amp; Data
+        </h3>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <a href="{{ route('legal.privasi') }}" class="group flex items-center gap-3 p-4 rounded-xl border border-slate-100 dark:border-slate-700 card-hover">
+                <span class="grid place-items-center w-10 h-10 rounded-xl bg-sky-50 dark:bg-sky-900/30 text-sky-600 flex-shrink-0"><i data-lucide="file-lock-2" class="w-5 h-5"></i></span>
+                <div><p class="text-sm font-bold text-slate-700 dark:text-slate-200">Kebijakan Privasi</p><p class="text-xs text-slate-400">Data apa yang dipakai &amp; untuk apa</p></div>
+            </a>
+            <a href="{{ route('legal.hapus-data') }}" class="group flex items-center gap-3 p-4 rounded-xl border border-slate-100 dark:border-slate-700 card-hover">
+                <span class="grid place-items-center w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-900/30 text-rose-600 flex-shrink-0"><i data-lucide="user-x" class="w-5 h-5"></i></span>
+                <div><p class="text-sm font-bold text-slate-700 dark:text-slate-200">Hapus Akun &amp; Data</p><p class="text-xs text-slate-400">Ajukan penghapusan akun</p></div>
+            </a>
+        </div>
+    </div>
 </div>
 @endsection

@@ -98,7 +98,8 @@
                             <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/></svg>
                         </button>
                     </div>
-                    <p class="mt-1.5 text-[10px] text-slate-400 text-center">AI Asisten SIMS bisa keliru. Jangan bagikan data sensitif.</p>
+                    <p class="mt-1.5 text-[10px] text-slate-400 text-center">AI Asisten SIMS bisa keliru. Jangan bagikan data sensitif.
+                        <a href="{{ \App\Support\LaporanAi::url('AI Asisten SIMS') }}" class="underline hover:text-rose-500">Laporkan jawaban AI</a></p>
                 </div>
             </div>
         </template>

@@ -26,6 +26,8 @@
         // BUKAN dari session — supaya membuka link kiosk tak pernah memengaruhi tab lain di
         // browser yang sama yg mungkin sedang login sbg user lain.
         $kioskChrome = (bool) ($isKiosk ?? false);
+        // Dibuka dari aplikasi Android SIMS (WebView utama): sembunyikan elemen yang terasa "situs".
+        $diAplikasiAndroid = \App\Support\AplikasiAndroid::dari(request());
         $halamanSurvei = request()->routeIs('survei.*');
         $isPanduanPage = request()->routeIs('panduan.visual');
         $tickerBawahAktif = !$halamanSurvei && \App\Models\Setting::get('ticker_bawah_aktif', '1') === '1';
@@ -40,7 +42,10 @@
         // AsistenAI & chatbot, popup "Apa yang Baru", foto profil, & breadcrumb dilewati — semua
         // itu tak dipakai (dan rutenya memang dikunci EnforceModeUjian) saat ujian, tapi dulu
         // tetap dirender & di-query di SETIAP halaman ujian ×ribuan siswa.
-        $ujianRingan = $access === 'siswa' && \App\Support\ModeUjian::aktif();
+        // Halaman gerbang/kerjakan/terkunci ujian siswa selalu ringan, juga saat Mode Ujian nonaktif
+        // (ujian harian): query layout yg tak dipakai di sana (izin peran, grup chat, "Apa yang Baru") dilewati.
+        $halamanUjianSiswa = $access === 'siswa' && request()->routeIs('ujian.siswa.gate', 'ujian.siswa.start', 'ujian.siswa.kerjakan');
+        $ujianRingan = $access === 'siswa' && ($halamanUjianSiswa || \App\Support\ModeUjian::aktif());
         $canManageFeedback = ! $ujianRingan && (auth()->user()?->canAccess('manage_feedback') ?? false);
         $modulOn = fn (string $kode) => \App\Support\ModulAktif::aktif($kode);
         // Default aman (array kosong) — nilai sungguhan cuma dihitung di dalam <aside>. Dulu
@@ -52,7 +57,7 @@
         // Dihitung di sini (blok yg SELALU jalan, termasuk mode kios tanpa sidebar) — dipakai di
         // 3 tempat (menu, item, skrip badge). Kalau didefinisikan di dalam <aside> saja, skrip
         // badge grup di bawah (di luar aside) kena "Undefined variable" saat kios (bug nyata).
-        $grupChatTampil = auth()->user() ? \App\Support\GrupChatMenu::tampil(auth()->user()) : false;
+        $grupChatTampil = auth()->user() && ! $ujianRingan ? \App\Support\GrupChatMenu::tampil(auth()->user()) : false;
         $navRegistry = [
             'dashboard' => [
                 'route'    => 'dashboard',
@@ -611,7 +616,7 @@
     <link rel="stylesheet" href="{{ asset('css/theme-experiences.css') }}?v={{ filemtime(public_path('css/theme-experiences.css')) }}">
     <link rel="stylesheet" href="{{ asset('css/sims-net.css') }}?v={{ filemtime(public_path('css/sims-net.css')) }}">
 </head>
-<body data-ui-theme="{{ $pref->dashboard_theme ?? 'windows11' }}" data-saved-ui-theme="{{ $pref->dashboard_theme ?? 'windows11' }}"
+<body @if($diAplikasiAndroid) data-sims-app="android" data-sims-peran="{{ $access }}" @endif data-ui-theme="{{ $pref->dashboard_theme ?? 'windows11' }}" data-saved-ui-theme="{{ $pref->dashboard_theme ?? 'windows11' }}"
       data-wallpaper-base="{{ asset('images/themes') }}" data-appearance-owner="{{ auth()->id() }}" data-appearance-enabled="{{ !$kioskChrome && auth()->check() && !(\App\Support\ModeUjian::aktif() && $access === 'siswa') ? '1' : '0' }}"
       class="app-bg antialiased text-slate-800 dark:text-slate-100 relative overflow-hidden" data-motif="{{ $pref->motif ?? 'botanical' }}" data-style="{{ $pref->ui_style ?? 'soft' }}">
 
@@ -670,7 +675,8 @@
             </div>
         </div>
 
-        <nav class="flex-1 overflow-y-auto px-3 py-2 pb-6 space-y-0.5">
+        {{-- overflow-x-hidden: label panjang di "Baru dibuka" dulu melebarkan nav (273 > 250 px) sehingga sidebar bisa digeser ke samping di HP. --}}
+        <nav class="flex-1 overflow-y-auto overflow-x-hidden px-3 py-2 pb-6 space-y-0.5">
             @if(\App\Support\ModeUjian::aktif() && auth()->user()?->access === 'siswa')
                 <div class="px-2 py-4 space-y-2">
                     <div class="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
@@ -694,7 +700,9 @@
                 // ── Absensi (self-service: absen QR + absensi guru pribadi) ──
                 if ($modulOn('absensi')) {
                     $absensiSayaItems = [];
-                    if (auth()->user()?->siswa || auth()->user()?->guru) {
+                    // Absen QR hanya ditawarkan bila metode absensi sekolah mengizinkan QR
+                    // (default 'wajah' → menu yang selalu ditolak server tidak ditampilkan).
+                    if ((auth()->user()?->siswa || auth()->user()?->guru) && \App\Support\AbsensiGuru::bolehQr()) {
                         $absensiSayaItems[] = ['absen.qr', ['absen.qr'], 'qr-code', 'Absen QR'];
                     }
                     if (auth()->user()?->guru) {
@@ -735,7 +743,7 @@
                         $presensiItems[] = ['wajah.galeri',        ['wajah.*'],         'scan-face',       'Validasi Wajah'];
                         $presensiItems[] = ['qr.absensi',          ['qr.*'],            'qr-code',         'QR Absensi'];
                         // Pantau Lokasi: admin / kepala / kesiswaan (sekolah) — riwayat GPS absen, bukan live track.
-                        if (\App\Support\PantauLokasi::aktif() && \App\Support\PantauLokasi::canViewSchoolWide(auth()->user())) {
+                        if (\App\Support\PantauLokasi::menuTampil() && \App\Support\PantauLokasi::canViewSchoolWide(auth()->user())) {
                             $presensiItems[] = ['pantau-lokasi.index', ['pantau-lokasi.*'], 'map-pinned', 'Pantau Lokasi'];
                         }
                     }
@@ -971,7 +979,7 @@
                         $walikelasItems[] = ['absensi.index', ['absensi.*'], 'clipboard-check', 'Absensi Kelas Saya'];
                         $walikelasItems[] = ['wajah.galeri', ['wajah.*'], 'scan-face', 'Validasi Wajah Kelas'];
                         $walikelasItems[] = ['kaih.rekap', ['kaih.rekap', 'kaih.override.*'], 'list-checks', 'Rekap 7 KAIH Kelas'];
-                        if (\App\Support\PantauLokasi::aktif()) {
+                        if (\App\Support\PantauLokasi::menuTampil()) {
                             $walikelasItems[] = ['pantau-lokasi.index', ['pantau-lokasi.*'], 'map-pinned', 'Pantau Lokasi Kelas'];
                         }
                     }
@@ -1238,7 +1246,7 @@
                 if ($modulOn('keuangan') && (auth()->user()?->siswa || auth()->user()?->access === 'orangtua')) {
                     $registerNav('keuangan.tagihan.index', ['keuangan.tagihan.*'], 'wallet', 'Tagihan SPP');
                 }
-                if ($modulOn('absensi') && $access === 'orangtua' && \App\Support\PantauLokasi::aktif() && \App\Support\PantauLokasi::canAccess(auth()->user())) {
+                if ($modulOn('absensi') && $access === 'orangtua' && \App\Support\PantauLokasi::menuTampil() && \App\Support\PantauLokasi::canAccess(auth()->user())) {
                     $registerNav('pantau-lokasi.index', ['pantau-lokasi.*'], 'map-pinned', 'Pantau Lokasi');
                 }
                 $registerNav('pembaruan.riwayat', ['pembaruan.riwayat'], 'sparkles', 'Info Pembaruan');
@@ -1323,9 +1331,9 @@
                     </button>
                     <div x-show="mini || navSectionOpen.recent" x-collapse>
                     <template x-for="item in navRecent" :key="item.route">
-                        <div class="group/recent flex items-center justify-between">
+                        <div class="group/recent flex items-center justify-between min-w-0">
                             <a :href="item.url" :data-nav-route="item.route" :data-tip="item.label"
-                               class="nav-link flex-1 flex items-center gap-2.5 px-3 py-2"
+                               class="nav-link flex-1 min-w-0 flex items-center gap-2.5 px-3 py-2"
                                :class="isNavActive(item) ? 'active' : ''">
                                 <i :data-lucide="item.icon" class="nav-icon w-4 h-4 flex-shrink-0"></i>
                                 <span class="text-[13px] truncate" x-text="item.label"></span>
@@ -1393,7 +1401,7 @@
             @endif
 
             {{-- Unduh Aplikasi: tampil untuk semua pengguna bila diaktifkan admin & ada file --}}
-            @if($appDownloadOn)
+            @if($appDownloadOn && ! $diAplikasiAndroid)
             <a href="{{ route('app.download') }}" data-tip="Unduh Aplikasi" class="nav-link flex items-center px-3 py-2.5 {{ request()->routeIs('app.download') ? 'active' : '' }}" :class="mini ? 'justify-center' : 'gap-3'">
                 <i data-lucide="download" class="nav-icon w-[18px] h-[18px] flex-shrink-0"></i>
                 <span x-show="!mini" class="text-sm truncate">Unduh Aplikasi</span>
@@ -1423,7 +1431,7 @@
             @endif
 
             {{-- Pantau Lokasi: orang tua (anaknya) — riwayat titik absen QR --}}
-            @if($modulOn('absensi') && $access === 'orangtua' && \App\Support\PantauLokasi::aktif() && \App\Support\PantauLokasi::canAccess(auth()->user()))
+            @if($modulOn('absensi') && $access === 'orangtua' && \App\Support\PantauLokasi::menuTampil() && \App\Support\PantauLokasi::canAccess(auth()->user()))
             <a href="{{ route('pantau-lokasi.index') }}" data-tip="Pantau Lokasi" class="nav-link flex items-center px-3 py-2.5 {{ request()->routeIs('pantau-lokasi.*') ? 'active' : '' }}" :class="mini ? 'justify-center' : 'gap-3'">
                 <i data-lucide="map-pinned" class="nav-icon w-[18px] h-[18px] flex-shrink-0"></i>
                 <span x-show="!mini" class="text-sm truncate">Pantau Lokasi</span>
@@ -1728,7 +1736,7 @@
                 'min-h-0 flex flex-col' => $isPanduanPage,
             ])>@yield('content')</div>
             {{-- Footer — selalu menempel di bawah berkat mt-auto (konten flex-1 mendorongnya turun) --}}
-            @unless(View::hasSection('hide_page_footer'))
+            @unless(View::hasSection('hide_page_footer') || $diAplikasiAndroid)
             <footer class="mt-auto pt-4 border-t border-slate-200/70 dark:border-slate-700/60 text-center text-xs text-slate-400">
                 &copy; {{ date('Y') }} <span class="font-semibold text-slate-500 dark:text-slate-400">{{ $namaSekolah ?? 'Edutive' }}</span>. Seluruh hak cipta dilindungi.
             </footer>
@@ -1739,7 +1747,8 @@
 </div>
 
         {{-- SIMS-NET System Ticker Bar (Integrated for all roles, displaying real dashboard statistics) — disembunyikan di mode kiosk, mode ujian, atau jika dinonaktifkan di pengaturan --}}
-        @unless($kioskChrome || \App\Support\ModeUjian::aktif() || !$tickerBawahAktif)
+        {{-- Ticker & polling-nya (/dashboard/ticker-stats tiap 60 dtk, ±16 query) tak dipakai di halaman ujian siswa ($ujianRingan). --}}
+        @unless($kioskChrome || \App\Support\ModeUjian::aktif() || !$tickerBawahAktif || $ujianRingan)
             @include('partials.sims-net')
             <script src="{{ asset('js/sims-net.js') }}?v={{ filemtime(public_path('js/sims-net.js')) }}"></script>
         @endunless
@@ -1791,7 +1800,7 @@
     @endif
 </div>
 
-@if(\App\Support\ModulAktif::aktif('chatbot') && in_array($access, ['siswa', 'orangtua']) && !$kioskChrome && !$ujianRingan)
+@if(\App\Support\ModulAktif::aktif('chatbot') && in_array($access, ['siswa', 'orangtua']) && !$kioskChrome && !$ujianRingan && !request()->routeIs('ujian.siswa.gate', 'ujian.siswa.start', 'ujian.siswa.kerjakan'))
 {{-- ─── Floating Asisten Sekolah ─────────────────────────────────────────────
      Bola mengambang khusus SISWA & ORANG TUA untuk menghubungi admin manusia
      (handoff). Staf & admin memakai widget AsistenAI, bukan ini — agar tiap
@@ -1876,8 +1885,12 @@
 </script>
 @endif
 
-{{-- Widget AsistenAI (Fase 2) — Hanya untuk siswa & orang tua. Role staf & admin dinonaktifkan sesuai permintaan. --}}
-@if(in_array($access, ['siswa', 'orangtua']) && !($isScanKioskSurface ?? false) && !$kioskChrome && !$ujianRingan)
+{{-- Widget AsistenAI (Fase 2) — hanya untuk peran yang diizinkan route ai.chat.* (staf/admin).
+     Siswa & orang tua memakai "Asisten Sekolah" (handoff). Sebelumnya tampil ke siswa/ortu padahal
+     route menolak mereka (403) -> widget rusak; Google Play menolak aplikasi dengan fitur tak berfungsi.
+     Tidak tampil di halaman ujian siswa (gerbang/kerjakan/terkunci) walau Mode Ujian global mati (temuan L-2). --}}
+@if(in_array($access, \App\Support\LaporanAi::PERAN_WIDGET, true) && !($isScanKioskSurface ?? false) && !$kioskChrome && !$ujianRingan
+    && !request()->routeIs('ujian.siswa.gate', 'ujian.siswa.start', 'ujian.siswa.kerjakan'))
 @include('partials.ai-assistant')
 @endif
 
@@ -2592,7 +2605,7 @@
         }, 0);
     });
 
-    @if($tickerBawahAktif && !$kioskChrome && !\App\Support\ModeUjian::aktif())
+    @if($tickerBawahAktif && !$kioskChrome && !\App\Support\ModeUjian::aktif() && !$ujianRingan)
     // Realtime update for footer ticker statistics from the database
     document.addEventListener('DOMContentLoaded', () => {
         const tickerValues = Array.from(document.querySelectorAll('[data-sims-ticker] [class*="ticker-val-"]'));
@@ -2625,6 +2638,19 @@
                     return;
                 }
 
+                // Siswa saat Mode Ujian aktif: EnforceModeUjian membalas 403 {redirect: /ujian/saya}.
+                // Dulu diabaikan → siswa yg diam di satu halaman (mis. kamera Absen QR menyala) tetap
+                // di sana sampai pindah halaman sendiri. Kini langsung dibawa ke ruang ujian
+                // (di aplikasi Android URL ini membuka browser ujian terkunci & menutup kamera).
+                if (response.status === 403) {
+                    const info = await response.json().catch(() => null);
+                    if (info && info.redirect) {
+                        stopTickerPolling();
+                        window.location.replace(info.redirect);
+                    }
+                    return;
+                }
+
                 if (response.ok) {
                     const data = await response.json();
                     if (data.mode_ujian || data.stopped || data.auth === false) {
@@ -2648,6 +2674,33 @@
 
         // Ticker cache TTL is 60s; one keyed timer, paused in hidden tabs.
         window.simsPollInterval(updateTickerStats, 60000, 'ticker', 'footer-ticker');
+    });
+    @endif
+
+    @if(auth()->user()?->access === 'siswa' && !$kioskChrome && !\App\Support\ModeUjian::aktif() && !$ujianRingan)
+    // Penjaga Mode Ujian untuk siswa: begitu admin menyalakan Mode Ujian, siswa yg sedang diam di
+    // halaman mana pun (termasuk kamera Absen QR) langsung dibawa ke /ujian/saya — tanpa menunggu
+    // ia pindah halaman. Bila ticker SIMS-NET sedang polling, ticker yg menangani (tak ada request
+    // ganda); kalau ticker dimatikan/dijeda, cek ringan ini (0 query statistik) yg berjalan.
+    // kode null: tak boleh dimatikan lewat Performa Server. Saat aplikasi kembali dibuka
+    // (visibilitychange) pengecekan langsung jalan.
+    document.addEventListener('DOMContentLoaded', () => {
+        const cekModeUjian = async () => {
+            const ticker = document.querySelector('[data-sims-ticker]');
+            if (window.simsPollTimers && window.simsPollTimers.has('footer-ticker') && ticker?.dataset.paused !== 'true') return;
+            try {
+                const r = await fetch('{{ route('mode-ujian.cek') }}', {
+                    headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                });
+                if (r.status !== 403) return;
+                const info = await r.json().catch(() => null);
+                if (info && info.redirect) {
+                    if (typeof window.simsStopPoll === 'function') window.simsStopPoll('mode-ujian-siswa');
+                    window.location.replace(info.redirect);
+                }
+            } catch (_) { /* jaringan putus sesaat: coba lagi di putaran berikutnya */ }
+        };
+        window.simsPollInterval(cekModeUjian, 60000, null, 'mode-ujian-siswa');
     });
     @endif
 </script>

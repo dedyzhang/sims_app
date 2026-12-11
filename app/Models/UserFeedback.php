@@ -40,6 +40,7 @@ class UserFeedback extends Model
         'ide' => 'Ide Fitur',
         'data' => 'Data Tidak Sesuai',
         'tampilan' => 'Tampilan / Kemudahan Pakai',
+        'konten_ai' => 'Laporan Konten AI',
         'lainnya' => 'Lainnya',
     ];
 

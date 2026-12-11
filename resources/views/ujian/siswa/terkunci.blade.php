@@ -2,7 +2,7 @@
 @section('title', 'Ujian Terkunci')
 
 @section('content')
-<div class="max-w-md mx-auto">
+<div class="max-w-md mx-auto" data-ujian-terkunci>
     <div class="card p-8 text-center space-y-4 border-2 border-rose-200 dark:border-rose-900/60 bg-rose-50/20 dark:bg-rose-950/10">
         <div class="relative inline-block mx-auto">
             <span class="absolute -inset-2 rounded-full bg-rose-500/20 animate-ping"></span>
@@ -14,6 +14,7 @@
             Hubungi guru/panitia ujian untuk membuka kembali. Jawaban yang sudah tersimpan tidak hilang.
         </p>
         <p class="text-xs text-slate-400">{{ $ujian->judul }}</p>
+        <p class="text-xs text-slate-500 dark:text-slate-400">Halaman ini lanjut otomatis setelah pengawas membuka kunci.</p>
         <a href="{{ route('ujian.siswa.index') }}" class="inline-block px-5 py-2.5 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-600">Kembali ke Daftar Ujian</a>
     </div>
 </div>
@@ -51,6 +52,25 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     bunyikanAlarm();
+
+    // Lanjut otomatis setelah pengawas membuka kunci (temuan uji shell 05-12-2026): cek ulang
+    // URL halaman ini dgn jeda 20-30 dtk (acak, agar siswa terkunci tak serempak), hanya saat
+    // halaman terlihat. Begitu respons bukan lagi halaman terkunci, pindah ke sana.
+    function cekBukaKunci() {
+        if (document.hidden) { return jadwalkan(); }
+        fetch(window.location.href, { credentials: 'same-origin', cache: 'no-store', headers: { 'Accept': 'text/html' } })
+            .then(function (res) {
+                if (!res.ok) { return jadwalkan(); }
+                return res.text().then(function (html) {
+                    if (html.indexOf('data-ujian-terkunci') === -1) { window.location.href = res.url || window.location.href; return; }
+                    jadwalkan();
+                });
+            })
+            .catch(jadwalkan);
+    }
+    function jadwalkan() { setTimeout(cekBukaKunci, 20000 + Math.floor(Math.random() * 10000)); }
+    jadwalkan();
+
     document.addEventListener('click', bunyikanAlarm, { once: true });
     document.addEventListener('touchstart', bunyikanAlarm, { once: true });
 });

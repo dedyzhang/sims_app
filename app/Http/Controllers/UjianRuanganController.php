@@ -6,14 +6,17 @@ use App\Models\Setting;
 use App\Models\Siswa;
 use App\Models\UjianPaket;
 use App\Models\UjianRuangan;
+use App\Models\UjianRuanganPengawas;
+use App\Models\UjianSesi;
+use App\Models\Guru;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use SimpleSoftwareIO\QrCode\Facades\QrCode;
 
 /**
  * Ruang ujian fisik di dalam satu UjianPaket — roster siswa (lintas kelas).
- * TIDAK ADA penugasan pengawas di sini — siapa yg mengawasi ditentukan lewat
- * scan QR ruangan (lihat UjianRuanganScanController). Otorisasi via
+ * Penugasan pengawas OPSIONAL (temuan uji 06, lihat tambahPengawas()) — ruangan tanpa
+ * penugasan tetap memakai scan QR saja (lihat UjianRuanganScanController). Otorisasi via
  * UjianRuanganPolicy::kelola() (BUKAN per-mapel spt Ujian biasa).
  */
 class UjianRuanganController extends Controller
@@ -77,12 +80,17 @@ class UjianRuanganController extends Controller
             ->whereNotIn('uuid', $idSudahMasuk->isEmpty() ? ['-'] : $idSudahMasuk)
             ->orderBy('nama')->get();
 
-        $urlScan = route('ujian.ruangan.scan', $ruangan);
+        $urlScan = \App\Support\KlaimPengawas::urlScan($ruangan);
         $qrUri = 'data:image/svg+xml;base64,' . base64_encode(
             QrCode::format('svg')->size(220)->margin(1)->generate($urlScan)
         );
 
-        return view('ujian.paket.ruangan.show', compact('paket', 'ruangan', 'siswaTersedia', 'urlScan', 'qrUri'));
+        $penugasan = UjianRuanganPengawas::with(['guru:uuid,nama', 'sesi'])
+            ->where('id_ruangan', $ruangan->uuid)->get();
+        $guruList = Guru::orderBy('nama')->get(['uuid', 'nama']);
+        $sesiList = UjianSesi::where('id_ujian_paket', $paket->uuid)->orderBy('tanggal')->orderBy('jam_mulai')->get();
+
+        return view('ujian.paket.ruangan.show', compact('paket', 'ruangan', 'siswaTersedia', 'urlScan', 'qrUri', 'penugasan', 'guruList', 'sesiList'));
     }
 
     /** Tambah/lepas peserta ruangan (bulk) — TIDAK menyentuh token/attempt siswa, murni roster fisik. */
@@ -113,6 +121,48 @@ class UjianRuanganController extends Controller
         return back()->with('success', 'Siswa dilepas dari ruangan.');
     }
 
+    /**
+     * Tugaskan guru sbg pengawas ruangan ini (semua sesi, atau satu sesi paket ini). Begitu ada
+     * minimal satu penugasan, hanya guru yg ditugaskan (+ scan QR) yg boleh mengawasi.
+     */
+    public function tambahPengawas(Request $request, UjianPaket $paket, UjianRuangan $ruangan)
+    {
+        $this->pastikanMilikPaket($paket, $ruangan);
+        $this->authorize('kelola', $ruangan);
+
+        $data = $request->validate([
+            'id_guru' => 'required|uuid|exists:gurus,uuid',
+            'id_sesi' => 'nullable|uuid',
+        ], [], ['id_guru' => 'guru', 'id_sesi' => 'sesi']);
+        if (! empty($data['id_sesi'])) {
+            abort_unless(UjianSesi::whereKey($data['id_sesi'])->where('id_ujian_paket', $paket->uuid)->exists(), 422, 'Sesi bukan milik paket ini.');
+        }
+
+        $p = UjianRuanganPengawas::firstOrCreate(
+            ['id_ruangan' => $ruangan->uuid, 'id_sesi' => $data['id_sesi'] ?? null, 'id_guru' => $data['id_guru']],
+            ['ditugaskan_oleh' => $request->user()->uuid]
+        );
+        activity('ujian_ruangan')->causedBy($request->user())->performedOn($ruangan)
+            ->withProperties(['id_guru' => $p->id_guru, 'id_sesi' => $p->id_sesi])
+            ->log('Tugaskan pengawas ruangan');
+
+        return back()->with('success', 'Pengawas ditugaskan.');
+    }
+
+    public function hapusPengawas(Request $request, UjianPaket $paket, UjianRuangan $ruangan, string $pengawas)
+    {
+        $this->pastikanMilikPaket($paket, $ruangan);
+        $this->authorize('kelola', $ruangan);
+
+        $p = UjianRuanganPengawas::where('id_ruangan', $ruangan->uuid)->whereKey($pengawas)->firstOrFail();
+        $p->delete();
+        activity('ujian_ruangan')->causedBy($request->user())->performedOn($ruangan)
+            ->withProperties(['id_guru' => $p->id_guru, 'id_sesi' => $p->id_sesi])
+            ->log('Hapus penugasan pengawas ruangan');
+
+        return back()->with('success', 'Penugasan pengawas dihapus.');
+    }
+
     /** Poster QR siap cetak/tempel — kop sekolah + langkah scan siswa & guru, gaya sama spt qr/cetak.blade.php (QrAbsensiController::cetak()). */
     public function cetak(UjianPaket $paket, UjianRuangan $ruangan)
     {
@@ -122,7 +172,7 @@ class UjianRuanganController extends Controller
         return view('ujian.paket.ruangan.cetak', [
             'paket'         => $paket,
             'ruangan'       => $ruangan,
-            'urlScan'       => route('ujian.ruangan.scan', $ruangan),
+            'urlScan'       => \App\Support\KlaimPengawas::urlScan($ruangan),
             'namaSekolah'   => Setting::get('nama_sekolah') ?: \App\Support\SchoolLetterhead::schoolName(),
             'alamatSekolah' => Setting::get('alamat_sekolah', ''),
             'kopTeks'       => Setting::get('kop_teks') ?: \App\Support\SchoolLetterhead::kopTeksHtml(),

@@ -25,11 +25,29 @@
         @endunless
     </div>
 
-    @if($tokenHariIni->isNotEmpty())
+    @if($tokenRuanganHariIni->isNotEmpty())
     <div class="card p-4 bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-800">
-        <h2 class="text-xs font-bold text-amber-700 dark:text-amber-400 uppercase tracking-wide flex items-center gap-1.5 mb-2">
-            <i data-lucide="key-round" class="w-3.5 h-3.5"></i> Token Ujian Hari Ini
+        <h2 class="text-xs font-bold text-amber-700 dark:text-amber-400 uppercase tracking-wide flex items-center gap-1.5 mb-1">
+            <i data-lucide="key-round" class="w-3.5 h-3.5"></i> Token Masuk Ruangan Ini
         </h2>
+        <p class="text-[11px] text-amber-700/80 dark:text-amber-400/80 mb-2">Token ini hanya berlaku untuk siswa di ruangan ini pada sesi tersebut. Token berganti setiap hari.</p>
+        <div class="grid sm:grid-cols-2 gap-2">
+            @foreach($tokenRuanganHariIni as $t)
+            <div class="bg-white dark:bg-slate-800 rounded-lg px-3 py-2 border border-amber-100 dark:border-amber-900/40">
+                <p class="text-sm font-medium text-slate-700 dark:text-slate-200">{{ $t['label'] }} <span class="text-xs text-slate-400">· {{ $t['jam'] }}</span></p>
+                <p class="mt-0.5"><span class="font-mono font-bold text-lg tracking-widest text-amber-700 dark:text-amber-400">{{ $t['token'] }}</span></p>
+            </div>
+            @endforeach
+        </div>
+    </div>
+    @endif
+
+    @if($tokenHariIni->isNotEmpty())
+    <div class="card p-4 bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700">
+        <h2 class="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wide flex items-center gap-1.5 mb-2">
+            <i data-lucide="key-round" class="w-3.5 h-3.5"></i> Token cadangan: hanya untuk siswa tanpa ruangan
+        </h2>
+        <p class="text-[11px] text-slate-500 dark:text-slate-400 mb-2">Token kelas ini DITOLAK untuk siswa yang terdaftar di ruangan; mereka memakai token ruangan di atas.</p>
         <div class="grid sm:grid-cols-2 gap-2">
             @foreach($tokenHariIni as $t)
             <div class="bg-white dark:bg-slate-800 rounded-lg px-3 py-2 border border-amber-100 dark:border-amber-900/40">

@@ -7,6 +7,7 @@
     {{-- Header --}}
     <div>
         <h1 class="page-title flex items-center gap-2"><i data-lucide="file-search" class="w-6 h-6 text-primary"></i> Asisten Dokumen</h1>
+        @include('partials.lapor-ai', ['fitur' => 'Asisten Dokumen'])
         <p class="text-sm text-slate-500 dark:text-slate-400 mt-0.5">Unggah dokumen sekolah (peraturan/materi), lalu tanya-jawab atau susun draf admin berbasis isinya dengan sumber kutipan.</p>
     </div>
 

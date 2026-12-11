@@ -92,6 +92,20 @@ class KartuGuruController extends Controller
     {
         abort_unless(auth()->user()->canAccess('manage_users'), 403);
 
+        return $this->pdfKartu($guru);
+    }
+
+    /** PDF kartu milik guru yang sedang login (tombol "Unduh Kartu" di /kartu-saya). */
+    public function pdfSaya()
+    {
+        $guru = auth()->user()->guru;
+        abort_unless($guru, 403, 'Halaman ini khusus untuk akun guru.');
+
+        return $this->pdfKartu($guru);
+    }
+
+    private function pdfKartu(Guru $guru)
+    {
         // 54 × 85,6 mm dalam point (1 mm = 72/25.4 pt)
         $paper = [0, 0, 54 * 72 / 25.4, 85.6 * 72 / 25.4];
 

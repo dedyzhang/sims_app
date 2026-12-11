@@ -23,7 +23,7 @@
                 <label for="category" class="form-label">Kategori</label>
                 <select id="category" name="category" class="form-select" required>
                     @foreach($categories as $key => $label)
-                    <option value="{{ $key }}" @selected(old('category') === $key)>{{ $label }}</option>
+                    <option value="{{ $key }}" @selected(old('category', $prefillCategory ?? null) === $key)>{{ $label }}</option>
                     @endforeach
                 </select>
             </div>
@@ -40,7 +40,7 @@
 
         <div>
             <label for="subject" class="form-label">Judul singkat</label>
-            <input id="subject" name="subject" value="{{ old('subject') }}" class="form-input" maxlength="160" required placeholder="Contoh: Tidak bisa melihat jadwal hari ini">
+            <input id="subject" name="subject" value="{{ old('subject', $prefillSubject ?? '') }}" class="form-input" maxlength="160" required placeholder="Contoh: Tidak bisa melihat jadwal hari ini">
         </div>
 
         <div>

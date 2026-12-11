@@ -255,9 +255,11 @@
                     <a href="{{ route('classroom.arena.show', [$classroom, $q]) }}" class="arena-rx-btn arena-rx-btn-solo">
                         <i data-lucide="play" class="w-3.5 h-3.5"></i> Solo
                     </a>
+                    @if($q->isPublished())
                     <a href="{{ route('classroom.arena.live', [$classroom, $q]) }}" class="arena-rx-btn arena-rx-btn-live">
                         <i data-lucide="radio" class="w-3.5 h-3.5"></i> Live
                     </a>
+                    @endif{{-- Live hanya utk kuis terbit; draf/ditutup → GameLiveController 403 "Kuis belum diterbitkan" --}}
                 </div>
             </article>
             @empty

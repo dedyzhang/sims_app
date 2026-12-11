@@ -17,9 +17,13 @@
         @else
         <p class="text-sm text-slate-500 mt-1">Terima kasih sudah mengisi dengan jujur.</p>
         @endif
+        @if(\App\Support\AbsensiGuru::bolehQr())
         <a href="{{ route('absen.qr') }}" class="btn-primary inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold mt-5">
             <i data-lucide="qr-code" class="w-4 h-4"></i> Lanjut Absen
         </a>
+        @else
+        <p class="text-sm text-slate-500 mt-3">Silakan absen lewat perangkat scan wajah di sekolah.</p>
+        @endif
     </div>
     @if($existing->refleksi)
     <div class="card p-5">

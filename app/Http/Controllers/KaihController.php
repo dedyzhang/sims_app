@@ -66,7 +66,8 @@ class KaihController extends Controller
         }
         $data = $request->validate($rules);
 
-        $this->simpanJawaban($siswa->uuid, $tanggal, $pertanyaans, $data['jawaban'], null, null, $data['refleksi']);
+        // Tanpa pertanyaan aktif, 'jawaban' tidak ada di hasil validasi (dulu 500 → siswa tak bisa absen).
+        $this->simpanJawaban($siswa->uuid, $tanggal, $pertanyaans, $data['jawaban'] ?? [], null, null, $data['refleksi']);
 
         return redirect()->route('kaih.isi')->with('success', 'Kuesioner 7 KAIH hari ini berhasil disimpan. Kamu sudah bisa absen.');
     }
@@ -218,7 +219,7 @@ class KaihController extends Controller
             $rules["jawaban.{$p->uuid}"] = 'required|uuid';
         }
         $data = $request->validate($rules);
-        $this->simpanJawaban($siswa->uuid, $tanggal, $pertanyaans, $data['jawaban'], auth()->id(), 'Diisi manual oleh ' . auth()->user()->displayName(), $data['refleksi']);
+        $this->simpanJawaban($siswa->uuid, $tanggal, $pertanyaans, $data['jawaban'] ?? [], auth()->id(), 'Diisi manual oleh ' . auth()->user()->displayName(), $data['refleksi']);
 
         return redirect()->route('kaih.rekap', $rekapParams)
             ->with('success', "Kuesioner 7 KAIH {$siswa->nama} berhasil diisi manual.");

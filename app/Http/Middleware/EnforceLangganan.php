@@ -21,7 +21,7 @@ class EnforceLangganan
     /** Route yang selalu boleh diakses meski lisensi kadaluarsa. */
     private const ROUTE_DIKECUALIKAN = [
         'login', 'login.post', 'login.pin', 'logout', 'password.request',
-        'langganan.berakhir',
+        'langganan.berakhir', 'legal.privasi', 'legal.hapus-data',
     ];
 
     public function handle(Request $request, Closure $next): Response

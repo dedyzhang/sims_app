@@ -56,8 +56,8 @@
         @csrf
         <div>
             <label class="form-label">Token Masuk</label>
-            <input type="text" name="token" required autocomplete="off" inputmode="numeric" pattern="[0-9]*"
-                   class="form-input tracking-widest text-center font-mono text-lg" placeholder="0000" maxlength="4">
+            <input type="text" name="token" required autocomplete="off" autocapitalize="characters" spellcheck="false"
+                   class="form-input tracking-widest text-center font-mono text-lg uppercase" placeholder="KODE" maxlength="6">
             <p class="text-xs text-slate-400 mt-1">Minta token ini ke guru/panitia ujian.</p>
         </div>
         <button type="submit" id="btn-mulai-ujian" class="btn-primary w-full py-3 rounded-xl text-sm font-bold flex items-center justify-center gap-2">

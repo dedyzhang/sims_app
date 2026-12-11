@@ -842,7 +842,7 @@
             lat:@js($settings['sekolah_lat'] ?? ''),
             lng:@js($settings['sekolah_lng'] ?? ''),
             points:@js(json_decode($settings['sekolah_geo_points'] ?? '[]', true) ?: [])
-        })" x-init="init()">
+        })">{{-- init() dipanggil otomatis oleh Alpine; jangan tambah x-init yg memanggil init() lagi: peta Leaflet jadi dobel ("Map container is already initialized") --}}
             <div class="flex items-center gap-3 mb-5 pb-5 border-b border-slate-100 dark:border-slate-700">
                 <div class="w-10 h-10 rounded-xl bg-primary-100 dark:bg-primary-900/30 flex items-center justify-center text-primary shrink-0"><span x-ignore><i data-lucide="map-pin" class="w-5 h-5"></i></span></div>
                 <div>

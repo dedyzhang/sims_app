@@ -44,6 +44,12 @@ class UjianBackupController extends Controller
 
     public function restore(Request $request)
     {
+        // Restore = operasi massal yang menimpa ujian/nilai milik siapa saja dari JSON mentah,
+        // jadi izinnya lebih ketat dari backup: hanya admin / pemegang manage_ujian.
+        // Dicek PERTAMA, sebelum validasi password & membaca file.
+        $user = $request->user();
+        abort_unless($user && ($user->isAdmin() || $user->canAccess('manage_ujian')), 403);
+
         $request->validate([
             'password' => 'required|string',
             'backup_file' => 'required|file'

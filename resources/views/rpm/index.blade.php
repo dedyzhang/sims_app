@@ -11,6 +11,7 @@
                     <i data-lucide="scroll-text" class="w-5 h-5"></i>
                 </span>
                 <h1 class="page-title">RPM Digital</h1>
+        @include('partials.lapor-ai', ['fitur' => 'RPM Digital'])
             </div>
             <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">
                 Perencanaan Pembelajaran Mendalam resmi sekolah: susun via AI, upload PDF buku teks, atau ambil dari riwayat Asisten Guru.

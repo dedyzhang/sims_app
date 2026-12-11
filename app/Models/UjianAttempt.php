@@ -19,12 +19,33 @@ class UjianAttempt extends Model
     public const STATUS_DIBATALKAN = 'dibatalkan';
 
     protected $fillable = [
-        'id_ujian_kelas', 'id_siswa', 'urutan_soal', 'urutan_opsi',
+        'id_ujian_kelas', 'id_siswa', 'urutan_soal', 'urutan_opsi', 'posisi_soal',
         'mulai_pada', 'batas_waktu_pada', 'selesai_pada',
         'status', 'dikunci', 'wajib_token_ulang', 'auto_submit',
         'skor_objektif', 'total_skor', 'butuh_penilaian_manual',
         'status_transfer_nilai', 'durasi_ms',
     ];
+
+    /** Cache status heartbeat (UjianHeartbeat) ikut diperbarui di setiap tulis lewat Eloquent. */
+    protected static function booted(): void
+    {
+        static::saved(fn (UjianAttempt $attempt) => \App\Services\UjianHeartbeat::catat($attempt));
+        // Ujian selesai/dibatalkan → lepas notifikasi FCM yg ditahan selama ujian (setelah commit).
+        static::updated(function (UjianAttempt $attempt) {
+            if ($attempt->wasChanged('status') && $attempt->getOriginal('status') === self::STATUS_IN_PROGRESS) {
+                $siswa = (string) $attempt->id_siswa;
+                \Illuminate\Support\Facades\DB::afterCommit(function () use ($siswa) {
+                    try {
+                        \App\Support\FcmTertahan::lepas($siswa);
+                    } catch (\Throwable $e) {
+                        // Push tidak boleh menggagalkan submit/kunci ujian; sweep per menit mencoba lagi.
+                        \Illuminate\Support\Facades\Log::warning('Lepas FCM tertahan gagal: '.$e->getMessage());
+                    }
+                });
+            }
+        });
+        static::deleted(fn (UjianAttempt $attempt) => \App\Services\UjianHeartbeat::lupakan($attempt->uuid));
+    }
 
     protected function casts(): array
     {
@@ -35,6 +56,7 @@ class UjianAttempt extends Model
             'batas_waktu_pada'        => 'datetime',
             'selesai_pada'            => 'datetime',
             'dikunci'                 => 'boolean',
+            'posisi_soal'             => 'integer',
             'wajib_token_ulang'       => 'boolean',
             'auto_submit'             => 'boolean',
             'skor_objektif'           => 'decimal:2',
