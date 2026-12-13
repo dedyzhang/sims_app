@@ -92,9 +92,7 @@ class UjianRuanganMonitorTest extends TestCase
         $siswa = Siswa::create(['id_login' => $this->siswaUser->uuid, 'id_kelas' => $kelas->uuid, 'nama' => 'Siswa Ruangan Monitor', 'nis' => '7301', 'jk' => 'L', 'face_descriptor' => [0.1, 0.2]]);
         $this->ruangan->peserta()->create(['id_siswa' => $siswa->uuid]);
 
-        // Siswa peserta ruangan wajib memakai token RUANGAN (anti-curang #5), bukan token kelas.
-        $tokenRuangan = \App\Support\TokenRuangan::tokenSahUntukUjian($this->ruangan->uuid, $this->ujian->uuid)[0];
-        $this->actingAs($this->siswaUser)->post(route('ujian.siswa.start', $this->ujian), ['token' => $tokenRuangan])->assertRedirect();
+        $this->actingAs($this->siswaUser)->post(route('ujian.siswa.start', $this->ujian), ['token' => 'RUANGTOKEN'])->assertRedirect();
         $this->attempt = UjianAttempt::where('id_siswa', $this->siswaUser->uuid)->firstOrFail();
         // Guru bebas memindai QR ruangan dulu (klaim pengawas, anti-curang #5) sebelum bisa mengawasi.
         $this->actingAs($this->guruBebas)->get(\App\Support\KlaimPengawas::urlScan($this->ruangan));
@@ -342,18 +340,15 @@ class UjianRuanganMonitorTest extends TestCase
      * ini. Tambah kelas tingkat 8 (di luar roster ruangan ini sama sekali) dgn token beda —
      * harus tetap ikut muncul, dikelompokkan per tingkat.
      */
-    public function test_halaman_monitor_menampilkan_token_ruangan_bukan_token_kelas(): void
+    /** Keputusan FL 13-12-2026: token ruangan dicabut — pemantauan hanya menampilkan token per mapel. */
+    public function test_halaman_monitor_hanya_menampilkan_token_mapel_tanpa_token_ruangan(): void
     {
-        $kelas8 = Kelas::create(['tingkat' => 8, 'kelas' => 'C']);
-        UjianKelas::create(['id_ujian' => $this->ujian->uuid, 'id_kelas' => $kelas8->uuid, 'token_masuk' => 'TOKENTINGKAT8']);
-        $tokenRuangan = \App\Support\TokenRuangan::tokenSahUntukUjian($this->ruangan->uuid, $this->ujian->uuid)[0];
-
-        // Token ruangan tampil menonjol; token kelas hanya sbg cadangan utk siswa tanpa ruangan.
         $this->actingAs($this->guruBebas)->get(route('ujian.ruangan.monitor', $this->ruangan))
             ->assertOk()
-            ->assertSee('Token Masuk Ruangan Ini')
-            ->assertSee($tokenRuangan)
-            ->assertSee('Token cadangan: hanya untuk siswa tanpa ruangan');
+            ->assertSee('Token Ujian Hari Ini')
+            ->assertSee('RUANGTOKEN')
+            ->assertDontSee('Token Masuk Ruangan Ini')
+            ->assertDontSee('Token cadangan');
     }
 
     /**
@@ -369,7 +364,7 @@ class UjianRuanganMonitorTest extends TestCase
 
         $this->actingAs($this->guruBebas)->get(route('ujian.ruangan.monitor', $this->ruangan))
             ->assertOk()
-            ->assertSee('Token cadangan: hanya untuk siswa tanpa ruangan')
+            ->assertSee('Token Ujian Hari Ini')
             ->assertSee('RUANGTOKEN')
             ->assertSee('TOKENTINGKAT8')
             ->assertSee('Kelas 8');
@@ -975,8 +970,7 @@ class UjianRuanganMonitorTest extends TestCase
         $siswaLain2User = User::create(['username' => 'siswa_bindo_ruangan', 'password' => Hash::make('rahasia123'), 'access' => 'siswa']);
         $siswaLain2 = Siswa::create(['id_login' => $siswaLain2User->uuid, 'id_kelas' => $kelasLain2->uuid, 'nama' => 'Siswa Bindo', 'nis' => '8101', 'jk' => 'L', 'face_descriptor' => [0.1, 0.2]]);
         $this->ruangan->peserta()->create(['id_siswa' => $siswaLain2->uuid]);
-        $tokenRuanganLain = \App\Support\TokenRuangan::tokenSahUntukUjian($this->ruangan->uuid, $ujianLain->uuid)[0];
-        $this->actingAs($siswaLain2User)->post(route('ujian.siswa.start', $ujianLain), ['token' => $tokenRuanganLain])->assertRedirect();
+        $this->actingAs($siswaLain2User)->post(route('ujian.siswa.start', $ujianLain), ['token' => 'BINDOTOKEN'])->assertRedirect();
 
         $res = $this->actingAs($this->guruBebas)->getJson(route('ujian.ruangan.poll', $this->ruangan));
         $res->assertOk();
@@ -1022,7 +1016,7 @@ class UjianRuanganMonitorTest extends TestCase
             'id_ujian_paket' => $this->paket->uuid, 'id_ujian' => $ujianKedua->uuid,
             'tanggal' => now()->toDateString(), 'jam_mulai' => '00:00', 'jam_selesai' => '23:59',
         ]);
-        $this->actingAs($this->siswaUser)->post(route('ujian.siswa.start', $ujianKedua), ['token' => \App\Support\TokenRuangan::tokenSahUntukUjian($this->ruangan->uuid, $ujianKedua->uuid)[0]])->assertRedirect();
+        $this->actingAs($this->siswaUser)->post(route('ujian.siswa.start', $ujianKedua), ['token' => 'IPATOKEN'])->assertRedirect();
         $attemptIpa = UjianAttempt::where('id_ujian_kelas', $ukKedua->uuid)->where('id_siswa', $this->siswaUser->uuid)->firstOrFail();
         $attemptIpa->update(['dikunci' => true]);
 
@@ -1069,7 +1063,7 @@ class UjianRuanganMonitorTest extends TestCase
         $this->assertFalse($nama->contains('Siswa Belum Mulai'), 'Yg belum mulai sama sekali TIDAK boleh tampil di tabel live.');
 
         // Begitu dia mulai, langsung muncul di poll berikutnya.
-        $this->actingAs($siswaBelumMulaiUser)->post(route('ujian.siswa.start', $this->ujian), ['token' => \App\Support\TokenRuangan::tokenSahUntukUjian($this->ruangan->uuid, $this->ujian->uuid)[0]])->assertRedirect();
+        $this->actingAs($siswaBelumMulaiUser)->post(route('ujian.siswa.start', $this->ujian), ['token' => 'RUANGTOKEN'])->assertRedirect();
 
         $res2 = $this->actingAs($this->guruBebas)->getJson(route('ujian.ruangan.poll', $this->ruangan));
         $nama2 = collect($res2->json('peserta'))->pluck('nama');
@@ -1104,7 +1098,7 @@ class UjianRuanganMonitorTest extends TestCase
         // Halaman monitor ruangan HARI INI harus menampilkan token Matematika, dan TIDAK BOLEH menampilkan token Bahasa Indonesia besok
         $this->actingAs($this->guruBebas)->get(route('ujian.ruangan.monitor', $this->ruangan))
             ->assertOk()
-            ->assertSee(\App\Support\TokenRuangan::tokenSahUntukUjian($this->ruangan->uuid, $this->ujian->uuid)[0])
+            ->assertSee('RUANGTOKEN')
             ->assertDontSee('TOKENBESOK')
             ->assertDontSee('PAS Bahasa Indonesia');
     }

@@ -27,10 +27,14 @@ Dokumen teknis untuk tim: kontrak antara aplikasi ujian Android (repo `SMPMW-TPI
    - Body: `device_id`, `app_version`, `flavor` (`play`/`kiosk`), `integritas[]` (`root|emulator|adb|developer`).
    - Ditolak 403 bila ada unsur di `config('ujian_shell.tolak_integritas')` (env `UJIAN_SHELL_TOLAK_INTEGRITAS`, default `root,emulator,adb`).
    - Ditolak 426 bila `app_version` di bawah `UJIAN_SHELL_VERSI_MINIMUM`.
+   - Ditolak 403 bila User-Agent tidak memuat penanda `SIMS-*-Exam/<n>` (sejak 2026-12-13): Exam Key hanya diterbitkan ke browser ujian, bukan ke WebView portal (`SimsApp/<n>`).
    - Berhasil: `{ok, exam_key}` + cookie HttpOnly `sims_ek`.
 5. **Exam Key** (`App\Support\ExamKey`): token bertanda tangan server, terikat attempt + perangkat + versi + flavor + kedaluwarsa (durasi attempt + `toleransi_detik`).
    - Dikirim lewat header `X-Sims-Exam-Key` atau cookie `sims_ek`.
+   - **Lewat cookie, key hanya sah bila request juga membawa penanda klien yang sesuai flavor-nya** (sejak 2026-12-13): `play`/`kiosk` = UA `SIMS-*-Exam/<n>`, `seb` = UA `SEB/x` atau header hash SEB. Alasannya, semua WebView di aplikasi berbagi satu cookie jar, sehingga `sims_ek` ikut terkirim dari WebView portal yang tidak terkunci. Dari portal, cookie itu kini diperlakukan seperti tidak ada key (gerbang tanpa soal, jawaban → `bukti_shell_hilang` + kunci; ujian `bebas` tetap wajib layar penuh).
+   - Lewat header tidak ada syarat UA, karena halaman di portal tidak bisa membaca cookie HttpOnly untuk menyalinnya ke header.
    - Endpoint isi ujian tanpa key sah (pada ujian wajib shell) mencatat `bukti_shell_hilang` dan mengunci attempt.
+   - Alamat berawalan `/index.php/` (mis. `/index.php/ujian/...`) tidak lagi dilayani apa adanya (sejak 2026-12-13): GET/HEAD → 301 ke alamat yang sama tanpa awalan, metode lain → 404 (`TolakAwalanIndexPhp`). Dengan begitu pengenalan alamat `/ujian/...` di aplikasi tidak bisa dilewati.
 6. Sebelum soal tampil, aplikasi mewajibkan **Jangan Ganggu** dan **pin layar** (lock task).
    - **Persiapan sejak awal:** setelah login, siswa yang belum memberi akses Jangan Ganggu ditawari sekali ("Siapkan HP untuk ujian", bisa *Nanti*, diulang maks 1×/24 jam). Peran dibaca dari `<body data-sims-peran>` (hanya di aplikasi Android); guru/wali/admin tak pernah ditanya. Hasilnya saat admin menyalakan Mode Ujian, HP siswa langsung senyap total + terkunci tanpa sentuhan.
    - **Mode Ujian menjemput siswa:** siswa yang diam di halaman mana pun dibawa ke `/ujian/saya` ≤60 dtk (ticker menangani 403 `{redirect}` dari `EnforceModeUjian`; bila ticker mati, `GET /mode-ujian/cek` tanpa query statistik).

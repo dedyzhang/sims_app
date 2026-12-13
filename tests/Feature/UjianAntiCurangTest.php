@@ -20,7 +20,6 @@ use App\Models\UjianSoalOpsi;
 use App\Models\User;
 use App\Services\UjianHeartbeat;
 use App\Support\KlaimPengawas;
-use App\Support\TokenRuangan;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -146,7 +145,7 @@ class UjianAntiCurangTest extends TestCase
         $this->assertStringContainsString('no-store', (string) $kerjakan->headers->get('Cache-Control'));
     }
 
-    // ── P0-2 pengawas & token ruangan ───────────────────────────────────────────
+    // ── P0-2 pengawas & token mapel ─────────────────────────────────────────────
 
     public function test_guru_tanpa_scan_ditolak_monitor_dan_buka_kunci(): void
     {
@@ -184,37 +183,30 @@ class UjianAntiCurangTest extends TestCase
         $this->actingAs($this->admin)->get(route('ujian.ruangan.monitor', $this->ruangan))->assertOk();
     }
 
-    public function test_token_ruangan_dipakai_siswa_peserta_dan_token_kelas_lama_ditolak(): void
+    /** Keputusan FL 13-12-2026: token ruangan dicabut — siswa peserta ruangan memakai token MAPEL. */
+    public function test_siswa_peserta_ruangan_memakai_token_mapel(): void
     {
-        $ujian = $this->buatUjian('KELAS1');
-        $tokenRuangan = TokenRuangan::untuk($this->ruangan->uuid, now()->toDateString(), $this->sesi->uuid);
+        $ujian = $this->buatUjian('482913');
 
-        $this->actingAs($this->siswaUser)->post(route('ujian.siswa.start', $ujian), ['token' => 'KELAS1']);
-        $this->assertSame(0, UjianAttempt::count());
-
-        $this->actingAs($this->siswaUser)->post(route('ujian.siswa.start', $ujian), ['token' => $tokenRuangan])->assertRedirect();
+        $this->actingAs($this->siswaUser)->post(route('ujian.siswa.start', $ujian), ['token' => '482913'])->assertRedirect();
         $this->assertSame(1, UjianAttempt::count());
     }
 
-    public function test_token_ruangan_lain_di_paket_sama_ditolak(): void
+    public function test_token_mapel_lain_ditolak(): void
     {
-        $ujian = $this->buatUjian('KELAS2');
-        $tokenRuanganLain = TokenRuangan::untuk($this->ruanganLain->uuid, now()->toDateString(), $this->sesi->uuid);
+        $ujian = $this->buatUjian('111111');
+        $this->buatUjian('222222', 'Bahasa Indonesia');
 
-        $this->actingAs($this->siswaUser)->post(route('ujian.siswa.start', $ujian), ['token' => $tokenRuanganLain]);
+        $this->actingAs($this->siswaUser)->post(route('ujian.siswa.start', $ujian), ['token' => '222222'])
+            ->assertSessionHasErrors('token');
         $this->assertSame(0, UjianAttempt::count());
     }
 
-    public function test_token_ruangan_berganti_antar_hari_dan_sesi(): void
+    public function test_token_baru_selalu_6_angka(): void
     {
-        $sesiLain = UjianSesi::create(['id_ujian_paket' => $this->paket->uuid, 'tanggal' => now()->toDateString(), 'jam_mulai' => '08:00', 'jam_selesai' => '09:00', 'label' => 'Sesi 2']);
-        $r = $this->ruangan->uuid;
-        $hari1 = now()->toDateString();
-        $hari2 = now()->addDay()->toDateString();
-
-        $this->assertNotSame(TokenRuangan::untuk($r, $hari1, $this->sesi->uuid), TokenRuangan::untuk($r, $hari2, $this->sesi->uuid));
-        $this->assertNotSame(TokenRuangan::untuk($r, $hari1, $this->sesi->uuid), TokenRuangan::untuk($r, $hari1, $sesiLain->uuid));
-        $this->assertMatchesRegularExpression('/^[A-HJ-NP-Z2-9]{6}$/', TokenRuangan::untuk($r, $hari1, $this->sesi->uuid));
+        foreach (range(1, 200) as $_) {
+            $this->assertMatchesRegularExpression('/^\d{6}$/', UjianKelas::generateToken());
+        }
     }
 
     public function test_klaim_pengawas_kedaluwarsa_ditolak(): void

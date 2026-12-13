@@ -355,11 +355,15 @@ class UjianHardeningTest extends TestCase
             ->assertDontSee('Lanjutkan tanpa layar penuh');
     }
 
-    private function handshake(Ujian $ujian, UjianAttempt $att, array $extra = [])
+    /** UA WebView browser ujian (ExamBrowserActivity) vs WebView portal biasa di aplikasi yg sama. */
+    private const UA_UJIAN = 'Mozilla/5.0 (Linux; Android 14; wv) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36 SIMS-SMP-Exam/1';
+    private const UA_PORTAL = 'Mozilla/5.0 (Linux; Android 14; wv) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36 SimsApp/12';
+
+    private function handshake(Ujian $ujian, UjianAttempt $att, array $extra = [], string $ua = self::UA_UJIAN)
     {
         return $this->actingAs($this->siswaUser)->postJson(route('ujian.siswa.shell', [$ujian, $att]), array_merge([
             'device_id' => 'perangkat-dummy-01', 'app_version' => 1, 'flavor' => 'play',
-        ], $extra));
+        ], $extra), ['User-Agent' => $ua]);
     }
 
     public function test_handshake_menerbitkan_exam_key_dan_soal_baru_terkirim(): void
@@ -417,7 +421,7 @@ class UjianHardeningTest extends TestCase
 
         $lain = User::create(['username' => 'siswa_hd_h', 'password' => Hash::make('rahasia123'), 'access' => 'siswa']);
         Siswa::create(['id_login' => $lain->uuid, 'id_kelas' => $this->kelas->uuid, 'nama' => 'Siswa Dummy H', 'nis' => '8803', 'jk' => 'L', 'face_descriptor' => [0.1, 0.2]]);
-        $this->actingAs($lain)->postJson(route('ujian.siswa.shell', [$ujian, $att]), ['device_id' => 'perangkat-dummy-02', 'app_version' => 5, 'flavor' => 'kiosk'])->assertForbidden();
+        $this->actingAs($lain)->postJson(route('ujian.siswa.shell', [$ujian, $att]), ['device_id' => 'perangkat-dummy-02', 'app_version' => 5, 'flavor' => 'kiosk'], ['User-Agent' => self::UA_UJIAN])->assertForbidden();
     }
 
     public function test_key_play_ditolak_untuk_ujian_kiosk(): void
@@ -604,7 +608,7 @@ class UjianHardeningTest extends TestCase
         $att = $this->attempt($ujian, $soal);
         $key = $this->handshake($ujian, $att)->json('exam_key');
 
-        $res = $this->actingAs($this->siswaUser)->withCookie('sims_ek', $key)->withHeader('X-Sims-Exam-Key', '')
+        $res = $this->actingAs($this->siswaUser)->withCookie('sims_ek', $key)->withHeader('X-Sims-Exam-Key', '')->withHeader('User-Agent', self::UA_UJIAN)
             ->get(route('ujian.siswa.kerjakan', [$ujian, $att]))->assertOk()->assertSee('Soal dummy nomor 1')->assertDontSee($key, false);
         $this->assertTrue($res->viewData('klienTerkunci'));
     }
@@ -669,5 +673,77 @@ class UjianHardeningTest extends TestCase
         $sinkron($tokenB, $keyA)->assertForbidden();
         $this->assertTrue($att->fresh()->isLocked());
         $this->assertSame(1, UjianPelanggaran::where('id_attempt', $att->uuid)->where('tipe', 'bukti_shell_hilang')->count());
+    }
+
+    // ── Laporan tim Android 13-12-2026: cookie sims_ek bocor ke WebView portal ────────────
+
+    public function test_cookie_exam_key_dari_webview_portal_tidak_membuka_soal_dan_mengunci(): void
+    {
+        [$ujian, $soal] = $this->buatUjian('bebas', 2, 'wajib_shell_android');
+        $att = $this->attempt($ujian, $soal);
+        $key = $this->handshake($ujian, $att)->assertOk()->json('exam_key');
+
+        // Cookie yg sama terkirim dari WebView portal (tempat cookie dibagi) → gerbang, tanpa soal.
+        $this->actingAs($this->siswaUser)->withCookie('sims_ek', $key)->withHeader('User-Agent', self::UA_PORTAL)
+            ->get(route('ujian.siswa.kerjakan', [$ujian, $att]))
+            ->assertOk()->assertSee('Gunakan Aplikasi Ujian SIMS')->assertDontSee('Soal dummy nomor 1');
+
+        // Kirim jawaban dari portal = klien tak sah → bukti_shell_hilang + kunci, jawaban tak disimpan.
+        $this->actingAs($this->siswaUser)->withCookie('sims_ek', $key)->withHeader('User-Agent', self::UA_PORTAL)
+            ->postJson(route('ujian.siswa.sinkronBatch', [$ujian, $att]), [
+                'jawaban' => [['id_soal' => $soal[0]->uuid, 'id_opsi_dipilih' => $this->opsiBenar($soal[0])]],
+            ])->assertForbidden();
+        $this->assertTrue($att->fresh()->isLocked());
+        $this->assertSame(1, UjianPelanggaran::where('id_attempt', $att->uuid)->where('tipe', 'bukti_shell_hilang')->count());
+        $this->assertDatabaseMissing('ujian_jawaban', ['id_attempt' => $att->uuid]);
+    }
+
+    public function test_cookie_exam_key_di_ujian_bebas_dari_portal_tetap_wajib_layar_penuh(): void
+    {
+        [$ujian, $soal] = $this->buatUjian();
+        $att = $this->attempt($ujian, $soal);
+        $key = $this->handshake($ujian, $att)->assertOk()->json('exam_key');
+
+        $portal = $this->actingAs($this->siswaUser)->withCookie('sims_ek', $key)->withHeader('User-Agent', self::UA_PORTAL)
+            ->get(route('ujian.siswa.kerjakan', [$ujian, $att]))->assertOk();
+        $this->assertFalse($portal->viewData('klienTerkunci'), 'portal tak boleh lolos gerbang layar penuh');
+
+        $ujianApp = $this->actingAs($this->siswaUser)->withCookie('sims_ek', $key)->withHeader('User-Agent', self::UA_UJIAN)
+            ->get(route('ujian.siswa.kerjakan', [$ujian, $att]))->assertOk();
+        $this->assertTrue($ujianApp->viewData('klienTerkunci'));
+    }
+
+    public function test_handshake_ditolak_dari_webview_portal_atau_browser_biasa(): void
+    {
+        [$ujian, $soal] = $this->buatUjian('bebas', 2, 'wajib_shell_android');
+        $att = $this->attempt($ujian, $soal);
+
+        $this->handshake($ujian, $att, [], self::UA_PORTAL)->assertForbidden()->assertCookieMissing('sims_ek');
+        $this->handshake($ujian, $att, [], 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0')->assertForbidden();
+        $this->handshake($ujian, $att)->assertOk()->assertCookie('sims_ek');
+    }
+
+    public function test_cookie_exam_key_seb_hanya_sah_dari_safe_exam_browser(): void
+    {
+        [$ujian, $soal] = $this->buatUjian('bebas', 2, 'wajib_seb_ios');
+        $att = $this->attempt($ujian, $soal);
+        $keySeb = \App\Support\ExamKey::terbitkan($att, 'perangkat-dummy-01', 1, 'seb');
+
+        $this->actingAs($this->siswaUser)->withCookie('sims_ek', $keySeb)->withHeader('User-Agent', self::UA_PORTAL)
+            ->get(route('ujian.siswa.kerjakan', [$ujian, $att]))->assertDontSee('Soal dummy nomor 1');
+        $this->actingAs($this->siswaUser)->withCookie('sims_ek', $keySeb)
+            ->withHeader('User-Agent', 'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 SEB/3.4')
+            ->get(route('ujian.siswa.kerjakan', [$ujian, $att]))->assertSee('Soal dummy nomor 1');
+    }
+
+    /** Exam Key lewat HEADER (jalur fetch/native shell) tak butuh UA: halaman portal tak bisa membaca cookie HttpOnly. */
+    public function test_exam_key_lewat_header_tetap_diterima_tanpa_ua_browser_ujian(): void
+    {
+        [$ujian, $soal] = $this->buatUjian('bebas', 2, 'wajib_shell_android');
+        $att = $this->attempt($ujian, $soal);
+        $key = $this->handshake($ujian, $att)->assertOk()->json('exam_key');
+
+        $this->actingAs($this->siswaUser)->withHeader('X-Sims-Exam-Key', $key)->withHeader('User-Agent', 'okhttp/4.12.0')
+            ->get(route('ujian.siswa.kerjakan', [$ujian, $att]))->assertOk()->assertSee('Soal dummy nomor 1');
     }
 }

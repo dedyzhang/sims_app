@@ -13,7 +13,6 @@ use App\Support\RichText;
 use App\Services\UjianHeartbeat;
 use App\Support\ExamKey;
 use App\Support\SebUjian;
-use App\Support\TokenRuangan;
 use Illuminate\Support\Str;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
@@ -360,20 +359,14 @@ class UjianSiswaController extends Controller implements HasMiddleware
             $data = $request->validate(['token' => 'required|string']);
             $inputToken = trim($data['token']);
 
-            // Anti-curang #5: siswa yg terdaftar di ruangan paket ini WAJIB memakai token RUANGAN
-            // per sesi (TokenRuangan). Token kelas lama TIDAK berlaku baginya. Siswa tanpa ruangan
-            // tetap memakai token kelas.
-            $idRuanganSiswa = $ujian->id_ujian_paket
-                ? TokenRuangan::ruanganSiswa($ujian->id_ujian_paket, $siswa->uuid)
-                : null;
-            $tokenCocok = $idRuanganSiswa
-                ? TokenRuangan::cocok($inputToken, TokenRuangan::tokenSahUntukUjian($idRuanganSiswa, $ujian->uuid))
-                : hash_equals((string) $ujianKelas->token_masuk, $inputToken);
+            // Token per mata pelajaran (per ujian, per tingkat) — UjianKelas::token_masuk, 6 angka.
+            // Keputusan FL 13-12-2026: token ruangan per sesi (TokenRuangan) DICABUT, semua siswa
+            // (peserta ruangan maupun bukan) memakai token mapel ini.
+            $tokenCocok = hash_equals((string) $ujianKelas->token_masuk, $inputToken);
 
             // Token salah menurut cache BISA berarti panitia baru saja "Generate ulang token"
             // (cache masih pegang token lama) — cocokkan sekali lagi ke DB sebelum menolak.
-            // Hanya untuk token kelas (token ruangan tak disimpan di cache).
-            if (! $tokenCocok && ! $sudahDicekSegar && ! $idRuanganSiswa) {
+            if (! $tokenCocok && ! $sudahDicekSegar) {
                 $freshUk = $ujian->kelasSegarUntuk($siswa->id_kelas, $ujianKelas);
                 if ($freshUk && hash_equals((string) $freshUk->token_masuk, $inputToken)) {
                     $freshUk->setRelation('ujian', $ujian);
@@ -1143,23 +1136,47 @@ class UjianSiswaController extends Controller implements HasMiddleware
         return (bool) preg_match('#\bSIMS-[A-Z]+-Exam/\d+#', (string) $request->userAgent());
     }
 
-    /** Exam Key dari header (fetch) atau cookie HttpOnly (muat halaman). */
-    private function kunciKlien(Request $request): ?string
+    /**
+     * Exam Key dari header (fetch) atau cookie HttpOnly (muat halaman).
+     *
+     * @return array{0: string, 1: bool}|null [kunci, dari cookie?]
+     */
+    private function kunciKlien(Request $request): ?array
     {
         // Header kosong dianggap tak ada → jatuh ke cookie HttpOnly sims_ek (jalur utama klien).
-        foreach ([$request->header('X-Sims-Exam-Key'), $request->cookie('sims_ek')] as $k) {
-            if (is_string($k) && $k !== '') {
-                return $k;
-            }
+        $header = $request->header('X-Sims-Exam-Key');
+        if (is_string($header) && $header !== '') {
+            return [$header, false];
         }
+        $cookie = $request->cookie('sims_ek');
 
-        return null;
+        return is_string($cookie) && $cookie !== '' ? [$cookie, true] : null;
+    }
+
+    /**
+     * Laporan tim Android 13-12-2026: semua WebView di aplikasi Android berbagi SATU tempat cookie,
+     * jadi cookie sims_ek yg diterbitkan di browser ujian (terkunci) ikut terkirim dari WebView
+     * portal biasa (tanpa pin layar/Jangan Ganggu) → halaman soal terbuka di sana. Exam Key dari
+     * COOKIE kini hanya sah bila permintaannya juga datang dari klien yg sesuai flavor-nya:
+     * play/kiosk = UA browser ujian "SIMS-*-Exam", seb = penanda Safe Exam Browser.
+     * Exam Key dari HEADER tak disentuh: halaman di WebView portal tak bisa membaca cookie
+     * HttpOnly utk menyalinnya ke header, dan laporan native shell memakai jalur header.
+     */
+    private function klienCocokFlavor(Request $request, string $flavor): bool
+    {
+        return in_array($flavor, ExamKey::FLAVOR_ANDROID, true)
+            ? $this->dariAplikasiUjianAndroid($request)
+            : $this->dariSafeExamBrowser($request);
     }
 
     /** @return array{perangkat: string, versi: int, flavor: string}|null */
     private function klienSah(Request $request, Ujian $ujian, UjianAttempt $attempt, bool $cekPerangkat = true): ?array
     {
-        $info = ExamKey::periksa($this->kunciKlien($request), $attempt);
+        [$kunci, $dariCookie] = $this->kunciKlien($request) ?? [null, false];
+        $info = ExamKey::periksa($kunci, $attempt);
+        if ($info && $dariCookie && ! $this->klienCocokFlavor($request, $info['flavor'])) {
+            return null;
+        }
         $izin = $ujian->flavorKlienDiizinkan();
         if ($info && $izin !== null && ! in_array($info['flavor'], $izin, true)) {
             return null;
@@ -1209,6 +1226,11 @@ class UjianSiswaController extends Controller implements HasMiddleware
         abort_unless(UjianKelas::query()->whereKey($attempt->id_ujian_kelas)->value('id_ujian') === $ujian->uuid, 404);
         abort_if($attempt->isLocked(), 403, 'Ujian terkunci — hubungi guru/panitia untuk membuka kembali.');
         abort_unless($attempt->status === UjianAttempt::STATUS_IN_PROGRESS, 422, 'Ujian ini sudah dikumpulkan.');
+        // Laporan tim Android 13-12-2026: Exam Key hanya diterbitkan ke browser ujian (UA "SIMS-*-Exam"),
+        // bukan ke WebView portal biasa di aplikasi yg sama.
+        if (! $this->dariAplikasiUjianAndroid($request)) {
+            return response()->json(['ok' => false, 'message' => 'Buka ujian dari browser ujian di aplikasi SIMS (Mode Ujian), bukan dari halaman portal biasa.'], 403);
+        }
 
         $data = $request->validate([
             'device_id'   => ['required', 'string', 'min:8', 'max:64', 'regex:/^[A-Za-z0-9_\-]+$/'],

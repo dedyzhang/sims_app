@@ -27,6 +27,12 @@ return Application::configure(basePath: dirname(__DIR__))
         // → URL form jadi https, tak ada peringatan "not secure".
         $middleware->trustProxies(at: '*');
 
+        // Laporan tim Android 13-12-2026: /index.php/ujian/... lolos dari pengenalan alamat ujian di
+        // aplikasi Android → GET/HEAD dialihkan 301 tanpa awalan /index.php, metode lain 404.
+        // Didaftarkan SEBELUM dua prepend di bawah → urutan jalan: PaksaJsonApiMobile, TolakFcmTokenDini,
+        // lalu ini (404 utk /index.php/api/mobile/* tetap dijawab JSON).
+        $middleware->prepend(\App\Http\Middleware\TolakAwalanIndexPhp::class);
+
         // Gerbang fcm-token (FL 03-12-2026): APK Android mengirimnya di SETIAP halaman — saat Mode
         // Ujian / toggle "Pendaftaran HP" OFF ditolak di sini, SEBELUM sesi & cek login dibuka.
         $middleware->prepend(\App\Http\Middleware\TolakFcmTokenDini::class);

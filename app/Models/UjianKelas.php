@@ -49,9 +49,14 @@ class UjianKelas extends Model
         static::deleted(fn (self $uk) => \Illuminate\Support\Facades\Cache::forget('ujian_' . $uk->id_ujian . '_kelas_all'));
     }
 
+    /**
+     * Token masuk ujian = 6 ANGKA (FL 13-12-2026; dulu 4 angka = cuma 10.000 kemungkinan, mudah
+     * ditebak/dicoba-coba). Kolom token_masuk string(16) — tanpa migrasi. Token 4 angka lama tetap
+     * berlaku sampai panitia menekan "Reset token".
+     */
     public static function generateToken(): string
     {
-        return str_pad((string) random_int(0, 9999), 4, '0', STR_PAD_LEFT);
+        return str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
     }
 
     public function isOpenNow(): bool

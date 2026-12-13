@@ -56,8 +56,11 @@
         @csrf
         <div>
             <label class="form-label">Token Masuk</label>
-            <input type="text" name="token" required autocomplete="off" autocapitalize="characters" spellcheck="false"
-                   class="form-input tracking-widest text-center font-mono text-lg uppercase" placeholder="KODE" maxlength="6">
+            {{-- Token per mapel = 6 angka (FL 13-12-2026). Token 4 angka lama tetap bisa diketik.
+                 maxlength sengaja longgar: tempel "482 913" tak terpotong browser sebelum spasinya dibuang
+                 (skrip di bawah merapikan jadi maks 6 angka). --}}
+            <input type="text" name="token" required autocomplete="off" inputmode="numeric"
+                   class="form-input tracking-widest text-center font-mono text-lg" placeholder="000000" maxlength="12">
             <p class="text-xs text-slate-400 mt-1">Minta token ini ke guru/panitia ujian.</p>
         </div>
         <button type="submit" id="btn-mulai-ujian" class="btn-primary w-full py-3 rounded-xl text-sm font-bold flex items-center justify-center gap-2">
@@ -120,9 +123,9 @@ document.addEventListener('DOMContentLoaded', function () {
 
     let isSubmitting = false;
 
-    // Bersihkan spasi secara otomatis jika ada spasi bawaan keyboard HP / copy-paste
+    // Token hanya angka: buang spasi/karakter lain bawaan keyboard HP / copy-paste ("482 913" → "482913").
     inputToken?.addEventListener('input', function () {
-        this.value = this.value.replace(/\s+/g, '');
+        this.value = this.value.replace(/\D+/g, '').slice(0, 6);
     });
 
     const spinner = '<svg class="animate-spin -ml-1 mr-2 h-4 w-4 text-white inline-block" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>';
