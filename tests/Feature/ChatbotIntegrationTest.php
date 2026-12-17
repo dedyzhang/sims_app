@@ -228,9 +228,10 @@ class ChatbotIntegrationTest extends TestCase
         $types = collect($res->json('notifications'))->pluck('data.type')->all();
         $this->assertNotContains('chatbot_inbox', $types);
 
-        // Sampah historis ditandai dibaca oleh purge.
-        $this->assertSame(0, $guru->fresh()->unreadNotifications()
-            ->where('data->type', 'chatbot_inbox')->count());
+        // Sejak 67a499f (7 Sep 2026) purge tidak lagi berjalan di polling JSON demi performa:
+        // penyaringan dilakukan di query (NotificationGate::excludedTypesFor), jadi sampah historis
+        // tak muncul di feed maupun unreadCount (keduanya sudah diassert di atas). Purge tetap
+        // dipakai di markAllAsRead().
 
         $this->actingAs($admin)
             ->getJson(route('notifications.json'))

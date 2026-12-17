@@ -58,16 +58,28 @@ class LanggananTest extends TestCase
         $this->assertLessThanOrEqual(92, $sisa);
     }
 
-    public function test_durasi_selain_3_6_12_ditolak(): void
+    /**
+     * Aturan produk sejak commit 22f287f (25 Sep 2026): durasi bebas (angka bulat, minimal 1
+     * bulan), bukan lagi hanya 3/6/12. Tes lama (durasi 5 ditolak) sudah usang.
+     */
+    public function test_durasi_di_bawah_1_bulan_ditolak_dan_durasi_bebas_diterima(): void
     {
         $superadmin = $this->makeUser('superadmin', 'sa_durasi');
+
+        foreach ([0, -3] as $durasi) {
+            $this->actingAs($superadmin)->post('/langganan', [
+                'durasi_bulan' => $durasi,
+                'mulai_pada' => now()->toDateString(),
+            ])->assertSessionHasErrors('durasi_bulan');
+        }
+        $this->assertDatabaseCount('langganan', 0);
 
         $this->actingAs($superadmin)->post('/langganan', [
             'durasi_bulan' => 5,
             'mulai_pada' => now()->toDateString(),
-        ])->assertSessionHasErrors('durasi_bulan');
+        ])->assertRedirect(route('langganan.index'))->assertSessionHasNoErrors();
 
-        $this->assertDatabaseCount('langganan', 0);
+        $this->assertSame(5, Langganan::current()->durasi_bulan);
     }
 
     public function test_role_lain_tidak_bisa_akses_halaman_langganan(): void
@@ -160,9 +172,9 @@ class LanggananTest extends TestCase
             ->assertSee("Langganan aktif · sisa {$sisa} hari", false)
             ->assertSee("Durasi 6 bulan ({$total} hari)", false)
             ->assertSee('Pratinjau masa langganan')
-            ->assertSee('3 bulan')
-            ->assertSee('6 bulan')
-            ->assertSee('12 bulan');
+            // Form durasi kini input angka bebas (min 1), bukan tombol preset 3/6/12.
+            ->assertSee('name="durasi_bulan"', false)
+            ->assertSee('min="1"', false);
     }
 
     public function test_halaman_langganan_menampilkan_peringatan_expired(): void
@@ -190,11 +202,17 @@ class LanggananTest extends TestCase
             ->assertSee('hari');
     }
 
-    public function test_banner_tidak_tampil_untuk_non_superadmin(): void
+    /** Banner kini tampil untuk superadmin DAN admin (partials/langganan-banner), bukan untuk peran lain. */
+    public function test_banner_tampil_untuk_admin_tetapi_tidak_untuk_guru(): void
     {
-        $guru = $this->makeUser('admin', 'admin_banner');
         $this->buatLangganan(3, now()->addDays(7)->subMonths(3)->toDateString());
 
+        $admin = $this->makeUser('admin', 'admin_banner');
+        $this->actingAs($admin)->get('/masukan')
+            ->assertOk()
+            ->assertSee('akan berakhir');
+
+        $guru = $this->makeUser('guru', 'guru_banner');
         $this->actingAs($guru)->get('/masukan')
             ->assertOk()
             ->assertDontSee('akan berakhir');

@@ -56,7 +56,7 @@ class UjianAuthoringTest extends TestCase
         // tetap kirim jenis=pts & target_nilai=pts, server HARUS memaksanya jadi
         // harian/sumatif, bukan cuma mengandalkan form yg sudah dikunci di sisi UI.
         $res = $this->actingAs($user)->post(route('ujian.store'), [
-            'judul' => 'PTS Ganjil Matematika', 'jenis' => 'pts', 'target_nilai' => 'pts',
+            'mode_skor' => 'rata_rata', 'judul' => 'PTS Ganjil Matematika', 'jenis' => 'pts', 'target_nilai' => 'pts',
             'id_pelajaran' => $this->pelajaran->uuid, 'id_kelas' => [$this->kelas->uuid],
             'id_materi' => $materi->uuid, 'durasi_menit' => 90,
         ]);
@@ -78,7 +78,7 @@ class UjianAuthoringTest extends TestCase
         $this->ngajarMilik($guruSiapapun);
 
         $res = $this->actingAs($admin)->post(route('ujian.store'), [
-            'judul' => 'PTS Admin', 'jenis' => 'pts', 'target_nilai' => 'pts',
+            'mode_skor' => 'rata_rata', 'judul' => 'PTS Admin', 'jenis' => 'pts', 'target_nilai' => 'pts',
             'id_pelajaran' => $this->pelajaran->uuid, 'id_kelas' => [$this->kelas->uuid], 'durasi_menit' => 90,
         ]);
         $res->assertRedirect();
@@ -92,7 +92,7 @@ class UjianAuthoringTest extends TestCase
         [$user] = $this->buatGuru('guru_ujian2'); // sengaja TANPA Ngajar/Materi
 
         $this->actingAs($user)->post(route('ujian.store'), [
-            'judul' => 'PTS Nekat', 'jenis' => 'pts', 'target_nilai' => 'pts',
+            'mode_skor' => 'rata_rata', 'judul' => 'PTS Nekat', 'jenis' => 'pts', 'target_nilai' => 'pts',
             'id_pelajaran' => $this->pelajaran->uuid, 'id_kelas' => [$this->kelas->uuid], 'durasi_menit' => 90,
         ])->assertStatus(422);
 
@@ -107,7 +107,7 @@ class UjianAuthoringTest extends TestCase
         $materiLain = Materi::create(['id_ngajar' => $ngajarLain->uuid, 'nama' => 'Bab 1', 'urutan' => 1]);
 
         $this->actingAs($user)->post(route('ujian.store'), [
-            'judul' => 'Ulangan Nekat', 'jenis' => 'harian', 'target_nilai' => 'sumatif',
+            'mode_skor' => 'rata_rata', 'judul' => 'Ulangan Nekat', 'jenis' => 'harian', 'target_nilai' => 'sumatif',
             'id_materi' => $materiLain->uuid, 'durasi_menit' => 90,
         ])->assertForbidden();
 
@@ -121,7 +121,7 @@ class UjianAuthoringTest extends TestCase
         $materi = Materi::create(['id_ngajar' => $ngajar->uuid, 'nama' => 'Bab 1 Bilangan', 'urutan' => 1]);
 
         $res = $this->actingAs($user)->post(route('ujian.store'), [
-            'judul' => 'Ulangan Harian Bab 1', 'jenis' => 'harian', 'target_nilai' => 'sumatif',
+            'mode_skor' => 'rata_rata', 'judul' => 'Ulangan Harian Bab 1', 'jenis' => 'harian', 'target_nilai' => 'sumatif',
             'id_materi' => $materi->uuid, 'durasi_menit' => 40,
         ]);
         $res->assertRedirect();
