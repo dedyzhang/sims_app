@@ -1,6 +1,6 @@
 @extends('sarpras.layouts.app')
-@section('title', 'Pinjam Barang')
-@section('sarpras_title', 'Pinjam Barang')
+@section('title', 'Pinjam Barang atau Ruangan')
+@section('sarpras_title', 'Pinjam Barang atau Ruangan')
 @section('sarpras_subtitle', 'Sistem langsung mengecek jadwal dan ketersediaan. Jika kosong, peminjaman langsung tercatat tanpa menunggu persetujuan.')
 
 @section('sarpras_actions')
@@ -49,7 +49,7 @@
                         <option value="{{ $r->id }}" @selected(old('ruangan_id') === $r->id)>{{ $r->kode }} — {{ $r->nama }}</option>
                     @endforeach
                 </select>
-                <p class="text-[11px] text-slate-400 mt-1.5">Bila dipilih, sistem langsung membaca tanggal dan jam. Jika ruangan sudah digunakan/dipinjam, pengajuan ditolak otomatis.</p>
+                <p class="text-[11px] text-slate-400 mt-1.5">Booking ruangan dibuka pukul 06.00 waktu sekolah, untuk hari ini, sampai akhir jam pelajaran terakhir sesuai jadwal. Selama ruangan kosong, slot langsung tercatat; slot bentrok ditolak. Batas ini tidak berlaku untuk pinjam barang saja.</p>
             </div>
         </div>
 

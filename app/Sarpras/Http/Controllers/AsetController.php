@@ -28,7 +28,9 @@ class AsetController extends Controller
             ->when($request->q, fn ($q, $s) => $q->where(fn ($w) => $w
                 ->where('nama', 'like', "%{$s}%")->orWhere('kode', 'like', "%{$s}%")))
             ->when($request->kategori_id, fn ($q, $v) => $q->where('kategori_id', $v))
-            ->when($request->kondisi, fn ($q, $v) => $q->where('kondisi', $v))
+            ->when($request->kondisi, fn ($q, $v) => $v === 'rusak'
+                ? $q->whereIn('kondisi', ['rusak_ringan', 'rusak_berat'])
+                : $q->where('kondisi', $v))
             ->latest()->get();
 
         // ── Ringkasan neraca aset (seluruh aset, bukan hanya yang terfilter) ──

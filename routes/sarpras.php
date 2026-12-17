@@ -55,6 +55,11 @@ Route::middleware(['web', 'auth', 'modul:sarpras'])->prefix('sarpras')->name('sa
         Route::get('ruangan/{ruangan}', [RuanganController::class, 'show'])->name('ruangan.show');
     });
     Route::middleware('can:sarpras.denah.kelola')->group(function () {
+        Route::get('denah-kelola/editor', static fn () => response()->file(
+            resource_path('sarpras/denah-editor.html'),
+            ['Content-Type' => 'text/html; charset=UTF-8', 'Cache-Control' => 'private, no-store'],
+        ))->name('denah.editor');
+        Route::get('denah/{denah}/editor-data', [DenahController::class, 'editorData'])->name('denah.editor.data');
         Route::get('denah-kelola/baru', [DenahController::class, 'create'])->name('denah.create');
         Route::post('denah', [DenahController::class, 'store'])->name('denah.store');
         Route::get('denah/{denah}/edit', [DenahController::class, 'edit'])->name('denah.edit');

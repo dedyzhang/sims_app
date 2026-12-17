@@ -24,6 +24,13 @@ class SarprasBookingTest extends TestCase
 
     private function room(): DenahRuangan
     {
+        // Jadwal jam pelajaran Rabu (2026-07-01): pelajaran terakhir selesai 13:00; ekskul sesudahnya
+        // bukan jam mapel sehingga tidak memperpanjang batas booking. Migration mengisi jam default
+        // (Senin–Sabtu s.d. 13:10), jadi dikosongkan dulu agar tes memegang jadwalnya sendiri.
+        \App\Models\JamPelajaran::query()->delete();
+        foreach ([[1, '07:00', '09:00', 'pelajaran'], [2, '09:00', '09:30', 'istirahat'], [3, '09:30', '13:00', 'pelajaran'], [4, '14:00', '16:00', 'ekskul']] as [$ke, $mulai, $selesai, $jenis]) {
+            \App\Models\JamPelajaran::create(['hari' => 3, 'jam_ke' => $ke, 'urutan' => $ke, 'jam_mulai' => $mulai, 'jam_selesai' => $selesai, 'jenis' => $jenis]);
+        }
         $denah = Denah::create(['nama' => 'Lantai 1', 'gambar_path' => 'x.png']);
 
         return DenahRuangan::create([
@@ -35,6 +42,7 @@ class SarprasBookingTest extends TestCase
 
     public function test_peminjaman_ruangan_langsung_dipinjam_tanpa_persetujuan(): void
     {
+        $this->travelTo(Carbon::parse('2026-07-01 06:00'));
         $room = $this->room();
         $admin = $this->admin();
 
@@ -52,8 +60,87 @@ class SarprasBookingTest extends TestCase
         ]);
     }
 
+    public function test_booking_ruangan_dibuka_jam_enam_hanya_untuk_hari_ini_di_kedua_form(): void
+    {
+        $room = $this->room();
+        $this->actingAs($this->admin());
+        $quick = fn ($tanggal) => ['ruangan_id' => $room->id, 'keperluan' => 'Uji cepat', 'tanggal' => $tanggal, 'jam_mulai' => '08:00', 'jam_selesai' => '09:00'];
+        $full = fn ($tanggal) => ['ruangan_id' => $room->id, 'keperluan' => 'Uji lengkap', 'mulai' => $tanggal.' 09:00', 'selesai' => $tanggal.' 10:00'];
+
+        $queryBooking = 0;
+        \Illuminate\Support\Facades\DB::listen(function ($query) use (&$queryBooking) {
+            if (str_contains($query->sql, 'sarpras_peminjaman')) {
+                $queryBooking++;
+            }
+        });
+
+        foreach (['00:00', '05:59'] as $jam) {
+            $this->travelTo(Carbon::parse('2026-07-01 '.$jam));
+            $this->post('/sarpras/peminjaman-ruangan', $quick('2026-07-01'))->assertSessionHas('gagal');
+            $this->post('/sarpras/peminjaman', $full('2026-07-01'))->assertSessionHas('gagal');
+        }
+        $this->assertSame(0, $queryBooking);
+        $this->assertDatabaseCount('sarpras_peminjaman', 0);
+
+        $this->travelTo(Carbon::parse('2026-07-01 06:00'));
+        $this->post('/sarpras/peminjaman-ruangan', $quick('2026-07-02'))->assertSessionHas('gagal');
+        $this->post('/sarpras/peminjaman', $full('2026-07-02'))->assertSessionHas('gagal');
+        $this->post('/sarpras/peminjaman', array_replace($full('2026-07-01'), ['selesai' => '2026-07-02 01:00']))->assertSessionHas('gagal');
+        $this->post('/sarpras/peminjaman-ruangan', array_replace($quick('2026-07-01'), ['jam_mulai' => '05:00']))->assertSessionHas('gagal');
+        $this->assertDatabaseCount('sarpras_peminjaman', 0);
+
+        $this->post('/sarpras/peminjaman-ruangan', $quick('2026-07-01'))->assertSessionHas('sukses');
+        $this->post('/sarpras/peminjaman', $full('2026-07-01'))->assertSessionHas('sukses');
+        $this->assertDatabaseCount('sarpras_peminjaman', 2);
+        $this->assertSame(2, Peminjaman::where('status', 'dipinjam')->count());
+
+        $room->update(['status' => 'digunakan']);
+        $this->post('/sarpras/peminjaman', array_replace($full('2026-07-01'), ['mulai' => '2026-07-01 10:00', 'selesai' => '2026-07-01 11:00']))
+            ->assertSessionHas('gagal', 'Ruangan sudah digunakan atau tidak tersedia.');
+    }
+
+    public function test_booking_ruangan_mengikuti_jadwal_pelajaran_hari_itu(): void
+    {
+        $room = $this->room();
+        $this->actingAs($this->admin());
+        $this->travelTo(Carbon::parse('2026-07-01 10:00'));
+        $quick = fn ($mulai, $selesai, $keperluan, $tanggal = '2026-07-01') => ['ruangan_id' => $room->id, 'keperluan' => $keperluan, 'tanggal' => $tanggal, 'jam_mulai' => $mulai, 'jam_selesai' => $selesai];
+
+        // Slot yang sedang berjalan dan berakhir tepat di akhir jam pelajaran terakhir (13:00) boleh.
+        $this->post('/sarpras/peminjaman-ruangan', $quick('08:00', '11:00', 'Sedang berjalan'))->assertSessionHas('sukses');
+        $this->post('/sarpras/peminjaman-ruangan', $quick('11:00', '13:00', 'Sampai akhir mapel'))->assertSessionHas('sukses');
+        // Melewati 13:00 (termasuk jam ekskul), sudah selesai, sebelum 06:00, atau bentrok: ditolak.
+        $this->post('/sarpras/peminjaman-ruangan', $quick('12:30', '13:01', 'Lewat jam'))
+            ->assertSessionHas('gagal', 'Booking ruangan hari ini hanya sampai pukul 13:00, sesuai akhir jam pelajaran.');
+        $this->post('/sarpras/peminjaman-ruangan', $quick('14:00', '15:00', 'Jam ekskul'))->assertSessionHas('gagal');
+        $this->post('/sarpras/peminjaman-ruangan', $quick('06:30', '07:30', 'Sudah selesai'))->assertSessionHas('gagal');
+        $this->post('/sarpras/peminjaman-ruangan', $quick('05:30', '09:00', 'Subuh'))->assertSessionHas('gagal');
+        $this->post('/sarpras/peminjaman-ruangan', $quick('10:30', '12:00', 'Bentrok'))->assertSessionHas('gagal');
+        $this->post('/sarpras/peminjaman', ['ruangan_id' => $room->id, 'keperluan' => 'Form lengkap lewat jam', 'mulai' => '2026-07-01 12:00', 'selesai' => '2026-07-01 14:00'])
+            ->assertSessionHas('gagal');
+
+        $this->assertSame(['Sampai akhir mapel', 'Sedang berjalan'], Peminjaman::orderBy('keperluan')->pluck('keperluan')->all());
+
+        // Setelah jam pelajaran terakhir selesai, booking hari itu tutup.
+        $this->travelTo(Carbon::parse('2026-07-01 13:30'));
+        $this->post('/sarpras/peminjaman-ruangan', $quick('13:30', '14:00', 'Sore'))->assertSessionHas('gagal');
+        // Hari tanpa jam pelajaran (Minggu) tidak bisa booking.
+        $this->travelTo(Carbon::parse('2026-07-05 08:00'));
+        $this->post('/sarpras/peminjaman-ruangan', $quick('09:00', '10:00', 'Minggu', '2026-07-05'))
+            ->assertSessionHas('gagal', 'Hari ini tidak ada jadwal pelajaran, jadi booking ruangan ditutup.');
+        $this->assertSame(2, Peminjaman::count());
+
+        // Form cepat: default dari jam sekarang, dan dibatasi akhir jam pelajaran.
+        $this->travelTo(Carbon::parse('2026-07-01 12:20'));
+        $this->get('/sarpras/peminjaman?tab=ruangan')->assertOk()
+            ->assertSee('name="jam_mulai" value="12:30"', false)
+            ->assertSee('name="jam_selesai" value="13:00"', false)
+            ->assertSee('max="13:00"', false);
+    }
+
     public function test_ruangan_bentrok_ditolak(): void
     {
+        $this->travelTo(Carbon::parse('2026-07-01 06:00'));
         $room = $this->room();
         $admin = $this->admin();
 

@@ -179,6 +179,7 @@
     </select>
     <select name="kondisi" class="sarpras-field !w-full sm:!w-auto sm:min-w-[160px]">
         <option value="">Semua kondisi</option>
+        <option value="rusak" @selected(request('kondisi') === 'rusak')>Semua aset rusak (ringan dan berat)</option>
         @foreach (['baik','rusak_ringan','rusak_berat','hilang'] as $kd)
             <option value="{{ $kd }}" @selected(request('kondisi')===$kd)>{{ ucfirst(str_replace('_',' ',$kd)) }}</option>
         @endforeach

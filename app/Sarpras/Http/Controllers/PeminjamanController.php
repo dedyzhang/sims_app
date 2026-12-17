@@ -3,6 +3,7 @@
 namespace App\Sarpras\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Models\JamPelajaran;
 use App\Sarpras\Exports\PeminjamanBarangExport;
 use App\Sarpras\Exports\PeminjamanRuanganExport;
 use App\Sarpras\Http\Requests\PeminjamanRequest;
@@ -96,6 +97,8 @@ class PeminjamanController extends Controller
             'jadwalTimeline' => $jadwalTimeline,
             'tanggalTimeline' => $tanggalTimeline,
             'riwayatRuangan' => $riwayatRuangan,
+            // Form booking cepat hanya ada di tab ruangan (cabang @else di view).
+            'batasBooking' => $tab === 'barang' ? null : $this->batasBookingHariIni(),
         ]);
     }
 
@@ -113,26 +116,21 @@ class PeminjamanController extends Controller
         $mulai = Carbon::parse($data['mulai']);
         $selesai = Carbon::parse($data['selesai']);
 
-        if (! empty($data['ruangan_id']) && DenahRuangan::whereKey($data['ruangan_id'])->where('status', '!=', 'tersedia')->exists()) {
-            return back()->withInput()
-                ->with('gagal', 'Ruangan sudah digunakan atau tidak tersedia.');
-        }
-
-        if (! empty($data['ruangan_id']) && $this->jadwalRuangan->bentrok($data['ruangan_id'], $mulai, $selesai)) {
-            return back()->withInput()
-                ->with('gagal', 'Ruangan sudah digunakan atau dipinjam pada rentang waktu tersebut.');
+        if (! empty($data['ruangan_id'])) {
+            $mulai->setTimezone(config('app.timezone'));
+            $selesai->setTimezone(config('app.timezone'));
         }
 
         $asetIds = array_values(array_filter($data['aset_id'] ?? []));
-        if ($pesanAset = $this->pesanAsetBentrok($asetIds, $mulai, $selesai)) {
-            return back()->withInput()->with('gagal', $pesanAset);
-        }
-
-        if ($pesanAset = $this->pesanAsetTidakAktif($asetIds)) {
-            return back()->withInput()->with('gagal', $pesanAset);
-        }
-
         $peminjaman = DB::transaction(function () use ($request, $data, $mulai, $selesai, $asetIds) {
+            if (! empty($data['ruangan_id']) && ($pesan = $this->cekBookingRuangan($data['ruangan_id'], $mulai, $selesai))) {
+                return $pesan;
+            }
+            if ($pesan = $this->pesanAsetBentrok($asetIds, $mulai, $selesai)
+                ?? $this->pesanAsetTidakAktif($asetIds)) {
+                return $pesan;
+            }
+
             $peminjaman = Peminjaman::create([
                 'kode' => 'PJM-' . now()->format('Ymd') . '-' . Str::upper(Str::random(4)),
                 'peminjam_id' => $request->user()->getKey(),
@@ -159,11 +157,15 @@ class PeminjamanController extends Controller
             }
 
             return $peminjaman;
-        });
+        }, 3); // SQLite: ulang otomatis bila "database is locked" saat booking bersamaan.
+
+        if (is_string($peminjaman)) {
+            return back()->withInput()->with('gagal', $peminjaman);
+        }
 
         SarprasActivityLogger::log('peminjaman.auto_disetujui', $peminjaman, [
             'ruangan_id' => $peminjaman->ruangan_id,
-            'jumlah_aset' => $peminjaman->items()->count(),
+            'jumlah_aset' => count($asetIds),
         ]);
 
         return redirect()->route('sarpras.peminjaman.show', $peminjaman)
@@ -176,7 +178,7 @@ class PeminjamanController extends Controller
         $data = $request->validate([
             'ruangan_id' => ['required', 'uuid', 'exists:sarpras_denah_ruangan,id'],
             'keperluan' => ['required', 'string', 'max:255'],
-            'tanggal' => ['required', 'date'],
+            'tanggal' => ['required', 'date_format:Y-m-d'],
             'jam_mulai' => ['required', 'date_format:H:i'],
             'jam_selesai' => ['required', 'date_format:H:i', 'after:jam_mulai'],
         ], [
@@ -186,32 +188,86 @@ class PeminjamanController extends Controller
         $mulai = Carbon::parse($data['tanggal'] . ' ' . $data['jam_mulai']);
         $selesai = Carbon::parse($data['tanggal'] . ' ' . $data['jam_selesai']);
 
-        if (DenahRuangan::whereKey($data['ruangan_id'])->where('status', '!=', 'tersedia')->exists()) {
-            return back()->withInput()->with('gagal', 'Ruangan sudah digunakan atau tidak tersedia.');
-        }
+        $peminjaman = DB::transaction(function () use ($request, $data, $mulai, $selesai) {
+            if ($pesan = $this->cekBookingRuangan($data['ruangan_id'], $mulai, $selesai)) {
+                return $pesan;
+            }
 
-        if ($this->jadwalRuangan->bentrok($data['ruangan_id'], $mulai, $selesai)) {
-            return back()->withInput()->with('gagal', 'Ruangan sudah digunakan atau dipinjam pada rentang waktu tersebut.');
-        }
+            return Peminjaman::create([
+                'kode' => 'PJM-' . now()->format('Ymd') . '-' . Str::upper(Str::random(4)),
+                'peminjam_id' => $request->user()->getKey(),
+                'ruangan_id' => $data['ruangan_id'],
+                'keperluan' => $data['keperluan'],
+                'mulai' => $mulai,
+                'selesai' => $selesai,
+                'tgl_pinjam' => $mulai->toDateString(),
+                'tgl_kembali_rencana' => $selesai->toDateString(),
+                'status' => 'dipinjam',
+                'disetujui_oleh' => $request->user()->getKey(),
+                'disetujui_pada' => now(),
+            ]);
+        }, 3); // SQLite: ulang otomatis bila "database is locked" saat booking bersamaan.
 
-        $peminjaman = Peminjaman::create([
-            'kode' => 'PJM-' . now()->format('Ymd') . '-' . Str::upper(Str::random(4)),
-            'peminjam_id' => $request->user()->getKey(),
-            'ruangan_id' => $data['ruangan_id'],
-            'keperluan' => $data['keperluan'],
-            'mulai' => $mulai,
-            'selesai' => $selesai,
-            'tgl_pinjam' => $mulai->toDateString(),
-            'tgl_kembali_rencana' => $selesai->toDateString(),
-            'status' => 'dipinjam',
-            'disetujui_oleh' => $request->user()->getKey(),
-            'disetujui_pada' => now(),
-        ]);
+        if (is_string($peminjaman)) {
+            return back()->withInput()->with('gagal', $peminjaman);
+        }
 
         SarprasActivityLogger::log('peminjaman.ruangan.auto_disetujui', $peminjaman);
 
         return redirect()->route('sarpras.peminjaman.index', ['tab' => 'ruangan'])
             ->with('sukses', 'Ruangan tersedia dan langsung tercatat dipinjam. Tidak perlu menunggu persetujuan.');
+    }
+
+    /** Panggil dalam transaksi yang sama dengan penyimpanan booking. */
+    private function cekBookingRuangan(string $id, Carbon $mulai, Carbon $selesai): ?string
+    {
+        $sekarang = now();
+        if ($sekarang->lt($sekarang->copy()->setTime(6, 0))) {
+            return 'Booking ruangan hari ini dibuka pukul 06.00 waktu sekolah.';
+        }
+
+        $zona = $sekarang->getTimezone();
+        if (! $mulai->copy()->setTimezone($zona)->isSameDay($sekarang)
+            || ! $selesai->copy()->setTimezone($zona)->isSameDay($sekarang)) {
+            return 'Booking ruangan hanya untuk hari ini. Pilih jam mulai dan selesai pada tanggal yang sama.';
+        }
+        // Pemakaian paling awal 06.00 dan paling lambat akhir jam pelajaran terakhir hari ini
+        // (jadwal jam pelajaran). Jam mulai boleh sudah lewat (slot sedang berjalan) selama
+        // slotnya belum selesai. Presisi formulir menit.
+        if ($mulai->lt($sekarang->copy()->setTime(6, 0))) {
+            return 'Pemakaian ruangan paling awal pukul 06.00.';
+        }
+        $batas = $this->batasBookingHariIni();
+        if (! $batas) {
+            return 'Hari ini tidak ada jadwal pelajaran, jadi booking ruangan ditutup.';
+        }
+        if ($selesai->gt($batas)) {
+            return 'Booking ruangan hari ini hanya sampai pukul '.$batas->format('H:i').', sesuai akhir jam pelajaran.';
+        }
+        if ($selesai->lte($sekarang->copy()->startOfMinute())) {
+            return 'Jam selesai pemakaian ruangan sudah lewat.';
+        }
+
+        // Booking serentak untuk ruangan yang sama harus menunggu transaksi sebelumnya.
+        $ruangan = DenahRuangan::whereKey($id)->lockForUpdate()->first(['status']);
+        if ($ruangan?->status !== 'tersedia') {
+            return 'Ruangan sudah digunakan atau tidak tersedia.';
+        }
+        if ($this->jadwalRuangan->bentrok($id, $mulai, $selesai)) {
+            return 'Ruangan sudah digunakan atau dipinjam pada rentang waktu tersebut.';
+        }
+
+        return null;
+    }
+
+    /** Akhir jam pelajaran (jenis 'pelajaran') terakhir hari ini; null bila hari ini tanpa jadwal. */
+    private function batasBookingHariIni(): ?Carbon
+    {
+        $akhir = JamPelajaran::where('hari', now()->dayOfWeekIso)
+            ->where('jenis', 'pelajaran')
+            ->max('jam_selesai');
+
+        return $akhir ? now()->setTimeFromTimeString((string) $akhir)->startOfMinute() : null;
     }
 
     public function show(Peminjaman $peminjaman): View

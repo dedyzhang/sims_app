@@ -11,7 +11,7 @@
     @endcan
     @can('sarpras.peminjaman.ajukan')
         <a href="{{ route('sarpras.peminjaman.create') }}" class="inline-flex items-center gap-2 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold hover:bg-slate-50 dark:hover:bg-slate-800">
-            <i data-lucide="hand-helping" class="w-4 h-4"></i> Pinjam Barang
+            <i data-lucide="hand-helping" class="w-4 h-4"></i> Pinjam Barang atau Ruangan
         </a>
     @endcan
 @endsection
@@ -52,11 +52,11 @@
         ],
         [
             'label' => 'Persetujuan Menunggu',
-            'value' => $persetujuanMenunggu . ' usulan',
-            'note' => $peminjamanMenunggu . ' pinjam menunggu · ' . $pengadaanPending . ' usulan',
+            'value' => $pengadaanPending . ' usulan pengadaan',
+            'note' => 'Buka antrean usulan kebutuhan sekolah',
             'icon' => 'clipboard-check',
             'tone' => 'blue',
-            'url' => route('sarpras.peminjaman.index', ['status' => 'diajukan']),
+            'url' => route('sarpras.pengadaan.index', ['status' => 'diajukan']),
         ],
         [
             'label' => 'Perbaikan Berjalan',
@@ -107,7 +107,7 @@
                     <span class="grid place-items-center w-10 h-10 rounded-xl {{ $c['bg'] }} {{ $c['text'] }}"><i data-lucide="{{ $item['icon'] }}" class="w-5 h-5"></i></span>
                     <span class="min-w-0 flex-1">
                         <span class="block text-sm font-bold text-slate-800 dark:text-slate-100">{{ $item['label'] }}</span>
-                        <span class="block text-xs text-slate-500 dark:text-slate-400 mt-0.5">{{ $item['count'] }} data perlu dicek</span>
+                        <span class="block text-xs text-slate-500 dark:text-slate-400 mt-0.5">{{ $item['note'] ?? ($item['count'] . ' data perlu dicek') }}</span>
                     </span>
                     <span class="text-xl font-extrabold {{ $c['text'] }}">{{ $item['count'] }}</span>
                 </a>
@@ -194,7 +194,7 @@
                     <p class="text-xl font-extrabold text-rose-600 mt-1">{{ $asetBerisiko }} <span class="text-xs font-bold">({{ $rasioRisiko }}%)</span></p>
                 </div>
             </div>
-            <a href="{{ route('sarpras.aset.index', ['kondisi' => 'rusak_ringan']) }}" class="mt-4 inline-flex items-center gap-2 text-xs font-bold text-rose-600 hover:underline">
+            <a href="{{ route('sarpras.aset.index', ['kondisi' => 'rusak']) }}" class="mt-4 inline-flex items-center gap-2 text-xs font-bold text-rose-600 hover:underline">
                 <i data-lucide="arrow-right" class="w-4 h-4"></i> Cek aset rusak
             </a>
         </section>
@@ -360,7 +360,7 @@
                 <a href="{{ route('sarpras.pengadaan.create') }}" class="p-4 rounded-2xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition"><i data-lucide="shopping-cart" class="w-5 h-5 text-violet-600"></i><span class="block text-sm font-bold mt-3 text-slate-700 dark:text-slate-200">Ajukan Pengadaan</span></a>
             @endcan
             @can('sarpras.denah.kelola')
-                <a href="{{ route('sarpras.denah.create') }}" class="p-4 rounded-2xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition"><i data-lucide="map-plus" class="w-5 h-5 text-emerald-600"></i><span class="block text-sm font-bold mt-3 text-slate-700 dark:text-slate-200">Kelola Denah</span></a>
+                <a href="{{ route('sarpras.denah.index') }}" class="p-4 rounded-2xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition"><i data-lucide="map-plus" class="w-5 h-5 text-emerald-600"></i><span class="block text-sm font-bold mt-3 text-slate-700 dark:text-slate-200">Kelola Denah</span></a>
             @endcan
             @can('sarpras.perbaikan.kelola')
                 <a href="{{ route('sarpras.perbaikan.create') }}" class="p-4 rounded-2xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition"><i data-lucide="wrench" class="w-5 h-5 text-amber-600"></i><span class="block text-sm font-bold mt-3 text-slate-700 dark:text-slate-200">Buat Perbaikan</span></a>

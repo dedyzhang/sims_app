@@ -14,6 +14,7 @@ use App\Sarpras\Models\Pengadaan;
 use App\Sarpras\Support\Rupiah;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
 
 class DashboardController extends Controller
@@ -79,8 +80,6 @@ class DashboardController extends Controller
             'nilaiBukuRp' => Rupiah::format($nilaiBuku),
             'kerusakanTerbuka' => $kerusakanTerbuka,
             'kerusakanDarurat' => (int) $kerusakanTerbukaRekap->whereIn('urgensi', ['tinggi', 'darurat'])->sum('jml'),
-            'persetujuanMenunggu' => $peminjamanMenunggu + $pengadaanPending,
-            'peminjamanMenunggu' => $peminjamanMenunggu,
             'bookingMenunggu' => 0,
             'pengadaanPending' => $pengadaanPending,
             'perbaikanBerjalan' => $perbaikanBerjalan,
@@ -98,7 +97,8 @@ class DashboardController extends Controller
                     'url' => route('sarpras.kerusakan.index', ['status' => 'dilaporkan']),
                 ],
                 [
-                    'label' => 'Peminjaman menunggu approval',
+                    'label' => 'Peminjaman lama menunggu persetujuan',
+                    'note' => 'Pengajuan baru langsung tercatat jika tersedia.',
                     'count' => $peminjamanMenunggu,
                     'icon' => 'clipboard-check',
                     'tone' => 'blue',
@@ -116,7 +116,10 @@ class DashboardController extends Controller
                     'count' => $jadwalJatuhTempo,
                     'icon' => 'calendar-clock',
                     'tone' => 'emerald',
-                    'url' => route('sarpras.perbaikan.index'),
+                    // Halaman jadwal khusus pengelola; staf lain diarahkan ke perbaikan agar tidak 403.
+                    'url' => Gate::allows('sarpras.jadwal.kelola')
+                        ? route('sarpras.jadwal.index', ['filter' => 'jatuh_tempo'])
+                        : route('sarpras.perbaikan.index'),
                 ],
             ],
             'asetPerluTindakan' => $asetPerluTindakan,

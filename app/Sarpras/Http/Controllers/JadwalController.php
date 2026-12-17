@@ -7,16 +7,20 @@ use App\Sarpras\Http\Requests\JadwalRequest;
 use App\Sarpras\Models\Aset;
 use App\Sarpras\Models\JadwalPemeliharaan;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class JadwalController extends Controller
 {
-    public function index(): View
+    public function index(Request $request): View
     {
+        $jatuhTempo = $request->query('filter') === 'jatuh_tempo';
         $jadwal = JadwalPemeliharaan::with('aset:id,kode,nama')
+            ->when($jatuhTempo, fn ($query) => $query->where('aktif', true)
+                ->whereDate('tgl_berikutnya', '<=', today()))
             ->orderBy('tgl_berikutnya')->get();
 
-        return view('sarpras.jadwal.index', compact('jadwal'));
+        return view('sarpras.jadwal.index', compact('jadwal', 'jatuhTempo'));
     }
 
     public function create(): View

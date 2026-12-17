@@ -532,7 +532,7 @@
     <div x-show="open" x-cloak class="fixed inset-0 z-[9990] grid place-items-center p-4 bg-slate-900/50" @click.self="open=false">
         <div class="card w-full max-w-md p-5" @click.stop>
             <h3 class="font-bold mb-1">Periksa Ketersediaan Ruangan</h3>
-            <p class="text-xs text-slate-500 dark:text-slate-400 mb-3">Sistem langsung membaca tanggal dan jam. Jika sudah ada pemakaian, ruangan ditolak otomatis.</p>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mb-3">Booking dibuka pukul 06.00 waktu sekolah, untuk hari ini, sampai akhir jam pelajaran terakhir sesuai jadwal. Selama ruangan kosong, slot langsung tercatat tanpa persetujuan.</p>
             <form method="POST" action="{{ route('sarpras.peminjaman.ruangan.store') }}" class="space-y-3">
                 @csrf
                 <select name="ruangan_id" x-model="form.ruangan_id" required class="form-input text-sm w-full">
@@ -542,10 +542,24 @@
                     @endforeach
                 </select>
                 <input name="keperluan" required class="form-input text-sm w-full" placeholder="Keperluan">
-                <input type="date" name="tanggal" value="{{ now()->addDay()->format('Y-m-d') }}" required class="form-input text-sm w-full">
+                <label class="block text-xs">Tanggal pemakaian
+                    <input type="date" name="tanggal" value="{{ now()->toDateString() }}" min="{{ now()->toDateString() }}" max="{{ now()->toDateString() }}" required class="form-input text-sm w-full">
+                </label>
+                @php
+                    // Rentang booking hari ini: 06:00 s.d. akhir jam pelajaran terakhir (jadwal).
+                    // Default: jam sekarang dibulatkan ke 15 menit berikut, durasi 1 jam, tak lewat batas.
+                    $bukaBooking = now()->setTime(6, 0);
+                    $mulaiDefault = $batasBooking ? now()->max($bukaBooking)->ceilMinutes(15)->min($batasBooking) : null;
+                    $selesaiDefault = $mulaiDefault?->copy()->addHour()->min($batasBooking);
+                @endphp
+                @if ($batasBooking && now()->lt($batasBooking))
+                    <p class="text-xs font-semibold text-slate-600">Jam booking hari ini: 06:00 – {{ $batasBooking->format('H:i') }} (akhir jam pelajaran).</p>
+                @else
+                    <p class="text-xs font-semibold text-red-600">{{ $batasBooking ? 'Jam pelajaran hari ini sudah selesai, booking ruangan ditutup.' : 'Hari ini tidak ada jadwal pelajaran, jadi booking ruangan ditutup.' }}</p>
+                @endif
                 <div class="grid grid-cols-2 gap-2">
-                    <input type="time" name="jam_mulai" value="08:00" required class="form-input text-sm">
-                    <input type="time" name="jam_selesai" value="10:00" required class="form-input text-sm">
+                    <input type="time" name="jam_mulai" value="{{ $mulaiDefault?->format('H:i') }}" min="06:00" max="{{ $batasBooking?->format('H:i') }}" required class="form-input text-sm">
+                    <input type="time" name="jam_selesai" value="{{ $selesaiDefault?->format('H:i') }}" min="06:00" max="{{ $batasBooking?->format('H:i') }}" required class="form-input text-sm">
                 </div>
                 <div class="flex gap-2"><button type="button" @click="open=false" class="flex-1 py-2 rounded-xl border">Batal</button><button class="flex-1 py-2 rounded-xl bg-primary text-white font-bold">Periksa & Ajukan</button></div>
             </form>

@@ -7,6 +7,9 @@
 
 @section('sarpras_actions')
     @can('sarpras.denah.kelola')
+        <a href="{{ route('sarpras.denah.editor') }}" class="sarpras-google-btn-ghost px-5 py-2.5 text-xs sm:text-sm">
+            <i data-lucide="pencil-ruler" class="w-4 h-4"></i> Gambar Denah
+        </a>
         <a href="{{ route('sarpras.denah.create') }}" class="sarpras-google-btn-primary px-5 py-2.5 text-xs sm:text-sm">
             <i data-lucide="plus" class="w-4 h-4"></i> Denah Baru
         </a>
