@@ -561,7 +561,7 @@
                     <input type="time" name="jam_mulai" value="{{ $mulaiDefault?->format('H:i') }}" min="06:00" max="{{ $batasBooking?->format('H:i') }}" required class="form-input text-sm">
                     <input type="time" name="jam_selesai" value="{{ $selesaiDefault?->format('H:i') }}" min="06:00" max="{{ $batasBooking?->format('H:i') }}" required class="form-input text-sm">
                 </div>
-                <div class="flex gap-2"><button type="button" @click="open=false" class="flex-1 py-2 rounded-xl border">Batal</button><button class="flex-1 py-2 rounded-xl bg-primary text-white font-bold">Periksa & Ajukan</button></div>
+                <div class="flex gap-2"><button type="button" @click="open=false" class="flex-1 py-2 rounded-xl border">Batal</button><button @disabled(! ($batasBooking && now()->lt($batasBooking))) class="flex-1 py-2 rounded-xl bg-primary text-white font-bold disabled:opacity-50 disabled:cursor-not-allowed">Periksa & Ajukan</button></div>
             </form>
         </div>
     </div>

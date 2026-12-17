@@ -115,9 +115,10 @@ class DenahController extends Controller
                 $lintasHari = ! $p->mulai->isSameDay($p->selesai);
                 $format = $lintasHari ? 'd/m H:i' : 'H:i';
                 $status = match (true) {
-                    $p->status === 'diajukan' => 'menunggu',
-                    $p->mulai <= $now && $p->selesai > $now => 'dipinjam',
+                    // Slot yang sudah selesai selalu "lewat", termasuk pengajuan lama yang tak pernah diproses.
                     $p->selesai <= $now => 'lewat',
+                    $p->status === 'diajukan' => 'menunggu',
+                    $p->mulai <= $now => 'dipinjam',
                     default => 'dijadwalkan',
                 };
 

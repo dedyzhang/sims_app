@@ -124,6 +124,9 @@ class SarprasBookingTest extends TestCase
         // Setelah jam pelajaran terakhir selesai, booking hari itu tutup.
         $this->travelTo(Carbon::parse('2026-07-01 13:30'));
         $this->post('/sarpras/peminjaman-ruangan', $quick('13:30', '14:00', 'Sore'))->assertSessionHas('gagal');
+        $this->get('/sarpras/peminjaman?tab=ruangan')->assertOk()
+            ->assertSee('Jam pelajaran hari ini sudah selesai, booking ruangan ditutup.')
+            ->assertSee('disabled class="flex-1 py-2 rounded-xl bg-primary', false);
         // Hari tanpa jam pelajaran (Minggu) tidak bisa booking.
         $this->travelTo(Carbon::parse('2026-07-05 08:00'));
         $this->post('/sarpras/peminjaman-ruangan', $quick('09:00', '10:00', 'Minggu', '2026-07-05'))

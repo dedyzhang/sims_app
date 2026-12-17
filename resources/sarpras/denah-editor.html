@@ -33,10 +33,10 @@ function paint(target,editing){target.replaceChildren();svg(target,'rect',{width
   const nested=svg(target,'svg',{x:b.x+3,y:b.y,width:b.w-6,height:b.h,overflow:'hidden','pointer-events':'none'});const font=Math.min(19,Math.max(12,b.w/10));
   const common={'text-anchor':'middle','font-family':'Arial',fill:teksWarna(fill),'font-weight':700};
   if(b.code&&b.h>=48) svg(nested,'text',{...common,x:(b.w-6)/2,y:b.h/2-5,'font-size':12},b.code);
-  svg(nested,'text',{...common,x:(b.w-6)/2,y:b.h/2+((b.h>=48&&b.code)?16:5),'font-size':font},b.h<48&&b.code?b.code+' '+b.name:b.name);
+  svg(nested,'text',b.zone==='gedung'?{...common,'text-anchor':'start',x:12,y:24,'font-size':font}:{...common,x:(b.w-6)/2,y:b.h/2+((b.h>=48&&b.code)?16:5),'font-size':font},b.h<48&&b.code?b.code+' '+b.name:b.name);
   const room=editing?rooms.get(b.roomId):null;
   if(room){svg(target,'rect',{x:b.x+2,y:b.y+2,width:Math.max(0,b.w-4),height:5,fill:colors[room.status]||'#475569','pointer-events':'none'});
-   if(b.w>=130&&b.h>=71){const session=room.slots.find(s=>s.label==='Sedang dipinjam')||room.slots.find(s=>s.label!=='Slot telah lewat');const caption=session?session.jam:room.label;svg(nested,'text',{...common,x:(b.w-6)/2,y:b.h-6,'font-size':10,fill:colors[room.status]||'#475569'},caption);}}
+   if(b.w>=130&&b.h>=71){const session=room.slots.find(s=>s.label==='Sedang dipinjam')||room.slots.find(s=>s.label!=='Slot telah lewat');const caption=session?session.jam:room.label;const tone=colors[room.status]||'#475569';svg(nested,'rect',{x:4,y:b.h-24,width:Math.max(0,b.w-14),height:16,rx:4,fill:tone,'pointer-events':'none'});svg(nested,'text',{...common,x:(b.w-6)/2,y:b.h-12,'font-size':10,'font-weight':700,fill:'#ffffff'},caption);}}
   if(chosen) svg(target,'rect',{x:b.x+b.w-19,y:b.y+b.h-19,width:19,height:19,fill:'#155ec0',stroke:'#fff','data-index':i,'data-resize':1});
  });
  if(editing&&!doc.blocks.length)svg(target,'text',{x:500,y:348,'text-anchor':'middle',fill:'#52667b','font-family':'Arial','font-size':23},'Tambahkan blok pertama');

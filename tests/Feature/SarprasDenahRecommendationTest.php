@@ -15,6 +15,19 @@ class SarprasDenahRecommendationTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_pengajuan_lama_yang_jamnya_sudah_lewat_tidak_dilabeli_menunggu(): void
+    {
+        $this->travelTo(now()->setDate(2026, 12, 17)->setTime(18, 40));
+        $user = User::create(['username' => 'lewat_denah_dummy', 'password' => Hash::make('dummy-only'), 'access' => 'superadmin']);
+        $denah = Denah::create(['nama' => 'Lantai Lewat']);
+        $ruang = DenahRuangan::create(['denah_id' => $denah->id, 'kode' => 'R-LEWAT', 'nama' => 'Ruang Lewat', 'status' => 'tersedia']);
+        Peminjaman::create(['kode' => 'LEWAT-1', 'peminjam_id' => $user->uuid, 'ruangan_id' => $ruang->id, 'keperluan' => 'Dummy', 'status' => 'diajukan', 'mulai' => '2026-12-17 16:32:00', 'selesai' => '2026-12-17 16:52:00', 'tgl_pinjam' => '2026-12-17', 'tgl_kembali_rencana' => '2026-12-17']);
+
+        $this->actingAs($user)->getJson(route('sarpras.denah.editor.data', $denah))->assertOk()
+            ->assertJsonPath('ruangan.0.status', 'tersedia')
+            ->assertJsonPath('ruangan.0.slots.0.label', 'Slot telah lewat');
+    }
+
     public function test_mode_status_mendahulukan_merah_untuk_kerusakan_dan_membedakan_pemeliharaan(): void
     {
         $this->travelTo(now()->setDate(2026, 12, 17)->setTime(9, 0));
