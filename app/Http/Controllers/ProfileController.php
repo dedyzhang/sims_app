@@ -136,6 +136,19 @@ class ProfileController extends Controller
         return back()->with('success', 'Tampilan berhasil diperbarui.');
     }
 
+    public function updateDashboardTheme(Request $request)
+    {
+        $data = $request->validate(['dashboard_theme' => 'required|in:windows11,macos,fluent,macos-minimal,bento']);
+        $user = $request->user();
+        $preference = $user->preference()->firstOrNew(['user_uuid' => $user->uuid]);
+        if (! $preference->exists) {
+            $preference->fill(UserPreference::defaults());
+        }
+        $preference->fill($data)->save();
+
+        return response()->json(['success' => true, 'dashboard_theme' => $preference->dashboard_theme]);
+    }
+
     public function setStyle(Request $request)
     {
         $request->validate(['ui_style' => 'required|in:soft,corporate']);

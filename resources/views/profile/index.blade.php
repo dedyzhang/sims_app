@@ -108,6 +108,11 @@
         </div>
     </div>
 
+    <details class="card p-5 text-slate-700 dark:text-slate-200" id="lisensi-ikon">
+        <summary class="cursor-pointer font-bold">Lisensi Pihak Ketiga</summary>
+        @include('profile.icon-licenses')
+    </details>
+
     {{-- Privasi & data: wajib mudah ditemukan di dalam aplikasi (Google Play User Data / Account Deletion). --}}
     <div class="card p-5">
         <h3 class="text-sm font-bold text-slate-700 dark:text-slate-200 flex items-center gap-2 mb-3">

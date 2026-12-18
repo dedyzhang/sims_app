@@ -144,6 +144,35 @@
     }
     const api = window.SimsAppearance = { setTheme, applyWallpaper, preparePhoto, settings, defaults, storage, savedWallpaper: null, loadError: '' };
     window.setDashboardTheme = setTheme;
+    window.dashboardThemePicker = () => ({
+        enabled, saved: body.dataset.savedUiTheme, pending: '', message: '', error: '',
+        async choose(theme) {
+            if (!this.enabled || this.pending || !themes.includes(theme)) return;
+            if (theme === this.saved && theme === body.dataset.uiTheme) return;
+            this.pending = theme;
+            this.error = '';
+            this.message = '';
+            try {
+                const response = await fetch(this.$root.dataset.saveUrl, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json', Accept: 'application/json',
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content },
+                    body: JSON.stringify({ dashboard_theme: theme }),
+                });
+                const result = await response.json();
+                if (!response.ok || result.success !== true || result.dashboard_theme !== theme) throw new Error();
+                body.dataset.savedUiTheme = theme;
+                this.saved = theme;
+                setTheme(theme, false);
+                this.message = 'Tema tersimpan di akun.';
+            } catch (_) {
+                // Jangan mengganti tema aktif sebelum server mengakui pilihan.
+                this.error = 'Tema belum tersimpan. Coba lagi.';
+            } finally {
+                this.pending = '';
+            }
+        },
+    });
     api.ready = (async () => {
         if (!enabled) return;
         let theme = body.dataset.uiTheme;

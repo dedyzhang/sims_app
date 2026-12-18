@@ -24,11 +24,11 @@ class ProfilePreferenceTest extends TestCase
 
         $this->actingAs($user)->get(route('profile.preference'))
             ->assertOk()
-            ->assertSee('Awan Biru')
-            ->assertSee('Senja Pesisir')
-            ->assertSee('Samudera Malam')
-            ->assertSee('Hutan Asri')
-            ->assertSee('Kopi Karamel');
+            ->assertSee('Kelas Cerah')
+            ->assertSee('Ruang Kreatif')
+            ->assertSee('Studio Fokus')
+            ->assertSee('Taman Literasi')
+            ->assertSee('Perpustakaan Hangat');
 
         $response = $this->actingAs($user)->putJson(route('profile.preference.update'), [
             'primary_color' => '#2563eb',
@@ -56,6 +56,27 @@ class ProfilePreferenceTest extends TestCase
             'dashboard_theme' => $theme,
         ]);
     }
+    public function test_dashboard_saves_only_its_theme_for_the_signed_in_account(): void
+    {
+        $user = User::create(['username' => 'tema_dashboard', 'password' => Hash::make('dummy'), 'access' => 'superadmin']);
+        $other = User::create(['username' => 'tema_lain', 'password' => Hash::make('dummy'), 'access' => 'superadmin']);
+        $user->preference()->create(['dashboard_theme' => 'windows11', 'theme_mode' => 'dark', 'primary_color' => '#123456']);
+        $other->preference()->create(['dashboard_theme' => 'fluent']);
+
+        $this->actingAs($user)->get(route('dashboard'))->assertOk()->assertSee('data-saved-ui-theme="windows11"', false);
+        $this->patchJson('/profile/tampilan', ['dashboard_theme' => 'bento', 'theme_mode' => 'light', 'user_uuid' => $other->uuid])
+            ->assertOk()->assertJsonPath('dashboard_theme', 'bento');
+        $this->actingAs($user->fresh())->get(route('dashboard'))->assertOk()->assertSee('data-saved-ui-theme="bento"', false)->assertSee('Tema ruang belajar')
+            ->assertSee('<option value="windows11">Kelas Cerah</option>', false)
+            ->assertSee('<option value="macos">Ruang Kreatif</option>', false)
+            ->assertSee('<option value="fluent">Studio Fokus</option>', false)
+            ->assertSee('<option value="macos-minimal">Taman Literasi</option>', false)
+            ->assertSee('<option value="bento">Perpustakaan Hangat</option>', false);
+        $this->assertDatabaseHas('user_preferences', ['user_uuid' => $user->uuid, 'dashboard_theme' => 'bento', 'theme_mode' => 'dark', 'primary_color' => '#123456']);
+        $this->assertDatabaseHas('user_preferences', ['user_uuid' => $other->uuid, 'dashboard_theme' => 'fluent']);
+        $this->patchJson('/profile/tampilan', ['dashboard_theme' => 'unknown'])->assertUnprocessable()->assertJsonValidationErrors('dashboard_theme');
+    }
+
     public static function dashboardThemes(): array
     {
         return array_map(fn ($theme) => [$theme], ['windows11', 'macos', 'fluent', 'macos-minimal', 'bento']);
