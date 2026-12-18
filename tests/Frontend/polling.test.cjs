@@ -61,7 +61,26 @@ test('admin inbox keeps one Firebase listener or one keyed polling fallback', ()
     assert.doesNotMatch(chatbotAdminInbox, /setInterval\s*\(/);
 });
 
-test('footer ticker stops its keyed timer and hides itself once the server reports Mode Ujian', () => {
-    const block = layout.slice(layout.indexOf('const updateTickerStats'), layout.indexOf("window.simsPollInterval(updateTickerStats"));
-    assert.match(block, /if \(data\.mode_ujian\) \{[\s\S]*?clearInterval\(window\.simsPollTimers\.get\('footer-ticker'\)\);[\s\S]*?window\.simsPollTimers\.delete\('footer-ticker'\);[\s\S]*?style\.display = 'none';[\s\S]*?return;/);
+test('footer ticker stops on exam mode or expired session, with or without simsStopPoll', async () => {
+    const code = layout.slice(layout.indexOf('const stopTickerPolling'), layout.indexOf('window.simsPollInterval(updateTickerStats'))
+        .replace("{{ route('dashboard.ticker-stats') }}", '/dashboard/ticker-stats');
+    for (const helper of [true, false]) {
+        for (const data of [{ mode_ujian: true }, { stopped: true }, { auth: false }, {}]) {
+            const ticker = { dataset: {}, style: {} };
+            const timers = new Map([['footer-ticker', 17], ['other', 31]]);
+            const cleared = [];
+            const window = { simsPollTimers: timers };
+            if (helper) window.simsStopPoll = key => { cleared.push(timers.get(key)); timers.delete(key); };
+            await vm.runInNewContext(code + '\nupdateTickerStats()', {
+                window, document: { querySelector: () => ticker }, tickerValues: [],
+                clearInterval: id => cleared.push(id),
+                fetch: async () => ({ status: 200, ok: true, json: async () => data }),
+            });
+            const stop = Object.keys(data).length > 0;
+            assert.deepEqual(cleared, stop ? [17] : []);
+            assert.equal(timers.has('footer-ticker'), !stop);
+            assert.equal(timers.get('other'), 31);
+            assert.equal(ticker.style.display, stop ? 'none' : undefined);
+        }
+    }
 });
