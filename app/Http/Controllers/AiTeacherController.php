@@ -82,8 +82,10 @@ class AiTeacherController extends Controller
             ->where('user_uuid', auth()->id())
             ->latest()
             ->limit(100)
-            ->get(['uuid', 'type', 'type_label', 'title', 'created_at'])
-            ->map(fn (AiTeacherHistory $history) => $this->historySummary($history))
+            ->get(['uuid', 'type', 'type_label', 'title', 'created_at', 'metadata->scope as ocr_scope'])
+            ->map(fn (AiTeacherHistory $history) => $this->historySummary($history) + (
+                $history->type === 'ocr_scan' ? ['metadata' => ['scope' => $history->ocr_scope]] : []
+            ))
             ->values();
 
         $user = auth()->user();

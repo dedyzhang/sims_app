@@ -95,6 +95,28 @@ class AiTeacherExternalGeminiTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('/nama\s+sintetis/i', $r->json('prompt'));
     }
 
+    public function test_teacher_panel_keeps_ocr_scope_without_loading_details(): void
+    {
+        $guru = $this->guru();
+        $scan = AiTeacherHistory::create([
+            'user_uuid' => $guru->uuid, 'type' => 'ocr_scan', 'type_label' => 'Scan',
+            'title' => 'Buku', 'answer' => 'ISI_SCAN_DUMMY', 'excerpt' => 'ISI_SCAN_DUMMY',
+            'metadata' => ['scope' => 'learning', 'prompt' => 'PROMPT_SCAN_DUMMY'],
+        ]);
+
+        $queries = [];
+        \Illuminate\Support\Facades\DB::listen(function ($query) use (&$queries) {
+            if (str_contains($query->sql, 'ai_teacher_histories')) {
+                $queries[] = $query->sql;
+            }
+        });
+        $response = $this->actingAs($guru)->get(route('ai.teacher.index'))->assertOk()
+            ->assertDontSee('ISI_SCAN_DUMMY')->assertDontSee('PROMPT_SCAN_DUMMY');
+        $this->assertCount(2, $queries);
+        $item = $response->viewData('histories')->firstWhere('uuid', $scan->uuid);
+        $this->assertSame(['scope' => 'learning'], $item['metadata'] ?? null);
+    }
+
     public function test_teacher_panel_defers_history_answers_and_keeps_older_tp_atp_sources(): void
     {
         $guru = $this->guru();

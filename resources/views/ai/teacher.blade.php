@@ -3945,6 +3945,7 @@
                 this.geminiError = '';
                 this.geminiMessages.push({ role: 'user', text: message });
                 this.geminiInput = '';
+                this.historyOpenSeq++;
                 this.geminiLoading = true;
                 this.$nextTick(() => {
                     window.lucide && lucide.createIcons();
@@ -4024,6 +4025,7 @@
                 const answer = (this.externalPaste || '').trim();
                 if (!answer || this.applyingExternal) return;
                 const tool = this.externalTool || this.tab || 'quiz';
+                this.historyOpenSeq++;
                 this.applyingExternal = true;
                 this.error = '';
                 try {
@@ -4797,6 +4799,7 @@
                     this.ocr[scope].error = 'Tambah foto tajam dulu, atau potret ulang yang buram.';
                     return false;
                 }
+                this.historyOpenSeq++;
                 this.ocr.loading = true;
                 this.ocr[scope].error = '';
                 let ok = false;
@@ -4955,6 +4958,7 @@
                     this.error = 'Simpan API key Gemini terlebih dahulu.';
                     return;
                 }
+                this.historyOpenSeq++;
                 const seq = ++this.generateSeq;
                 this.loading = true;
                 this.materialProcessing = false;
@@ -5067,6 +5071,7 @@
             async submitExternal(tool) {
                 if (tool === 'blueprint' && !this.canSubmitBlueprint()) return;
                 if (this.loading) return;
+                this.historyOpenSeq++;
                 const feedbackName = tool === 'feedback' ? this.feedback.nama : '';
                 this.loading = true;
                 this.result = '';
@@ -5841,6 +5846,7 @@
                 this.saveProsemCalendar();
             },
             async submitProsemProta() {
+                this.historyOpenSeq++;
                 this.error = '';
                 this.loading = true;
                 this.result = '';
