@@ -430,7 +430,7 @@ class P3Controller extends Controller
     public function selfShow(Request $request)
     {
         $u = auth()->user();
-        $siswa = $u->siswa ?: Orangtua::where('id_login', $u->uuid)->first()?->siswa;
+        $siswa = $u->siswa ?: $u->loadMissing('orangtuaUtama.siswa')->orangtuaUtama?->siswa;
         abort_unless($siswa, 404);
         $totals = $this->totalsFor($siswa->uuid);
         [$sort, $dir] = \App\Support\TableSort::resolve($request, ['tanggal', 'jenis', 'deskripsi', 'poin'], 'tanggal', 'desc');

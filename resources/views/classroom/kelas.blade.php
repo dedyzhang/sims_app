@@ -82,7 +82,7 @@
                 </div>
 
                 {{-- Subject Name --}}
-                <h3 class="font-extrabold text-white text-base leading-snug tracking-wide line-clamp-3 mt-3 z-10 drop-shadow-sm">
+                <h3 class="font-extrabold text-white text-base leading-snug tracking-wide break-words mt-3 z-10 drop-shadow-sm">
                     {{ $ng->pelajaran?->nama }}
                 </h3>
             </div>
@@ -98,7 +98,7 @@
                     {{-- Teacher Name --}}
                     <div class="min-w-0">
                         <p class="text-[10px] text-slate-400 font-semibold uppercase tracking-wider">Guru Pengampu</p>
-                        <p class="text-xs font-semibold text-slate-700 dark:text-slate-300 truncate mt-0.5" title="{{ $ng->guru?->nama ?? 'Belum ada guru' }}">
+                        <p class="text-xs font-semibold text-slate-700 dark:text-slate-300 break-words mt-0.5">
                             {{ $ng->guru?->nama ?? 'Belum ada guru' }}
                         </p>
                     </div>

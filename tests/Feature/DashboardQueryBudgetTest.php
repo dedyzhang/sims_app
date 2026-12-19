@@ -71,6 +71,38 @@ class DashboardQueryBudgetTest extends TestCase
         }
     }
 
+    public function test_disabled_piket_does_not_offer_a_dead_link_to_scheduled_teacher(): void
+    {
+        $this->travelTo(now()->setDate(2026, 12, 14)->setTime(9, 0));
+        Setting::set('wajib_daftar_wajah', '0');
+        Setting::set('fitur_piket_aktif', '0');
+        $user = $this->account('guru');
+        $guru = Guru::create(['nama' => 'Guru Demo', 'id_login' => $user->uuid, 'nik' => 'PIKET01']);
+        \App\Models\JadwalPiket::create(['id_guru' => $guru->uuid, 'hari' => 1]);
+        $this->startLog();
+        $this->actingAs($user)->get(route('dashboard'))->assertOk()->assertDontSee('Kelola Ketidakhadiran');
+        $this->assertSame(0, $this->reads('jadwal_piket'));
+    }
+
+    public function test_parent_self_pages_read_parent_link_once(): void
+    {
+        Setting::set('jenis_aturan', 'poin');
+        Setting::set(\App\Support\ModulAktif::settingKey('disiplin'), '1');
+        $parent = $this->account('orangtua');
+        $kelas = Kelas::create(['tingkat' => 8, 'kelas' => 'D']);
+        $child = Siswa::create(['id_login' => $this->account('siswa')->uuid, 'id_kelas' => $kelas->uuid,
+            'nama' => 'Anak Demo', 'nis' => '90002', 'jk' => 'P']);
+        Orangtua::create(['id_login' => $parent->uuid, 'id_siswa' => $child->uuid]);
+        foreach (['nilai.self', 'poin.self', 'p3.self'] as $route) {
+            if ($route === 'p3.self') {
+                Setting::set('jenis_aturan', 'p3');
+            }
+            $this->startLog();
+            $this->actingAs($parent->fresh())->get(route($route))->assertOk()->assertSee('Anak Demo');
+            $this->assertSame(1, $this->reads('orangtua'), $route);
+        }
+    }
+
     public function test_parent_lookup_and_settings_are_not_repeated(): void
     {
         $user = $this->account('orangtua');

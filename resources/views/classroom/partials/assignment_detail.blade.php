@@ -1,6 +1,6 @@
 <div x-data="filePreviewModal()">
 {{-- Detail tugas (header + instruksi + lampiran). Var: $assignment, $canManage --}}
-<div class="flex items-start gap-3">
+<div class="flex flex-wrap items-start gap-3">
     <div class="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0" style="background:color-mix(in srgb, var(--cp) 14%, transparent)"><i data-lucide="clipboard-list" class="w-6 h-6" style="color:var(--cp)"></i></div>
     <div class="min-w-0 flex-1">
         <div class="flex items-center gap-2 flex-wrap">
@@ -8,13 +8,13 @@
             @if($assignment->status==='draft')<span class="text-[11px] px-2 py-0.5 rounded bg-amber-100 text-amber-700">Draf</span>@endif
             @if($assignment->is_locked)<span class="text-[11px] px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 flex items-center gap-1 font-semibold"><i data-lucide="lock" class="w-3.5 h-3.5"></i> Terkunci</span>@endif
             @if($canManage && $assignment->hide_scores)<span class="text-[11px] px-2 py-0.5 rounded bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 flex items-center gap-1 font-semibold"><i data-lucide="eye-off" class="w-3.5 h-3.5"></i> Nilai Rahasia</span>@endif
-            <h1 class="text-xl font-bold text-slate-800 dark:text-slate-100">{{ $assignment->title }}</h1>
+            <h1 class="min-w-0 text-xl font-bold text-slate-800 dark:text-slate-100 break-words">{{ $assignment->title }}</h1>
         </div>
         <p class="text-xs text-slate-400 mt-1">Nilai maks {{ $assignment->max_score }}@if($assignment->due_at) &middot; Batas {{ $assignment->due_at->locale('id')->translatedFormat('d M Y H:i') }}@endif @if($assignment->allow_late) &middot; boleh terlambat @endif</p>
     </div>
     @php $canMonitor = $canManage || auth()->user()->can('monitor', $classroom); @endphp
     @if($canMonitor)
-    <div class="flex items-center gap-1 flex-shrink-0">
+    <div class="w-full sm:w-auto flex flex-wrap items-center gap-1">
         <a href="{{ route('classroom.assignment.grading', [$assignment, 'class' => $classroom->uuid]) }}" class="text-xs font-semibold px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-600 hover:border-primary whitespace-nowrap">Penilaian</a>
         @if($canManage)
         @if($assignment->status==='draft')<button type="button" @click.prevent.stop="fetch('{{ route('classroom.assignment.publish', $assignment) }}', {method: 'POST', headers: {'X-CSRF-TOKEN': '{{ csrf_token() }}'}}).then(()=>window.location.reload())" class="p-1.5 rounded-lg border border-slate-200 dark:border-slate-600 text-emerald-500 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-900/30" title="Terbitkan Tugas"><i data-lucide="send" class="w-4 h-4"></i></button>@endif

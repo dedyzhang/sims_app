@@ -1,6 +1,6 @@
 <div class="card p-5 h-full">
-    <div class="flex items-center justify-between mb-4">
-        <h3 class="font-bold text-slate-700 dark:text-slate-100 flex items-center gap-2"><i data-lucide="calendar-check" class="w-4 h-4 text-primary"></i> Absensi {{ auth()->user()->access === 'orangtua' ? $siswa->nama : 'Saya' }}</h3>
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <h3 class="min-w-0 font-bold text-slate-700 dark:text-slate-100 flex items-center gap-2"><i data-lucide="calendar-check" class="w-4 h-4 shrink-0 text-primary" aria-hidden="true"></i><span class="min-w-0 [overflow-wrap:anywhere]">Absensi {{ auth()->user()->access === 'orangtua' ? $siswa->nama : 'Saya' }}</span></h3>
         @if($streakHadir >= 2)
         <span class="badge bg-orange-100 dark:bg-orange-900 text-orange-600 dark:text-orange-300 font-semibold flex items-center gap-1"><i data-lucide="flame" class="w-3 h-3"></i> {{ $streakHadir }} hari</span>
         @endif
@@ -45,29 +45,41 @@
     @endphp
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
         {{-- Kalender mini bulan berjalan --}}
-        <div>
-            <p class="text-xs text-slate-400 font-semibold mb-2 capitalize">{{ now()->locale('id')->isoFormat('MMMM Y') }}</p>
+        <div x-data="{ day: null, detail: 'Pilih tanggal untuk melihat status absensi.' }">
+            <p class="text-xs text-slate-500 dark:text-slate-400 font-semibold mb-2 capitalize" id="siswa-absensi-bulan">{{ now()->locale('id')->isoFormat('MMMM Y') }}</p>
             <div class="max-w-[260px]">
-                <div class="grid grid-cols-7 gap-1 mb-1">
+                <div class="grid grid-cols-7 gap-1 mb-1" aria-hidden="true">
                     @foreach(['S', 'S', 'R', 'K', 'J', 'S', 'M'] as $h)
                     <div class="text-center text-[9px] font-bold text-slate-300 dark:text-slate-500">{{ $h }}</div>
                     @endforeach
                 </div>
-                <div class="grid grid-cols-7 gap-1">
+                <div class="grid grid-cols-7 gap-1" role="group" aria-labelledby="siswa-absensi-bulan">
                     @for($i = 0; $i < $offsetAwal; $i++)
                     <div></div>
                     @endfor
-                    @php $warnaKal = ['hadir' => 'bg-emerald-500', 'izin' => 'bg-amber-500', 'sakit' => 'bg-blue-500', 'alpa' => 'bg-rose-500']; @endphp
+                    @php $warnaKal = ['hadir' => 'bg-emerald-700', 'izin' => 'bg-amber-700', 'sakit' => 'bg-blue-700', 'alpa' => 'bg-rose-700']; @endphp
                     @foreach($kalenderBulan as $d)
-                    <div class="aspect-square rounded-md grid place-items-center text-[10px] font-semibold
-                        {{ $d['status'] ? $warnaKal[$d['status']] . ' text-white' : ($d['isFuture'] ? 'text-slate-300 dark:text-slate-600' : ($d['isWeekend'] ? 'bg-slate-50 dark:bg-slate-800/50 text-slate-300 dark:text-slate-600' : 'bg-slate-100 dark:bg-slate-700/60 text-slate-400')) }}
-                        {{ $d['isToday'] ? 'ring-2 ring-primary ring-offset-1 dark:ring-offset-slate-900' : '' }}"
-                        title="{{ $d['tanggal']->isoFormat('D MMMM') }}{{ $d['status'] ? ' - ' . (\App\Models\Absensi::STATUS[$d['status']] ?? '') : '' }}">
+                    @php
+                        $tanggal = $d['tanggal']->copy()->locale('id');
+                        $statusTanggal = \App\Models\Absensi::STATUS[$d['status']] ?? match (true) {
+                            $d['isFuture'] => 'Tanggal mendatang',
+                            $d['isWeekend'] => 'Akhir pekan, belum ada catatan',
+                            default => 'Belum ada catatan',
+                        };
+                        $detailTanggal = $tanggal->isoFormat('dddd, D MMMM Y').': '.$statusTanggal;
+                    @endphp
+                    <button type="button" class="aspect-square rounded-md grid place-items-center text-xs font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary aria-pressed:ring-2 aria-pressed:ring-primary aria-pressed:ring-offset-1 dark:ring-offset-slate-900
+                        {{ isset($warnaKal[$d['status']]) ? $warnaKal[$d['status']] . ' text-white' : 'bg-slate-100 dark:bg-slate-700/60 text-slate-700 dark:text-slate-200' }}
+                        {{ $d['isToday'] ? 'underline underline-offset-2' : '' }}"
+                        aria-label="{{ $detailTanggal }}" @if($d['isToday']) aria-current="date" @endif
+                        aria-pressed="false" :aria-pressed="day === {{ $tanggal->day }}"
+                        @click="day = {{ $tanggal->day }}; detail = $el.getAttribute('aria-label')">
                         {{ $d['tanggal']->day }}
-                    </div>
+                    </button>
                     @endforeach
                 </div>
             </div>
+            <p class="mt-2 text-xs text-slate-600 dark:text-slate-300" role="status" x-text="detail">Pilih tanggal untuk melihat status absensi.</p>
         </div>
 
         {{-- Pie chart distribusi kehadiran bulan ini --}}

@@ -594,7 +594,7 @@
         'tendik', 'bendahara' => auth()->user()->guru ? ['guru_presensi'] : [],
         default => [],
     };
-    if (auth()->user()->guru && \App\Models\JadwalPiket::isPiketAktif(auth()->user()->guru->uuid)) {
+    if ($piketAktif) {
         array_unshift($allBlocks, 'piket_guru_tidak_hadir');
     }
     foreach (['guru_agenda' => 'agenda', 'guru_presensi' => 'absensi'] as $widget => $module) {

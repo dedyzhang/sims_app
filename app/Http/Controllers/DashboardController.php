@@ -93,11 +93,10 @@ class DashboardController extends Controller
 
         // ── Data Piket (Bila user adalah guru piket hari ini) ──
         $piketGuruTidakHadir = collect();
-        if (
-            ModulAktif::aktif('piket')
+        $piketAktif = ModulAktif::aktif('piket')
             && $user->guru
-            && \App\Models\JadwalPiket::isPiketAktif($user->guru->uuid)
-        ) {
+            && \App\Models\JadwalPiket::isPiketAktif($user->guru->uuid);
+        if ($piketAktif) {
             $tanggalPiket = now()->toDateString();
             $this->piketSync->syncHariIni($tanggalPiket);
 
@@ -112,7 +111,7 @@ class DashboardController extends Controller
             ->get();
         }
 
-        return view('dashboard', compact('user', 'semester', 'pref', 'stats', 'sosmed', 'siswaWidget', 'sarpras', 'aiQuotaUsage', 'piketGuruTidakHadir', 'rowsPresensiHariIni', 'totalGuru', 'kelasStats'));
+        return view('dashboard', compact('user', 'semester', 'pref', 'stats', 'sosmed', 'siswaWidget', 'sarpras', 'aiQuotaUsage', 'piketAktif', 'piketGuruTidakHadir', 'rowsPresensiHariIni', 'totalGuru', 'kelasStats'));
     }
 
     /** Data widget dashboard khusus siswa: jadwal hari ini, poin/P3, absensi, podium sekolah. */

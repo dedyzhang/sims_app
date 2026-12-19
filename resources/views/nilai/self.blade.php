@@ -4,7 +4,7 @@
 @section('content')
 <div class="max-w-4xl mx-auto space-y-5">
     <div>
-        <h1 class="page-title">Nilai {{ auth()->user()->access === 'orangtua' ? $siswa->nama : 'Saya' }}</h1>
+        <h1 class="page-title [overflow-wrap:anywhere]">Nilai {{ auth()->user()->access === 'orangtua' ? $siswa->nama : 'Saya' }}</h1>
         <p class="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
             Kelas {{ $siswa->kelas ? $siswa->kelas->tingkat . $siswa->kelas->kelas : '-' }} &bull; NIS {{ $siswa->nis }}
             @if($semester) &bull; Semester {{ $semester->semester }} / {{ $semester->tahun }} @endif
@@ -25,8 +25,8 @@
                 <div class="flex items-center gap-3 min-w-0">
                     <span class="w-10 h-10 rounded-xl bg-primary/10 text-primary grid place-items-center flex-shrink-0"><i data-lucide="book-open" class="w-5 h-5"></i></span>
                     <div class="min-w-0">
-                        <p class="font-bold text-slate-700 dark:text-slate-200 truncate">{{ $ngajar->pelajaran?->nama }}</p>
-                        <p class="text-xs text-slate-400 truncate">{{ $ngajar->guru?->nama ?? '-' }}</p>
+                        <p class="font-bold text-slate-700 dark:text-slate-200 [overflow-wrap:anywhere]">{{ $ngajar->pelajaran?->nama }}</p>
+                        <p class="text-xs text-slate-400 [overflow-wrap:anywhere]">{{ $ngajar->guru?->nama ?? '-' }}</p>
                     </div>
                 </div>
                 <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform flex-shrink-0" :class="{ 'rotate-180': open }"></i>
@@ -35,9 +35,9 @@
             <div x-show="open" x-collapse x-cloak class="border-t border-slate-100 dark:border-slate-700 p-4 space-y-3">
                 @forelse($m['materi'] as $materi)
                 <div class="rounded-xl border border-slate-200 dark:border-slate-700 p-3 bg-slate-50/50 dark:bg-slate-800/20">
-                    <p class="text-xs font-bold text-slate-600 dark:text-slate-300 mb-2 truncate flex items-center gap-1.5">
+                    <p class="text-xs font-bold text-slate-600 dark:text-slate-300 mb-2 flex items-start gap-1.5">
                         <i data-lucide="bookmark" class="w-3.5 h-3.5 text-primary flex-shrink-0"></i>
-                        {{ $materi->nama }}
+                        <span class="min-w-0 [overflow-wrap:anywhere]">{{ $materi->nama }}</span>
                     </p>
                     <div class="space-y-1">
                         <div class="flex items-center justify-between gap-3 text-xs py-1.5 px-3 rounded-lg bg-primary/5 border border-primary/10">
@@ -45,7 +45,7 @@
                         </div>
                         @forelse($materi->tujuan as $tp)
                         <div class="flex items-center justify-between gap-3 text-xs py-1.5 px-3 rounded-lg bg-white dark:bg-slate-800/60">
-                            <span class="text-slate-600 dark:text-slate-300">{{ $tp->tupe }}</span>
+                            <span class="min-w-0 text-slate-600 dark:text-slate-300 [overflow-wrap:anywhere]">{{ $tp->tupe }}</span>
                             <span class="font-bold text-slate-700 dark:text-slate-200 flex-shrink-0">{{ $m['fmtRows']->get($tp->uuid)?->nilai ?? '-' }}</span>
                         </div>
                         @empty

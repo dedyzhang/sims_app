@@ -39,7 +39,7 @@ class UjianAdminCrudTest extends TestCase
         return [$user, $guru];
     }
 
-    private function buatUjian(User $pembuat, array $idKelas = null): Ujian
+    private function buatUjian(User $pembuat, ?array $idKelas = null): Ujian
     {
         $ujian = Ujian::create([
             'id_pelajaran' => $this->pelajaran->uuid, 'created_by' => $pembuat->uuid,

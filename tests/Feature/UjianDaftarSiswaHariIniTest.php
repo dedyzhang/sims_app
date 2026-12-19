@@ -112,6 +112,29 @@ class UjianDaftarSiswaHariIniTest extends TestCase
             ->assertDontSee('Ujian Senin');
     }
 
+    public function test_judul_panjang_tetap_utuh_dengan_aksi_mulai_lanjutkan_dan_lihat_hasil(): void
+    {
+        $titles = [str_repeat('JudulMulai', 12), str_repeat('JudulLanjut', 12), str_repeat('JudulHasil', 12)];
+        [$ready, $ongoing, $finished] = array_map(fn ($title) => $this->buatUjian($title, null, false), $titles);
+        $attempt = function (UjianKelas $exam, string $status): UjianAttempt {
+            return UjianAttempt::create([
+                'id_ujian_kelas' => $exam->uuid, 'id_siswa' => $this->siswaUser->uuid,
+                'urutan_soal' => [], 'urutan_opsi' => [], 'status' => $status,
+            ]);
+        };
+        $attempt($ongoing, UjianAttempt::STATUS_IN_PROGRESS);
+        $submitted = $attempt($finished, UjianAttempt::STATUS_SUBMITTED);
+
+        $this->actingAs($this->siswaUser)->get(route('ujian.siswa.index'))
+            ->assertOk()
+            ->assertSeeText($titles)
+            ->assertSeeText(['Mulai', 'Lanjutkan', 'Lihat Hasil'])
+            ->assertSee('href="' . e(route('ujian.siswa.gate', $ready->ujian)) . '"', false)
+            ->assertSee('href="' . e(route('ujian.siswa.gate', $ongoing->ujian)) . '"', false)
+            ->assertSee('href="' . e(route('ujian.siswa.hasil', [$finished->ujian, $submitted])) . '"', false)
+            ->assertDontSee('href="' . e(route('ujian.siswa.gate', $finished->ujian)) . '"', false);
+    }
+
     public function test_tak_ada_ujian_hari_ini_tampilkan_pesan(): void
     {
         $this->buatUjian('Ujian Minggu Lalu', now()->subWeek()->toDateString());

@@ -1,17 +1,20 @@
 @extends('layouts.app')
 @section('title', $assignment->title)
 
-@php $me = auth()->user(); @endphp
+@php
+    $me = auth()->user();
+    $backUrl = route('classroom.show', ['classroom' => $classroom, 'tab' => 'tugas']);
+@endphp
 
 @section('content')
-<div class="max-w-3xl mx-auto space-y-4">
+<div class="max-w-3xl mx-auto space-y-4 break-words">
     <nav class="text-xs text-slate-400 flex items-center gap-1 flex-wrap">
-        <a href="{{ route('classroom.show', $classroom) }}" class="hover:text-primary">{{ $classroom->title }}</a>
+        <a href="{{ $backUrl }}" class="min-w-0 hover:text-primary">{{ $classroom->title }}</a>
         <span>/</span><span>Latihan &amp; Tugas</span>
     </nav>
 
     @unless($kioskMode)
-    <a href="{{ route('classroom.show', $classroom) }}" class="inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-primary"><i data-lucide="arrow-left" class="w-4 h-4"></i> Kembali ke kelas</a>
+    <a href="{{ $backUrl }}" class="inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-primary"><i data-lucide="arrow-left" class="w-4 h-4"></i> Kembali ke kelas</a>
     @endunless
 
     @if(session('success'))
@@ -27,7 +30,7 @@
 
     @elseif($kioskMode)
     {{-- Siswa: mode layar penuh terkunci (instruksi + pengumpulan) --}}
-    <x-lock-kiosk :exit-url="route('classroom.assignment.lockexit', $assignment)" :back-url="route('classroom.show', $classroom)">
+    <x-lock-kiosk :exit-url="route('classroom.assignment.lockexit', $assignment)" :back-url="$backUrl">
         @include('classroom.partials.assignment_detail', ['assignment' => $assignment, 'canManage' => false])
         <div class="mt-4">@include('classroom.partials.assignment_submission', ['assignment' => $assignment, 'mySubmission' => $mySubmission])</div>
     </x-lock-kiosk>

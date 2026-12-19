@@ -4,7 +4,9 @@
             <h3 class="font-bold text-slate-700 dark:text-slate-100 flex items-center gap-2"><i data-lucide="shield-check" class="w-4 h-4 text-primary"></i> {{ $jenisAturan === 'poin' ? 'Poin Kedisiplinan' : 'P3 Kedisiplinan' }}</h3>
             <p class="text-xs text-slate-400 mt-0.5">{{ $jenisAturan === 'poin' ? 'Basis 100, dikurangi tiap pelanggaran' : 'Pelanggaran, Prestasi & Partisipasi' }}</p>
         </div>
+        @if(\App\Support\ModulAktif::aktif('disiplin'))
         <a href="{{ route($jenisAturan === 'poin' ? 'poin.self' : 'p3.self') }}" class="text-xs font-semibold text-primary hover:underline flex items-center gap-1 flex-shrink-0">Lihat Detail <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i></a>
+        @endif
     </div>
 
     <div class="mt-4 flex-1 flex flex-col">
@@ -19,7 +21,10 @@
                 $sisa >= 50  => 'Perhatikan sikapmu, jangan sampai poin terus berkurang.',
                 default      => 'Segera perbaiki sikap — bicarakan dengan wali kelas jika perlu.',
             };
-            $recent = array_reverse(array_slice($poin['ledger'], -3));
+            // Batasi tanggal, bukan jumlah kegiatan, agar catatan di hari yang sama tetap utuh.
+            $recent = collect(array_reverse($poin['ledger']))
+                ->groupBy(fn ($entry) => $entry['row']->tanggal->toDateString())
+                ->take(3);
         @endphp
         <div class="flex items-center gap-5">
             <div class="relative w-24 h-24 flex-shrink-0">
@@ -47,18 +52,31 @@
             <p class="text-xs font-semibold text-slate-400 mb-2.5">Riwayat Terbaru</p>
             @if(count($recent))
             <div class="space-y-2">
-                @foreach($recent as $l)
-                @php $naik = $l['delta'] > 0; @endphp
-                <div class="flex items-center gap-3 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50">
-                    <span class="w-7 h-7 rounded-lg grid place-items-center flex-shrink-0 {{ $naik ? 'bg-emerald-100 dark:bg-emerald-900 text-emerald-600 dark:text-emerald-300' : 'bg-rose-100 dark:bg-rose-900 text-rose-600 dark:text-rose-300' }}">
-                        <i data-lucide="{{ $naik ? 'plus' : 'minus' }}" class="w-3.5 h-3.5"></i>
-                    </span>
-                    <div class="flex-1 min-w-0">
-                        <p class="text-xs font-semibold text-slate-700 dark:text-slate-200 truncate">{{ $l['row']->aturan?->aturan ?? '-' }}</p>
-                        <p class="text-[10px] text-slate-400">{{ $l['row']->tanggal->isoFormat('D MMM Y') }}</p>
-                    </div>
-                    <span class="text-xs font-bold flex-shrink-0 {{ $naik ? 'text-emerald-600' : 'text-rose-600' }}">{{ $naik ? '+' : '' }}{{ $l['delta'] }}</span>
-                </div>
+                @foreach($recent as $hari)
+                @php
+                    $tambah = $hari->where('delta', '>', 0)->sum('delta');
+                    $kurang = $hari->where('delta', '<', 0)->sum('delta');
+                @endphp
+                <details class="group rounded-xl bg-slate-50 dark:bg-slate-800/50">
+                    <summary class="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-xl p-2.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
+                        <span class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-1 text-xs">
+                            <time datetime="{{ $hari->first()['row']->tanggal->toDateString() }}" class="font-semibold text-slate-700 dark:text-slate-200">{{ $hari->first()['row']->tanggal->copy()->locale('id')->translatedFormat('j M Y') }}</time>
+                            <span class="text-slate-600 dark:text-slate-400">{{ $hari->count() }} kegiatan</span>
+                            @if($tambah > 0)<span class="font-bold text-emerald-700 dark:text-emerald-300">+{{ $tambah }}</span>@endif
+                            @if($kurang < 0)<span class="font-bold text-rose-700 dark:text-rose-300">{{ $kurang }}</span>@endif
+                            @if($tambah === 0 && $kurang === 0)<span class="font-semibold text-slate-600 dark:text-slate-400">0 poin</span>@endif
+                        </span>
+                        <i data-lucide="chevron-down" class="h-4 w-4 shrink-0 text-slate-500 group-open:rotate-180" aria-hidden="true"></i>
+                    </summary>
+                    <ul class="divide-y divide-slate-200 border-t border-slate-200 px-2.5 dark:divide-slate-700 dark:border-slate-700">
+                        @foreach($hari as $entry)
+                            <li class="flex items-start gap-2 py-2.5 text-xs">
+                                <span class="min-w-0 flex-1 font-semibold text-slate-700 dark:text-slate-200 [overflow-wrap:anywhere]">{{ $entry['row']->aturan?->aturan ?? '-' }}</span>
+                                <span class="shrink-0 font-bold {{ $entry['delta'] > 0 ? 'text-emerald-700 dark:text-emerald-300' : ($entry['delta'] < 0 ? 'text-rose-700 dark:text-rose-300' : 'text-slate-600 dark:text-slate-400') }}">{{ $entry['delta'] > 0 ? '+' : '' }}{{ $entry['delta'] }}</span>
+                            </li>
+                        @endforeach
+                    </ul>
+                </details>
                 @endforeach
             </div>
             @else
@@ -72,12 +90,12 @@
         @php
             $p3Meta = ['prestasi' => ['Prestasi', 'emerald', 'award'], 'partisipasi' => ['Partisipasi', 'blue', 'handshake'], 'pelanggaran' => ['Pelanggaran', 'rose', 'triangle-alert']];
         @endphp
-        <div class="grid grid-cols-3 gap-3">
+        <div class="grid grid-cols-3 gap-1.5 sm:gap-3">
             @foreach($p3Meta as $key => [$label, $w, $icon])
-            <div class="text-center p-3 rounded-xl bg-{{ $w }}-50 dark:bg-{{ $w }}-900/20">
+            <div class="min-w-0 text-center px-1 py-3 sm:px-3 rounded-xl bg-{{ $w }}-50 dark:bg-{{ $w }}-900/20">
                 <i data-lucide="{{ $icon }}" class="w-4 h-4 mx-auto text-{{ $w }}-600 dark:text-{{ $w }}-300 mb-1"></i>
                 <p class="text-xl font-extrabold text-{{ $w }}-600 dark:text-{{ $w }}-300">{{ $poin[$key] }}</p>
-                <p class="text-[11px] text-slate-400">{{ $label }}</p>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 [overflow-wrap:anywhere]">{{ $label }}</p>
             </div>
             @endforeach
         </div>

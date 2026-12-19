@@ -2,9 +2,9 @@
 @section('title', $material->title)
 
 @section('content')
-<div class="max-w-3xl mx-auto space-y-4">
+<div class="max-w-3xl mx-auto space-y-4 break-words">
     <nav class="text-xs text-slate-400 flex items-center gap-1 flex-wrap">
-        <a href="{{ route('classroom.show', $classroom) }}" class="hover:text-primary">{{ $classroom->title }}</a>
+        <a href="{{ route('classroom.show', $classroom) }}" class="min-w-0 hover:text-primary">{{ $classroom->title }}</a>
         <span>/</span><span>Materi</span>
     </nav>
 

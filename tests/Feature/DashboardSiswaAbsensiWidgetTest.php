@@ -40,6 +40,41 @@ class DashboardSiswaAbsensiWidgetTest extends TestCase
         return $m->invoke($ctrl, $siswa);
     }
 
+    public function test_kalender_bulan_berjalan_merender_tanggal_sebagai_tombol_berlabel_status(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-08-19 09:00:00'));
+
+        $kelas = Kelas::create(['tingkat' => 7, 'kelas' => 'A']);
+        $user = User::create(['username' => 'siswa_kalender_widget', 'password' => Hash::make('x'), 'access' => 'siswa']);
+        $siswa = Siswa::create([
+            'id_login' => $user->uuid, 'id_kelas' => $kelas->uuid,
+            'nama' => 'Siswa Demo Kalender', 'nis' => 'DW-002', 'jk' => 'L',
+        ]);
+        foreach (['2026-08-17' => 'hadir', '2026-08-19' => 'izin', '2026-07-31' => 'alpa'] as $tanggal => $status) {
+            Absensi::create(['id_siswa' => $siswa->uuid, 'id_kelas' => $kelas->uuid, 'tanggal' => $tanggal, 'status' => $status]);
+        }
+
+        $this->actingAs($user);
+        $widget = $this->widget($siswa);
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        try {
+            $html = view('dashboard.blocks.siswa_absensi', $widget)->render();
+            $this->assertSame([], DB::getQueryLog());
+        } finally {
+            DB::disableQueryLog();
+        }
+
+        preg_match_all('/<button type="button"[^>]*aria-label="([^"]+)"[^>]*>/', $html, $buttons);
+        $this->assertCount(31, $buttons[1]);
+        $this->assertContains('Senin, 17 Agustus 2026: Hadir', $buttons[1]);
+        $this->assertContains('Selasa, 18 Agustus 2026: Belum ada catatan', $buttons[1]);
+        $this->assertContains('Kamis, 20 Agustus 2026: Tanggal mendatang', $buttons[1]);
+        $this->assertMatchesRegularExpression('/aria-label="Rabu, 19 Agustus 2026: Izin"\s+aria-current="date"/', $html);
+        $this->assertStringNotContainsString('31 Juli 2026', $html);
+        $this->assertStringContainsString('role="status"', $html);
+    }
+
     public function test_rekap_bulan_dan_streak_benar_dan_query_absensi_tak_dobel(): void
     {
         // Bekukan "hari ini" ke Rabu 2026-08-19 (weekday) supaya streak deterministik.

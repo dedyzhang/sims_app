@@ -20,11 +20,11 @@
 }
 </style>
 @endpush
-{{-- Hero dashboard utama: Google education theme + tata letak widget --}}
+{{-- Hero dashboard utama: identitas sekolah dan data inti --}}
 <div class="card card-batik edu-hero relative overflow-hidden p-5 sm:p-6 mb-6">
     <div class="google-accent-bar" aria-hidden="true"></div>
     <div class="edu-hero-grid" aria-hidden="true"></div>
-    <div class="relative z-10 grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+    <div class="relative z-10 min-w-0">
         <div class="min-w-0 pt-1">
             <div class="mb-4 flex flex-wrap items-center gap-2">
                 <span class="google-chip">
@@ -41,6 +41,13 @@
                     Semester {{ $semester->semester }} / {{ $semester->tahun }}
                 </span>
                 @endif
+                <span class="google-chip" title="Data Inti">
+                    <i data-lucide="layers-3" class="w-4 h-4" aria-hidden="true"></i>
+                    {{ number_format($totalSiswa) }} siswa, {{ number_format($totalGuru) }} guru
+                </span>
+                <button type="button" x-cloak x-show="hidden.length || collapsed.length" :disabled="saving" @click="reset()" class="google-chip">
+                    Pulihkan tampilan awal
+                </button>
             </div>
 
             <div class="sims-welcome">
@@ -54,45 +61,6 @@
                 <img class="campus-scene" src="{{ asset('images/sims-dashboard-banner.webp') }}" alt="" width="1620" height="540" fetchpriority="high">
             </div>
 
-            @if($access === 'orangtua' && $siswaWidget)
-            <div class="mt-4 inline-flex max-w-full items-center gap-2 rounded-2xl bg-blue-50 px-3 py-2 text-xs font-bold text-blue-700 ring-1 ring-blue-100 dark:bg-blue-500/10 dark:text-blue-200 dark:ring-blue-400/20">
-                <i data-lucide="user-round" class="w-4 h-4 flex-shrink-0"></i>
-                <span class="truncate">Memantau {{ $siswaWidget['siswa']->nama }} - Kelas {{ $siswaWidget['siswa']->kelas ? $siswaWidget['siswa']->kelas->tingkat . $siswaWidget['siswa']->kelas->kelas : '-' }}</span>
-            </div>
-            @endif
-        </div>
-
-        <div class="google-side-panel">
-            <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
-                <div class="google-info-card">
-                    <span class="google-icon-box" style="background:#ffcf33;color:#142e65"><i data-lucide="layers-3" class="w-4 h-4"></i></span>
-                    <div class="min-w-0">
-                        <p class="text-[10px] font-bold uppercase text-slate-400">Data Inti</p>
-                        <p class="truncate text-xs font-extrabold text-slate-700 dark:text-slate-100">{{ number_format($totalSiswa) }} siswa, {{ number_format($totalGuru) }} guru</p>
-                    </div>
-                </div>
-            <div class="rounded-2xl bg-white px-4 py-3 text-slate-800 shadow-sm ring-1 ring-slate-200 dark:bg-slate-950/70 dark:text-white dark:ring-slate-700">
-                <div class="flex items-center justify-between gap-3">
-                    <div>
-                        <p class="text-[10px] font-bold uppercase text-slate-400">Kontrol Dashboard</p>
-                        <p class="text-sm font-extrabold">Atur Widget</p>
-                    </div>
-                    <div class="flex items-center gap-2">
-                        <button type="button" x-show="editing" x-cloak @click="reset()"
-                                class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-700 transition hover:bg-slate-200 dark:bg-white/10 dark:text-white dark:hover:bg-white/20" title="Reset tata letak">
-                            <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
-                        </button>
-                        <button type="button" @click="toggle()"
-                                class="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-3 py-2 text-xs font-extrabold text-white transition hover:bg-blue-700">
-                            <i data-lucide="layout-dashboard" class="w-4 h-4" x-show="!editing"></i>
-                            <i data-lucide="check" class="w-4 h-4" x-show="editing" x-cloak></i>
-                            <span x-text="editing ? 'Selesai' : 'Tata Letak'"></span>
-                        </button>
-                    </div>
-                </div>
-                <p class="mt-2 text-xs leading-relaxed text-slate-500 dark:text-slate-400" x-show="editing" x-cloak>Seret, ciutkan, atau sembunyikan kartu sesuai alur kerja harian.</p>
-            </div>
-            </div>
         </div>
     </div>
 </div>
