@@ -104,7 +104,7 @@
               </div>
             @endif
             @include('classroom.partials.upload', ['label' => 'Tambah Lampiran (gambar/PDF)'])
-            <div class="flex justify-end gap-2 pt-2">
+            <div class="flex flex-wrap justify-end gap-2 pt-2">
                 <button type="submit" name="submit_action" value="draft" class="px-5 py-2.5 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition">Simpan Draf</button>
                 <button type="submit" name="submit_action" value="submit" class="px-6 py-2.5 rounded-xl text-sm font-bold text-white transition hover:opacity-90 shadow" style="background:var(--cp)">Kumpulkan Tugas</button>
             </div>

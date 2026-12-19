@@ -9,7 +9,9 @@ use App\Sarpras\Models\DenahRuangan;
 use App\Sarpras\Models\KategoriAset;
 use App\Sarpras\Models\SarprasModel;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use Tests\TestCase;
 
 class SarprasAsetTest extends TestCase
@@ -96,5 +98,42 @@ class SarprasAsetTest extends TestCase
         ]);
 
         $response->assertSessionHasErrors(['kode']);
+    }
+
+    public function test_ekspor_excel_mengikuti_filter_inventaris_dan_ringkasan_tetap_mencakup_semua_aset(): void
+    {
+        $this->actingAs($this->userSarpras());
+        $kategori = KategoriAset::create(['kode' => 'KAT-UJI', 'nama' => 'Kategori uji']);
+        foreach ([
+            ['PRO-01', 'Proyektor A', 'rusak_ringan', $kategori->id],
+            ['PRO-02', 'Proyektor B', 'rusak_berat', $kategori->id],
+            ['PRO-03', 'Proyektor C', 'baik', $kategori->id],
+            ['PRO-04', 'Proyektor D', 'rusak_berat', null],
+            ['MEJA-01', 'Meja uji', 'rusak_ringan', $kategori->id],
+        ] as [$kode, $nama, $kondisi, $kategoriId]) {
+            Aset::create(['kode' => $kode, 'nama' => $nama, 'kondisi' => $kondisi, 'kategori_id' => $kategoriId, 'nilai_perolehan' => 100]);
+        }
+
+        $filters = ['q' => 'Proyektor', 'kategori_id' => $kategori->id, 'kondisi' => 'rusak'];
+        $url = route('sarpras.laporan.aset.excel', $filters);
+        $queries = [];
+        DB::listen(function ($query) use (&$queries) {
+            $queries[] = strtolower($query->sql);
+        });
+        $this->get(route('sarpras.aset.index', $filters))->assertOk()
+            ->assertViewHas('aset', fn ($aset) => $aset->pluck('kode')->sort()->values()->all() === ['PRO-01', 'PRO-02'])
+            ->assertViewHas('totalAset', 5)
+            ->assertViewHas('totalNilai', 500)
+            ->assertSee('href="'.e($url).'"', false);
+        $hitunganGlobal = array_filter($queries, fn ($sql) => str_contains($sql, 'count(*) as aggregate') && str_contains($sql, 'sarpras_aset'));
+        $this->assertLessThanOrEqual(1, count($hitunganGlobal)); // Ticker dapat menghitung saat cache dingin.
+
+        foreach ([$url => ['PRO-01', 'PRO-02'], route('sarpras.laporan.aset.excel') => ['MEJA-01', 'PRO-01', 'PRO-02', 'PRO-03', 'PRO-04']] as $exportUrl => $expected) {
+            $response = $this->get($exportUrl)->assertOk();
+            $buku = IOFactory::load($response->baseResponse->getFile()->getPathname());
+            $baris = $buku->getActiveSheet()->toArray();
+            $this->assertSame($expected, array_column(array_slice($baris, 1), 0));
+            $buku->disconnectWorksheets();
+        }
     }
 }

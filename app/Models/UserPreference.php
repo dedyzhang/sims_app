@@ -9,6 +9,15 @@ class UserPreference extends Model
 {
     use HasFactory;
 
+    /** Kunci tetap sama dengan preferensi tersimpan, wallpaper, dan ikon. */
+    public const DASHBOARD_THEME_LABELS = [
+        'windows11' => 'Kelas Cerah',
+        'macos' => 'Ruang Kreatif',
+        'fluent' => 'Studio Fokus',
+        'macos-minimal' => 'Taman Literasi',
+        'bento' => 'Perpustakaan Hangat',
+    ];
+
     protected $fillable = [
         'user_uuid', 'primary_color', 'secondary_color', 'accent_color',
         'sidebar_style', 'sidebar_bg', 'sidebar_text',

@@ -8,23 +8,25 @@
     <div class="relative overflow-hidden rounded-2xl shadow-lg" style="background:linear-gradient(120deg,var(--cp),var(--cps) 55%,var(--ca))">
         <div class="absolute -right-8 -top-8 w-32 h-32 rounded-full bg-white/10"></div>
         <div class="absolute right-24 -bottom-10 w-28 h-28 rounded-full bg-white/10"></div>
-        <a href="{{ route('profile.edit') }}" class="absolute top-4 right-4 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/20 hover:bg-white/30 text-white text-xs font-semibold transition backdrop-blur">
-            <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit Profil
-        </a>
-        <div class="relative z-10 px-6 py-7 flex items-center gap-4">
-            @php $profFace = $user->siswa?->face_photo_url ?? $user->guru?->face_photo_url; @endphp
-            <div class="w-20 h-20 rounded-2xl grid place-items-center text-3xl font-black flex-shrink-0 bg-white shadow-lg overflow-hidden {{ $profFace ? 'cursor-zoom-in' : '' }}" style="color:var(--cp)" @if($profFace) @click="avatarZoom=true" title="Lihat foto profil" @endif>
-                @if($profFace)<img src="{{ $profFace }}" class="w-full h-full object-cover" alt="foto profil">@else{{ strtoupper(substr($user->guru?->nama ?? $user->siswa?->nama ?? $user->username, 0, 1)) }}@endif
-            </div>
-            <div>
-                <h2 class="text-2xl font-bold text-white drop-shadow-sm">
-                    {{ $user->guru?->nama ?? $user->siswa?->nama ?? $user->username }}
-                </h2>
-                <div class="flex items-center gap-2 mt-2">
-                    <span class="badge bg-white/25 text-white backdrop-blur capitalize">{{ $user->access }}</span>
-                    <span class="badge bg-white/20 text-white backdrop-blur font-mono">{{ '@'.$user->username }}</span>
+        <div class="relative z-10 px-4 sm:px-6 py-7 flex flex-wrap items-start gap-4">
+            <div class="w-full sm:w-auto sm:flex-1 flex items-center gap-4 min-w-0">
+                @php $profFace = $user->siswa?->face_photo_url ?? $user->guru?->face_photo_url; @endphp
+                <div class="w-20 h-20 rounded-2xl grid place-items-center text-3xl font-black flex-shrink-0 bg-white shadow-lg overflow-hidden {{ $profFace ? 'cursor-zoom-in' : '' }}" style="color:var(--cp)" @if($profFace) @click="avatarZoom=true" title="Lihat foto profil" @endif>
+                    @if($profFace)<img src="{{ $profFace }}" class="w-full h-full object-cover" alt="foto profil">@else{{ strtoupper(substr($user->guru?->nama ?? $user->siswa?->nama ?? $user->username, 0, 1)) }}@endif
+                </div>
+                <div class="min-w-0">
+                    <h2 class="text-2xl font-bold text-white drop-shadow-sm [overflow-wrap:anywhere]">
+                        {{ $user->guru?->nama ?? $user->siswa?->nama ?? $user->username }}
+                    </h2>
+                    <div class="flex flex-wrap items-center gap-2 mt-2">
+                        <span class="badge bg-white/25 text-white backdrop-blur capitalize">{{ $user->access }}</span>
+                        <span class="badge min-w-0 max-w-full [overflow-wrap:anywhere] bg-white/20 text-white backdrop-blur font-mono">{{ '@'.$user->username }}</span>
+                    </div>
                 </div>
             </div>
+            <a href="{{ route('profile.edit') }}" class="ml-auto shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/20 hover:bg-white/30 text-white text-xs font-semibold transition backdrop-blur">
+                <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit Profil
+            </a>
         </div>
     </div>
 
@@ -107,6 +109,11 @@
             @endif
         </div>
     </div>
+
+    <details class="card p-5 text-slate-700 dark:text-slate-200" id="lisensi-ikon">
+        <summary class="cursor-pointer font-bold">Lisensi Pihak Ketiga</summary>
+        @include('profile.icon-licenses')
+    </details>
 
     {{-- Privasi & data: wajib mudah ditemukan di dalam aplikasi (Google Play User Data / Account Deletion). --}}
     <div class="card p-5">

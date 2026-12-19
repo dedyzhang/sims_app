@@ -615,6 +615,23 @@
     <link rel="stylesheet" href="{{ asset('css/sims-appearance.css') }}?v={{ filemtime(public_path('css/sims-appearance.css')) }}">
     <link rel="stylesheet" href="{{ asset('css/theme-experiences.css') }}?v={{ filemtime(public_path('css/theme-experiences.css')) }}">
     <link rel="stylesheet" href="{{ asset('css/sims-net.css') }}?v={{ filemtime(public_path('css/sims-net.css')) }}">
+    <style>
+        .sidebar nav .menu-glyph { width:36px; height:36px; flex:none; color:var(--menu-ink, inherit); }
+        .sidebar nav :is(.nav-link,.nav-group):has(> .menu-glyph) { min-height:52px; padding-block:8px; padding-inline:9px; gap:10px; }
+        .sidebar nav :is(.nav-link,.nav-group) > span.truncate { white-space:normal; overflow-wrap:anywhere; min-width:0; line-height:1.3; }
+        .sidebar.is-mini nav .nav-link { padding-inline:0; gap:0; }
+        .sidebar:not(.is-mini) nav .nav-sublink .menu-glyph { width:24px; height:24px; }
+        .sidebar:not(.is-mini) nav .nav-sublink:has(> .menu-glyph) { min-height:44px; padding-inline:6px; gap:8px; }
+        body[data-ui-theme="macos"] .sidebar { --menu-ink:{{ $isSidebarDark ? '#ffb695' : '#a84124' }}; }
+        body[data-ui-theme="fluent"] .sidebar { --menu-ink:{{ $isSidebarDark ? '#80dafe' : '#135e99' }}; }
+        body[data-ui-theme="macos-minimal"] .sidebar { --menu-ink:{{ $isSidebarDark ? '#94e2b8' : '#206a48' }}; }
+        body[data-ui-theme="bento"] .sidebar { --menu-ink:{{ $isSidebarDark ? '#f9ca88' : '#79421e' }}; }
+        .dark body[data-ui-theme="macos"] .sidebar { --menu-ink:#ffb695; }
+        .dark body[data-ui-theme="fluent"] .sidebar { --menu-ink:#80dafe; }
+        .dark body[data-ui-theme="macos-minimal"] .sidebar { --menu-ink:#94e2b8; }
+        .dark body[data-ui-theme="bento"] .sidebar { --menu-ink:#f9ca88; }
+        .sidebar nav :is(.active,.has-active) .menu-glyph { color:inherit; }
+    </style>
 </head>
 <body @if($diAplikasiAndroid) data-sims-app="android" data-sims-peran="{{ $access }}" @endif data-ui-theme="{{ $pref->dashboard_theme ?? 'windows11' }}" data-saved-ui-theme="{{ $pref->dashboard_theme ?? 'windows11' }}"
       data-wallpaper-base="{{ asset('images/themes') }}" data-appearance-owner="{{ auth()->id() }}" data-appearance-enabled="{{ !$kioskChrome && auth()->check() && !(\App\Support\ModeUjian::aktif() && $access === 'siswa') ? '1' : '0' }}"
@@ -676,7 +693,17 @@
         </div>
 
         {{-- overflow-x-hidden: label panjang di "Baru dibuka" dulu melebarkan nav (273 > 250 px) sehingga sidebar bisa digeser ke samping di HP. --}}
-        <nav class="flex-1 overflow-y-auto overflow-x-hidden px-3 py-2 pb-6 space-y-0.5">
+        <nav class="flex-1 overflow-y-auto overflow-x-hidden px-3 py-2 pb-6 space-y-0.5"
+             data-icon-base="{{ parse_url(asset('images/sidebar'), PHP_URL_PATH) }}"
+             x-data="{
+                 iconTheme: document.body.dataset.uiTheme,
+                 iconBase: $el.dataset.iconBase,
+                 get iconSheet() {
+                     const theme = ['windows11','macos','fluent','macos-minimal','bento'].includes(this.iconTheme) ? this.iconTheme : 'windows11';
+                     return this.iconBase + '/' + theme + '.svg?v=1#';
+                 }
+             }"
+             @sims-theme-changed.window="iconTheme = document.body.dataset.uiTheme">
             @if(\App\Support\ModeUjian::aktif() && auth()->user()?->access === 'siswa')
                 <div class="px-2 py-4 space-y-2">
                     <div class="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
@@ -1018,9 +1045,7 @@
 
                 // ── Sarana & Prasarana ──
                 if ($modulOn('sarpras')) {
-                    $bolehKelolaSarpras = $isAdmin
-                        || auth()->user()?->canAccess('manage_sarpras')
-                        || auth()->user()?->can('sarpras.aset.kelola');
+                    $bolehKelolaSarpras = Gate::allows('sarpras.aset.kelola');
                     if ($bolehKelolaSarpras) {
                         $groups['sarpras'] = ['Sarana & Prasarana', 'building-2', [
                             ['sarpras.dashboard',        ['sarpras.dashboard'],                          'layout-dashboard', 'Dashboard'],
@@ -1030,7 +1055,7 @@
                             ['sarpras.kerusakan.index',  ['sarpras.kerusakan.*','sarpras.perbaikan.*','sarpras.jadwal.*'], 'wrench', 'Kerusakan & Perawatan'],
                             ['sarpras.laporan.index',    ['sarpras.laporan.*','sarpras.mutasi.*','sarpras.penghapusan.*','sarpras.pengadaan.*','sarpras.stok-opname.*'], 'file-bar-chart', 'Laporan & Administrasi'],
                         ]];
-                    } elseif (auth()->user()?->guru || in_array($access, ['kepala','kurikulum','kesiswaan','sekretaris','walikelas','guru','tendik','bendahara'], true)) {
+                    } elseif (Gate::allows('sarpras.dashboard.lihat')) {
                         $groups['sarpras'] = ['Sarana & Prasarana', 'building-2', [
                             ['sarpras.peminjaman.index', ['sarpras.peminjaman.*'],                       'hand-helping',     'Peminjaman'],
                             ['sarpras.kerusakan.index',  ['sarpras.kerusakan.*'],                        'triangle-alert',   'Lapor Kerusakan'],
@@ -1144,7 +1169,7 @@
                     ],
                     'sarpras' => [
                         'label' => 'Semua Sarpras',
-                        'core'  => ['sarpras.dashboard', 'sarpras.denah.index', 'sarpras.aset.index', 'sarpras.kerusakan.index'],
+                        'core'  => ['sarpras.dashboard', 'sarpras.denah.index', 'sarpras.aset.index', 'sarpras.kerusakan.index', 'sarpras.peminjaman.index'],
                     ],
                     'presensi' => [
                         'label' => 'Semua Absensi',
@@ -1292,8 +1317,8 @@
                 <i data-lucide="chevron-down" class="w-3 h-3 flex-shrink-0 transition-transform duration-200" :class="navSectionOpen.nav ? '' : '-rotate-90'"></i>
             </button>
             <div x-show="mini || navSectionOpen.nav" x-collapse>
-                <a href="{{ route('dashboard') }}" data-nav-route="dashboard" data-tip="Dashboard" class="nav-link flex items-center px-3 py-2.5 {{ request()->routeIs('dashboard') ? 'active' : '' }}" :class="mini ? 'justify-center' : 'gap-3'">
-                    <i data-lucide="layout-dashboard" class="nav-icon w-[18px] h-[18px] flex-shrink-0"></i>
+                <a href="{{ route('dashboard') }}" data-nav-route="dashboard" aria-label="Dashboard" data-tip="Dashboard" class="nav-link flex items-center px-3 py-2.5 {{ request()->routeIs('dashboard') ? 'active' : '' }}" :class="mini ? 'justify-center' : 'gap-3'">
+                    <svg data-menu-icon="layout-dashboard" class="menu-glyph" aria-hidden="true" focusable="false"><use :href="iconSheet + $el.parentElement.dataset.menuIcon"></use></svg>
                     <span x-show="!mini" class="text-sm truncate">Dashboard</span>
                 </a>
             </div>
@@ -1313,7 +1338,7 @@
                         <a :href="item.url" :data-nav-route="item.route" :data-tip="item.label"
                            class="nav-link flex items-center gap-2.5 px-3 py-2"
                            :class="isNavActive(item) ? 'active' : ''">
-                            <i :data-lucide="item.icon" class="nav-icon w-4 h-4 flex-shrink-0"></i>
+                            <svg :data-menu-icon="item.icon" class="menu-glyph" aria-hidden="true" focusable="false"><use :href="iconSheet + item.icon"></use></svg>
                             <span class="text-[13px] truncate flex-1" x-text="item.label"></span>
                             <button type="button" @click.prevent.stop="toggleNavFavorite(item.route)"
                                     class="nav-fav-btn is-fav" title="Hapus dari favorit">
@@ -1335,7 +1360,7 @@
                             <a :href="item.url" :data-nav-route="item.route" :data-tip="item.label"
                                class="nav-link flex-1 min-w-0 flex items-center gap-2.5 px-3 py-2"
                                :class="isNavActive(item) ? 'active' : ''">
-                                <i :data-lucide="item.icon" class="nav-icon w-4 h-4 flex-shrink-0"></i>
+                                <svg :data-menu-icon="item.icon" class="menu-glyph" aria-hidden="true" focusable="false"><use :href="iconSheet + item.icon"></use></svg>
                                 <span class="text-[13px] truncate" x-text="item.label"></span>
                             </a>
                             <button type="button" @click.stop.prevent="removeDockItem(item.route)" :title="'Hapus ' + item.label + ' dari daftar'" :aria-label="'Hapus ' + item.label + ' dari daftar'" class="hidden group-hover/recent:grid place-items-center w-6 h-6 mr-1 rounded text-slate-400 hover:text-rose-500 hover:bg-black/5 dark:hover:bg-white/10 transition">
@@ -1347,30 +1372,30 @@
                 </div>
             </div>
             @if($modulOn('kartu_pelajar') && auth()->user()?->siswa)
-            <a href="{{ route('kartu-pelajar.self') }}" data-tip="Kartu Pelajar" class="nav-link flex items-center px-3 py-2.5 {{ request()->routeIs('kartu-pelajar.self') ? 'active' : '' }}" :class="mini ? 'justify-center' : 'gap-3'">
-                <i data-lucide="id-card" class="nav-icon w-[18px] h-[18px] flex-shrink-0"></i>
+            <a href="{{ route('kartu-pelajar.self') }}" aria-label="Kartu Pelajar" data-tip="Kartu Pelajar" class="nav-link flex items-center px-3 py-2.5 {{ request()->routeIs('kartu-pelajar.self') ? 'active' : '' }}" :class="mini ? 'justify-center' : 'gap-3'">
+                <svg data-menu-icon="id-card" class="menu-glyph" aria-hidden="true" focusable="false"><use :href="iconSheet + $el.parentElement.dataset.menuIcon"></use></svg>
                 <span x-show="!mini" class="text-sm truncate">Kartu Pelajar</span>
             </a>
             @endif
             @if(auth()->user()?->guru)
-            <a href="{{ route('kartu-guru.self') }}" data-tip="Kartu ID" class="nav-link flex items-center px-3 py-2.5 {{ request()->routeIs('kartu-guru.self') ? 'active' : '' }}" :class="mini ? 'justify-center' : 'gap-3'">
-                <i data-lucide="contact-round" class="nav-icon w-[18px] h-[18px] flex-shrink-0"></i>
+            <a href="{{ route('kartu-guru.self') }}" aria-label="Kartu ID" data-tip="Kartu ID" class="nav-link flex items-center px-3 py-2.5 {{ request()->routeIs('kartu-guru.self') ? 'active' : '' }}" :class="mini ? 'justify-center' : 'gap-3'">
+                <svg data-menu-icon="contact-round" class="menu-glyph" aria-hidden="true" focusable="false"><use :href="iconSheet + $el.parentElement.dataset.menuIcon"></use></svg>
                 <span x-show="!mini" class="text-sm truncate">Kartu ID</span>
             </a>
             @endif
 
             @if($modulOn('forum'))
             @can('viewAny', App\Models\ForumTopic::class)
-            <a href="{{ route('forum.index') }}" data-tip="Forum Diskusi" class="nav-link flex items-center px-3 py-2.5 {{ request()->routeIs('forum.*') ? 'active' : '' }}" :class="mini ? 'justify-center' : 'gap-3'">
-                <i data-lucide="messages-square" class="nav-icon w-[18px] h-[18px] flex-shrink-0"></i>
+            <a href="{{ route('forum.index') }}" aria-label="Forum Diskusi" data-tip="Forum Diskusi" class="nav-link flex items-center px-3 py-2.5 {{ request()->routeIs('forum.*') ? 'active' : '' }}" :class="mini ? 'justify-center' : 'gap-3'">
+                <svg data-menu-icon="messages-square" class="menu-glyph" aria-hidden="true" focusable="false"><use :href="iconSheet + $el.parentElement.dataset.menuIcon"></use></svg>
                 <span x-show="!mini" class="text-sm truncate">Forum Diskusi</span>
             </a>
             @endcan
             @endif
 
             @if($modulOn('pengumuman'))
-            <a href="{{ route('pengumuman.index') }}" data-tip="Pengumuman" class="nav-link relative flex items-center px-3 py-2.5 {{ request()->routeIs('pengumuman.*') ? 'active' : '' }}" :class="mini ? 'justify-center' : 'gap-3'">
-                <i data-lucide="megaphone" class="nav-icon w-[18px] h-[18px] flex-shrink-0"></i>
+            <a href="{{ route('pengumuman.index') }}" aria-label="Pengumuman" data-tip="Pengumuman" class="nav-link relative flex items-center px-3 py-2.5 {{ request()->routeIs('pengumuman.*') ? 'active' : '' }}" :class="mini ? 'justify-center' : 'gap-3'">
+                <svg data-menu-icon="megaphone" class="menu-glyph" aria-hidden="true" focusable="false"><use :href="iconSheet + $el.parentElement.dataset.menuIcon"></use></svg>
                 <span x-show="!mini" class="text-sm truncate flex-1">Pengumuman</span>
                 <span x-show="pengumumanUnread > 0 && !mini" x-cloak x-text="pengumumanUnread > 99 ? '99+' : pengumumanUnread"
                       title="Pengumuman penting belum dibaca"
@@ -1388,8 +1413,8 @@
                  yang lahir di dalam cabang modul lalu dipakai di luarnya pernah membuat dashboard
                  crash saat modulnya dimatikan (lihat ModulAktifTest). --}}
             @if($modulOn('grup_chat') && $grupChatTampil)
-            <a href="{{ route('grup.index') }}" data-tip="Grup Chat" class="nav-link relative flex items-center px-3 py-2.5 {{ request()->routeIs('grup.*') ? 'active' : '' }}" :class="mini ? 'justify-center' : 'gap-3'">
-                <i data-lucide="users-round" class="nav-icon w-[18px] h-[18px] flex-shrink-0"></i>
+            <a href="{{ route('grup.index') }}" aria-label="Grup Chat" data-tip="Grup Chat" class="nav-link relative flex items-center px-3 py-2.5 {{ request()->routeIs('grup.*') ? 'active' : '' }}" :class="mini ? 'justify-center' : 'gap-3'">
+                <svg data-menu-icon="users-round" class="menu-glyph" aria-hidden="true" focusable="false"><use :href="iconSheet + $el.parentElement.dataset.menuIcon"></use></svg>
                 <span x-show="!mini" class="text-sm truncate flex-1">Grup Chat</span>
                 <span x-show="grupUnread > 0 && !mini" x-cloak x-text="grupUnread > 99 ? '99+' : grupUnread"
                       :aria-label="grupUnread + ' pesan grup belum dibaca'"
@@ -1402,8 +1427,8 @@
 
             {{-- Unduh Aplikasi: tampil untuk semua pengguna bila diaktifkan admin & ada file --}}
             @if($appDownloadOn && ! $diAplikasiAndroid)
-            <a href="{{ route('app.download') }}" data-tip="Unduh Aplikasi" class="nav-link flex items-center px-3 py-2.5 {{ request()->routeIs('app.download') ? 'active' : '' }}" :class="mini ? 'justify-center' : 'gap-3'">
-                <i data-lucide="download" class="nav-icon w-[18px] h-[18px] flex-shrink-0"></i>
+            <a href="{{ route('app.download') }}" aria-label="Unduh Aplikasi" data-tip="Unduh Aplikasi" class="nav-link flex items-center px-3 py-2.5 {{ request()->routeIs('app.download') ? 'active' : '' }}" :class="mini ? 'justify-center' : 'gap-3'">
+                <svg data-menu-icon="download" class="menu-glyph" aria-hidden="true" focusable="false"><use :href="iconSheet + $el.parentElement.dataset.menuIcon"></use></svg>
                 <span x-show="!mini" class="text-sm truncate">Unduh Aplikasi</span>
             </a>
             @endif
@@ -1412,8 +1437,8 @@
             {{-- Asisten Sekolah: untuk pengguna non-admin dipakai lewat floating ball
                  (lihat akhir layout). Admin tetap punya menu Inbox di sidebar. --}}
             @if($modulOn('chatbot') && $isAdmin)
-            <a href="{{ route('chatbot.admin.inbox') }}" data-tip="Chat / Inbox" class="nav-link relative flex items-center px-3 py-2.5 {{ request()->routeIs('chatbot.admin.*') ? 'active' : '' }}" :class="mini ? 'justify-center' : 'gap-3'">
-                <i data-lucide="message-circle" class="nav-icon w-[18px] h-[18px] flex-shrink-0"></i>
+            <a href="{{ route('chatbot.admin.inbox') }}" aria-label="Chat / Inbox" data-tip="Chat / Inbox" class="nav-link relative flex items-center px-3 py-2.5 {{ request()->routeIs('chatbot.admin.*') ? 'active' : '' }}" :class="mini ? 'justify-center' : 'gap-3'">
+                <svg data-menu-icon="message-circle" class="menu-glyph" aria-hidden="true" focusable="false"><use :href="iconSheet + $el.parentElement.dataset.menuIcon"></use></svg>
                 <span x-show="!mini" class="text-sm truncate flex-1">Chat / Inbox</span>
                 <span x-show="adminChatUnread > 0 && !mini" x-cloak x-text="adminChatUnread > 99 ? '99+' : adminChatUnread"
                       class="ml-auto inline-flex min-w-[1.25rem] h-5 items-center justify-center rounded-full bg-rose-500 px-1.5 text-[10px] font-black text-white shadow-sm shadow-rose-500/30"></span>
@@ -1424,16 +1449,16 @@
 
             {{-- Tagihan SPP: siswa & orang tua --}}
             @if($modulOn('keuangan') && (auth()->user()?->siswa || auth()->user()?->access === 'orangtua'))
-            <a href="{{ route('keuangan.tagihan.index') }}" data-tip="Tagihan SPP" class="nav-link flex items-center px-3 py-2.5 {{ request()->routeIs('keuangan.tagihan.*') ? 'active' : '' }}" :class="mini ? 'justify-center' : 'gap-3'">
-                <i data-lucide="wallet" class="nav-icon w-[18px] h-[18px] flex-shrink-0"></i>
+            <a href="{{ route('keuangan.tagihan.index') }}" aria-label="Tagihan SPP" data-tip="Tagihan SPP" class="nav-link flex items-center px-3 py-2.5 {{ request()->routeIs('keuangan.tagihan.*') ? 'active' : '' }}" :class="mini ? 'justify-center' : 'gap-3'">
+                <svg data-menu-icon="wallet" class="menu-glyph" aria-hidden="true" focusable="false"><use :href="iconSheet + $el.parentElement.dataset.menuIcon"></use></svg>
                 <span x-show="!mini" class="text-sm truncate">Tagihan SPP</span>
             </a>
             @endif
 
             {{-- Pantau Lokasi: orang tua (anaknya) — riwayat titik absen QR --}}
             @if($modulOn('absensi') && $access === 'orangtua' && \App\Support\PantauLokasi::menuTampil() && \App\Support\PantauLokasi::canAccess(auth()->user()))
-            <a href="{{ route('pantau-lokasi.index') }}" data-tip="Pantau Lokasi" class="nav-link flex items-center px-3 py-2.5 {{ request()->routeIs('pantau-lokasi.*') ? 'active' : '' }}" :class="mini ? 'justify-center' : 'gap-3'">
-                <i data-lucide="map-pinned" class="nav-icon w-[18px] h-[18px] flex-shrink-0"></i>
+            <a href="{{ route('pantau-lokasi.index') }}" aria-label="Pantau Lokasi" data-tip="Pantau Lokasi" class="nav-link flex items-center px-3 py-2.5 {{ request()->routeIs('pantau-lokasi.*') ? 'active' : '' }}" :class="mini ? 'justify-center' : 'gap-3'">
+                <svg data-menu-icon="map-pinned" class="menu-glyph" aria-hidden="true" focusable="false"><use :href="iconSheet + $el.parentElement.dataset.menuIcon"></use></svg>
                 <span x-show="!mini" class="text-sm truncate">Pantau Lokasi</span>
             </a>
             @endif
@@ -1450,7 +1475,7 @@
             <div x-show="!mini" class="pt-1">
                 <button type="button" @click="toggleGroup('{{ $gk }}')"
                         class="nav-group w-full flex items-center gap-3 px-3 py-2.5 {{ in_array($gk, $activeGroups, true) ? 'has-active' : '' }}">
-                    <i data-lucide="{{ $gicon }}" class="nav-icon w-[18px] h-[18px] flex-shrink-0"></i>
+                    <svg data-menu-icon="{{ $gicon }}" class="menu-glyph" aria-hidden="true" focusable="false"><use :href="iconSheet + $el.parentElement.dataset.menuIcon"></use></svg>
                     <span class="text-sm font-semibold truncate flex-1 text-left">{{ $glabel }}</span>
                     <span class="flex-shrink-0 transition-transform duration-200 inline-block" :class="openGroup==='{{ $gk }}' ? 'rotate-180' : ''">
                         <i data-lucide="chevron-down" class="w-4 h-4 flex-shrink-0"></i>
@@ -1461,7 +1486,7 @@
                     @php [$iroute, $ipatterns, $iicon, $ilabel] = $it; @endphp
                     <div class="nav-sublink-wrap flex items-center gap-0.5 pr-1">
                         <a href="{{ route($iroute, $it[4] ?? []) }}" data-nav-route="{{ $iroute }}" class="nav-link nav-sublink flex items-center gap-2.5 px-3 py-2 {{ request()->routeIs(...$ipatterns) ? 'active' : '' }}">
-                            <i data-lucide="{{ $iicon }}" class="nav-icon w-4 h-4 flex-shrink-0 mt-0.5"></i>
+                            <svg data-menu-icon="{{ $iicon }}" class="menu-glyph" aria-hidden="true" focusable="false"><use :href="iconSheet + $el.parentElement.dataset.menuIcon"></use></svg>
                             <span class="text-[13px] leading-snug">{{ $ilabel }}</span>
                         </a>
                         <button type="button"
@@ -1484,7 +1509,7 @@
                             @php [$iroute, $ipatterns, $iicon, $ilabel] = $it; @endphp
                             <div class="nav-sublink-wrap flex items-center gap-0.5 pr-1">
                                 <a href="{{ route($iroute, $it[4] ?? []) }}" data-nav-route="{{ $iroute }}" class="nav-link nav-sublink flex items-center gap-2.5 px-3 py-2 {{ request()->routeIs(...$ipatterns) ? 'active' : '' }}">
-                                    <i data-lucide="{{ $iicon }}" class="nav-icon w-4 h-4 flex-shrink-0 mt-0.5"></i>
+                                    <svg data-menu-icon="{{ $iicon }}" class="menu-glyph" aria-hidden="true" focusable="false"><use :href="iconSheet + $el.parentElement.dataset.menuIcon"></use></svg>
                                     <span class="text-[13px] leading-snug">{{ $ilabel }}</span>
                                 </a>
                                 <button type="button"
@@ -1506,8 +1531,8 @@
             <div x-show="mini" x-cloak class="space-y-0.5 pt-1">
                 @foreach(array_merge($primaryItems, $moreItems) as $it)
                 @php [$iroute, $ipatterns, $iicon, $ilabel] = $it; @endphp
-                <a href="{{ route($iroute, $it[4] ?? []) }}" data-nav-route="{{ $iroute }}" data-tip="{{ $ilabel }}" class="nav-link flex items-center justify-center px-3 py-2.5 {{ request()->routeIs(...$ipatterns) ? 'active' : '' }}">
-                    <i data-lucide="{{ $iicon }}" class="nav-icon w-[18px] h-[18px] flex-shrink-0"></i>
+                <a href="{{ route($iroute, $it[4] ?? []) }}" data-nav-route="{{ $iroute }}" aria-label="{{ $ilabel }}" data-tip="{{ $ilabel }}" class="nav-link flex items-center justify-center px-3 py-2.5 {{ request()->routeIs(...$ipatterns) ? 'active' : '' }}">
+                    <svg data-menu-icon="{{ $iicon }}" class="menu-glyph" aria-hidden="true" focusable="false"><use :href="iconSheet + $el.parentElement.dataset.menuIcon"></use></svg>
                 </a>
                 @endforeach
             </div>
@@ -1517,7 +1542,7 @@
             <div x-show="!mini" class="mt-2 pt-2 border-t border-black/10 dark:border-white/10">
                 <button type="button" @click="toggleGroup('bantuan')"
                         class="nav-group w-full flex items-center gap-3 px-3 py-2.5 {{ in_array('bantuan', $activeGroups, true) ? 'has-active' : '' }}">
-                    <i data-lucide="life-buoy" class="nav-icon w-[18px] h-[18px] flex-shrink-0"></i>
+                    <svg data-menu-icon="life-buoy" class="menu-glyph" aria-hidden="true" focusable="false"><use :href="iconSheet + $el.parentElement.dataset.menuIcon"></use></svg>
                     <span class="text-sm font-semibold truncate flex-1 text-left">Bantuan</span>
                     <span class="flex-shrink-0 transition-transform duration-200 inline-block" :class="openGroup==='bantuan' ? 'rotate-180' : ''">
                         <i data-lucide="chevron-down" class="w-4 h-4 flex-shrink-0"></i>
@@ -1525,15 +1550,15 @@
                 </button>
                 <div x-show="openGroup==='bantuan'" x-collapse class="nav-submenu ml-[22px] pl-2.5 mt-0.5 space-y-0.5">
                     <a href="{{ route('pembaruan.riwayat') }}" class="nav-link nav-sublink flex items-center gap-2.5 px-3 py-2 {{ request()->routeIs('pembaruan.riwayat') ? 'active' : '' }}">
-                        <i data-lucide="sparkles" class="nav-icon w-4 h-4 flex-shrink-0"></i>
+                        <svg data-menu-icon="sparkles" class="menu-glyph" aria-hidden="true" focusable="false"><use :href="iconSheet + $el.parentElement.dataset.menuIcon"></use></svg>
                         <span class="text-[13px] truncate">Info Pembaruan</span>
                     </a>
                     <a href="{{ route('panduan.visual') }}" class="nav-link nav-sublink flex items-center gap-2.5 px-3 py-2 {{ request()->routeIs('panduan.*') ? 'active' : '' }}">
-                        <i data-lucide="book-open-check" class="nav-icon w-4 h-4 flex-shrink-0"></i>
+                        <svg data-menu-icon="book-open-check" class="menu-glyph" aria-hidden="true" focusable="false"><use :href="iconSheet + $el.parentElement.dataset.menuIcon"></use></svg>
                         <span class="text-[13px] truncate">Panduan Visual</span>
                     </a>
                     <a href="{{ route('feedback.index') }}" class="nav-link nav-sublink relative flex items-center gap-2.5 px-3 py-2 {{ request()->routeIs('feedback.*') ? 'active' : '' }}">
-                        <i data-lucide="message-square-heart" class="nav-icon w-4 h-4 flex-shrink-0"></i>
+                        <svg data-menu-icon="message-square-heart" class="menu-glyph" aria-hidden="true" focusable="false"><use :href="iconSheet + $el.parentElement.dataset.menuIcon"></use></svg>
                         <span class="text-[13px] truncate flex-1">Saran & Masukan</span>
                         @if($canManageFeedback)
                         <span x-show="feedbackUnread > 0 && !mini" x-cloak x-text="feedbackUnread > 99 ? '99+' : feedbackUnread"
@@ -1547,14 +1572,14 @@
                 </div>
             </div>
             <div x-show="mini" x-cloak class="mt-2 pt-2 border-t border-black/10 dark:border-white/10 space-y-0.5">
-                <a href="{{ route('pembaruan.riwayat') }}" data-tip="Info Pembaruan" class="nav-link flex items-center justify-center px-3 py-2.5 {{ request()->routeIs('pembaruan.riwayat') ? 'active' : '' }}">
-                    <i data-lucide="sparkles" class="nav-icon w-[18px] h-[18px] flex-shrink-0"></i>
+                <a href="{{ route('pembaruan.riwayat') }}" aria-label="Info Pembaruan" data-tip="Info Pembaruan" class="nav-link flex items-center justify-center px-3 py-2.5 {{ request()->routeIs('pembaruan.riwayat') ? 'active' : '' }}">
+                    <svg data-menu-icon="sparkles" class="menu-glyph" aria-hidden="true" focusable="false"><use :href="iconSheet + $el.parentElement.dataset.menuIcon"></use></svg>
                 </a>
-                <a href="{{ route('panduan.visual') }}" data-tip="Panduan Visual" class="nav-link flex items-center justify-center px-3 py-2.5 {{ request()->routeIs('panduan.*') ? 'active' : '' }}">
-                    <i data-lucide="book-open-check" class="nav-icon w-[18px] h-[18px] flex-shrink-0"></i>
+                <a href="{{ route('panduan.visual') }}" aria-label="Panduan Visual" data-tip="Panduan Visual" class="nav-link flex items-center justify-center px-3 py-2.5 {{ request()->routeIs('panduan.*') ? 'active' : '' }}">
+                    <svg data-menu-icon="book-open-check" class="menu-glyph" aria-hidden="true" focusable="false"><use :href="iconSheet + $el.parentElement.dataset.menuIcon"></use></svg>
                 </a>
-                <a href="{{ route('feedback.index') }}" data-tip="Saran & Masukan" class="nav-link relative flex items-center justify-center px-3 py-2.5 {{ request()->routeIs('feedback.*') ? 'active' : '' }}">
-                    <i data-lucide="message-square-heart" class="nav-icon w-[18px] h-[18px] flex-shrink-0"></i>
+                <a href="{{ route('feedback.index') }}" aria-label="Saran & Masukan" data-tip="Saran & Masukan" class="nav-link relative flex items-center justify-center px-3 py-2.5 {{ request()->routeIs('feedback.*') ? 'active' : '' }}">
+                    <svg data-menu-icon="message-square-heart" class="menu-glyph" aria-hidden="true" focusable="false"><use :href="iconSheet + $el.parentElement.dataset.menuIcon"></use></svg>
                     @if($canManageFeedback)
                     <span x-show="feedbackUnread > 0" x-cloak
                           :aria-label="feedbackUnread + ' masukan baru'"

@@ -3,6 +3,7 @@
 namespace App\Sarpras\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Sarpras\Exports\AsetExport;
 use App\Sarpras\Exports\AsetTemplateExport;
 use App\Sarpras\Http\Requests\AsetRequest;
 use App\Sarpras\Imports\AsetImport;
@@ -24,11 +25,9 @@ class AsetController extends Controller
     public function index(Request $request): View
     {
         // Filter + search; eager load kategori & ruangan -> cegah N+1.
-        $aset = Aset::with(['kategori:id,nama', 'ruangan:id,kode,nama'])
-            ->when($request->q, fn ($q, $s) => $q->where(fn ($w) => $w
-                ->where('nama', 'like', "%{$s}%")->orWhere('kode', 'like', "%{$s}%")))
-            ->when($request->kategori_id, fn ($q, $v) => $q->where('kategori_id', $v))
-            ->when($request->kondisi, fn ($q, $v) => $q->where('kondisi', $v))
+        $filters = AsetExport::filters($request->query());
+        $aset = AsetExport::filteredQuery($filters)
+            ->with(['kategori:id,nama', 'ruangan:id,kode,nama'])
             ->latest()->get();
 
         // ── Ringkasan neraca aset (seluruh aset, bukan hanya yang terfilter) ──
@@ -46,9 +45,10 @@ class AsetController extends Controller
 
         return view('sarpras.aset.index', [
             'aset' => $aset,
+            'filters' => $filters,
             'kategori' => KategoriAset::orderBy('nama')->get(['id', 'nama']),
-            'totalAset' => Aset::count(),
-            'totalNilai' => (int) Aset::sum('nilai_perolehan'),
+            'totalAset' => (int) $kondisiCount->sum(),
+            'totalNilai' => (int) $perKategori->sum('nilai'),
             'totalNilaiBuku' => (int) $totalNilaiBuku,
             'kondisiCount' => $kondisiCount,
             'kondisiUrut' => $kondisiUrut,

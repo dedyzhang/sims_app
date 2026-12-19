@@ -14,6 +14,7 @@
             <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i> Daftar
         </a>
         @can('sarpras.denah.kelola')
+            <a href="{{ route('sarpras.denah.editor', ['denah' => $denah->id, 'tanggal' => $tanggal]) }}" class="sarpras-google-btn-ghost px-3 py-1.5 text-xs">Editor Denah</a>
             @include('sarpras.denah.partials.import-button', ['denah' => $denah])
             @if ($denah->gambar_path)
                 <form method="POST" action="{{ route('sarpras.denah.gambar.hapus', $denah) }}"
@@ -35,7 +36,7 @@
     <div class="flex flex-wrap items-center gap-2 mb-4">
         <span class="text-xs text-slate-400 mr-1">{{ $denah->gedung }} —</span>
         @foreach ($lantaiSegedung as $l)
-            <a href="{{ route('sarpras.denah.show', $l) }}"
+            <a href="{{ route('sarpras.denah.show', [$l, 'tanggal' => $tanggal]) }}"
                class="px-3 py-1 rounded-full text-sm {{ $l->id === $denah->id ? 'bg-primary text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">
                 {{ $l->lantai ? 'Lantai ' . $l->lantai : $l->nama }}
             </a>
@@ -47,7 +48,16 @@
     </div>
 @endif
 
-<p class="text-sm text-slate-500 mb-2">Klik ruangan (mis. <b>7A</b>) untuk melihat detail.</p>
+<form method="GET" action="{{ route('sarpras.denah.show', $denah) }}" class="flex flex-wrap items-end gap-2 mb-3 text-sm">
+    <label class="grid gap-1 font-semibold">Tanggal pemakaian
+        <input type="date" name="tanggal" value="{{ $tanggal }}" required class="border rounded-lg px-2 py-1.5">
+    </label>
+    <button type="submit" class="sarpras-google-btn-ghost px-3 py-1.5">Lihat jadwal</button>
+</form>
+<p class="text-sm text-slate-500 mb-2">Klik ruangan untuk membuka detail. Daftar di bawah denah menampilkan jam setiap peminjaman.</p>
+@php
+    $warnaJadwal = ['tersedia'=>'#047857', 'dipinjam'=>'#92400e', 'digunakan'=>'#92400e', 'dijadwalkan'=>'#1d4f9d', 'menunggu'=>'#694094', 'maintenance'=>'#be185d', 'lewat'=>'#475569', 'kerusakan'=>'#b91c1c'];
+@endphp
 
 {{--
     DENAH SEKOLAH INTERAKTIF.
@@ -99,9 +109,9 @@
         </div>
         {{-- Legenda status (muncul saat mode "Status") --}}
         <div id="legenda-status" class="hidden flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
-            <span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm" style="background:#059669"></span> Aman</span>
-            <span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm" style="background:#d97706"></span> Sedang dipinjam</span>
-            <span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm" style="background:#dc2626"></span> Ada kerusakan</span>
+            @foreach (['tersedia'=>'Tersedia', 'dipinjam'=>'Dipinjam / digunakan', 'dijadwalkan'=>'Dijadwalkan', 'menunggu'=>'Menunggu persetujuan', 'maintenance'=>'Pemeliharaan', 'lewat'=>'Slot telah lewat', 'kerusakan'=>'Ada kerusakan (diutamakan)'] as $kodeStatus => $labelStatus)
+                <span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm" style="background:{{ $warnaJadwal[$kodeStatus] }}"></span>{{ $labelStatus }}</span>
+            @endforeach
         </div>
     </div>
 
@@ -120,9 +130,9 @@
                 @foreach ($denah->ruangan as $r)
                     @php
                         $kr = (int) ($jmlKerusakan[$r->id] ?? 0);
-                        $dipinjam = $sedangDipinjam->has($r->id);
-                        $status = $kr > 0 ? 'kerusakan' : ($dipinjam ? 'dipinjam' : 'aman');
-                        $statusWarna = ['aman' => '#059669', 'dipinjam' => '#d97706', 'kerusakan' => '#dc2626'][$status];
+                        $jadwal = $jadwalRuangan[$r->id];
+                        // Kerusakan terbuka diutamakan merah agar langsung terlihat; jadwal tetap di tooltip.
+                        $statusWarna = $kr > 0 ? $warnaJadwal['kerusakan'] : $warnaJadwal[$jadwal['status']];
                         // Hitung left/top tanpa transform agar html2canvas tidak salah hitung clip rect.
                         $lebar  = $r->lebar  ?? 14;
                         $tinggi = $r->tinggi ?? 9;
@@ -131,11 +141,10 @@
                     @endphp
                     {{-- Blok ruangan berlabel (kotak persen). Warna bisa ganti via toggle Mode Warna. --}}
                     <a href="{{ route('sarpras.ruangan.show', $r) }}"
-                       title="{{ $r->kode }} - {{ $r->nama }}{{ $kr > 0 ? ' - '.$kr.' kerusakan' : ($dipinjam ? ' - sedang dipinjam' : '') }}"
+                       title="{{ $r->kode }} - {{ $r->nama }} · {{ $jadwal['label'] }}{{ $jadwal['slots'] ? ' · '.implode(', ', array_column($jadwal['slots'], 'jam')) : '' }}{{ $kr > 0 ? ' · '.$kr.' kerusakan terbuka' : '' }}"
                        data-blok
                        data-warna="{{ $r->warna_hex }}"
                        data-warna-teks="{{ $r->warna_teks }}"
-                       data-status="{{ $status }}"
                        data-status-warna="{{ $statusWarna }}"
                        class="denah-blok absolute z-10 group flex flex-col items-center justify-center text-center rounded-md border-2 border-white shadow transition duration-150 hover:z-20 hover:scale-105 hover:shadow-lg hover:ring-2 hover:ring-white/80 hover:brightness-110"
                        style="left: {{ $blokL }}%; top: {{ $blokT }}%; width: {{ $lebar }}%; height: {{ $tinggi }}%; background-color: {{ $r->warna_hex }}; color: {{ $r->warna_teks }};">
@@ -256,11 +265,12 @@
         @foreach ($denah->ruangan as $r)
             @php
                 $kr = (int) ($jmlKerusakan[$r->id] ?? 0);
-                $dipinjam = $sedangDipinjam->has($r->id);
-                $statusWarna = $kr > 0 ? '#dc2626' : ($dipinjam ? '#d97706' : '#059669');
+                $jadwal = $jadwalRuangan[$r->id];
+                $statusWarna = $kr > 0 ? $warnaJadwal['kerusakan'] : $warnaJadwal[$jadwal['status']];
                 $ja = (int) ($jmlAset[$r->id] ?? 0);
             @endphp
-            <div class="group flex items-center justify-between border rounded-xl bg-white hover:bg-slate-50 hover:border-slate-300 transition-all duration-200">
+            <article class="border rounded-xl bg-white overflow-hidden">
+            <div class="group flex items-center justify-between hover:bg-slate-50 transition-all duration-200">
                 <a href="{{ route('sarpras.ruangan.show', $r) }}"
                    class="flex-1 flex items-center gap-2 px-3.5 py-2.5 min-w-0">
                     <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background: {{ $statusWarna }}" title="Status"></span>
@@ -269,8 +279,6 @@
                     </span>
                     @if ($kr > 0)
                         <span class="shrink-0 text-[10px] font-bold text-red-700 bg-red-100 rounded px-1.5 py-0.5">{{ $kr }}⚠</span>
-                    @elseif ($dipinjam)
-                        <span class="shrink-0 text-[10px] font-semibold text-amber-700 bg-amber-100 rounded px-1.5 py-0.5">dipinjam</span>
                     @elseif ($ja > 0)
                         <span class="shrink-0 text-[10px] text-slate-400 dark:text-slate-500">{{ $ja }} aset</span>
                     @endif
@@ -291,6 +299,13 @@
                     </div>
                 @endcan
             </div>
+            <div class="px-3.5 pb-2.5 text-xs text-slate-700">
+                <strong style="color:{{ $statusWarna }}">{{ $jadwal['label'] }}</strong>
+                @foreach ($jadwal['slots'] as $slot)
+                    <p class="mt-1">{{ $slot['jam'] }} · {{ $slot['label'] }}</p>
+                @endforeach
+            </div>
+            </article>
         @endforeach
     </div>
 
@@ -480,6 +495,7 @@
         });
     }
 
+    terapkan('status');
     grup.addEventListener('click', (e) => {
         const btn = e.target.closest('button[data-mode]');
         if (btn) terapkan(btn.dataset.mode);

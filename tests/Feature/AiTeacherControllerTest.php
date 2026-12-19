@@ -1200,14 +1200,15 @@ TXT;
             $mock->shouldReceive('generate')
                 ->once()
                 ->withArgs(fn (string $prompt, array $options) => str_contains($prompt, 'Susun Catatan Siswa')
-                    && str_contains($prompt, 'untuk siswa bernama Budi')
+                    && str_contains($prompt, '[NAMA_SISWA]')
+                    && ! str_contains($prompt, 'Budi')
                     && str_contains($prompt, 'Perlu lebih aktif berdiskusi')
                     && str_contains($prompt, 'KOP SURAT WAJIB')
                     && str_contains((string) ($options['answer_style'] ?? ''), 'KOP SURAT WAJIB')
                     && ($options['thinking_level'] ?? null) === 'low'
                     && ! str_contains($prompt, 'PERENCANAAN PEMBELAJARAN MENDALAM'))
                 ->andReturn([
-                    'text' => 'Catatan siswa untuk Budi.',
+                    'text' => 'Catatan siswa untuk [NAMA_SISWA].',
                     'model' => 'gemini-test',
                     'prompt_tokens' => 12,
                     'completion_tokens' => 6,
@@ -1221,7 +1222,8 @@ TXT;
 
         $response->assertOk()->assertJsonPath('ok', true);
         $this->assertStringStartsWith(SchoolLetterhead::schoolName(), (string) $response->json('answer'));
-        $this->assertStringContainsString('Catatan siswa untuk Budi.', (string) $response->json('answer'));
+        $this->assertStringContainsString('Catatan siswa untuk [NAMA_SISWA].', (string) $response->json('answer'));
+        $response->assertJsonPath('history.title', 'Catatan Siswa')->assertJsonMissingPath('history.metadata.nama');
     }
 
     public function test_generator_rpm_learning_memakai_8_komponen_wajib(): void

@@ -253,14 +253,7 @@
     width:.48rem;
     height:.48rem;
     border-radius:9999px;
-    background:var(--google-blue);
-    box-shadow:10px 0 0 var(--google-red),20px 0 0 var(--google-yellow),30px 0 0 var(--google-green);
-    margin-right:1.85rem;
-}
-.sarpras-google-dot.green {
     background:var(--google-green);
-    box-shadow:none;
-    margin-right:0;
 }
 .sarpras-google-icon {
     display:inline-flex;
@@ -480,8 +473,7 @@
                 </div>
                 <div class="min-w-0">
                     <div class="flex flex-wrap items-center gap-2 mb-2">
-                        <span class="sarpras-google-kicker"><span class="sarpras-google-dot"></span> Google Ops Theme</span>
-                        <span class="sarpras-google-kicker"><span class="sarpras-google-dot green"></span> Sarpras Sekolah</span>
+                        <span class="sarpras-google-kicker"><span class="sarpras-google-dot" aria-hidden="true"></span> Sarpras Sekolah</span>
                     </div>
                     <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-slate-100 leading-tight">@yield('sarpras_title', 'Sarana & Prasarana')</h1>
                     <p class="text-sm text-slate-600 dark:text-slate-300 mt-1 max-w-3xl">@yield('sarpras_subtitle', 'Manajemen aset, gedung interaktif, pengadaan barang, peminjaman, perbaikan, dan mutasi barang.')</p>

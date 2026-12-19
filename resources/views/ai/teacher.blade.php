@@ -2337,6 +2337,7 @@
                     <div>
                         <label class="form-label">Jenjang Kelas</label>
                         <select x-model="prosemprota.kelas" class="form-input text-xs">
+                            <option value="">— Pilih kelas —</option>
                             <option value="VII">Kelas VII (7)</option>
                             <option value="VIII">Kelas VIII (8)</option>
                             <option value="IX">Kelas IX (9)</option>
@@ -2476,7 +2477,7 @@
                     </p>
                 </div>
 
-                <button type="button" @click="submitProsemProta()" :disabled="loading || (!prosemprota.source_uuid && !activeTpAtpResult && !result)"
+                <button type="button" @click="submitProsemProta()" :disabled="loading || !prosemprota.kelas || (!prosemprota.source_uuid && !activeTpAtpResult)"
                         class="btn-primary w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold disabled:opacity-40">
                     <i data-lucide="calendar-check-2" class="w-4 h-4" :class="loading && 'animate-spin'"></i>
                     <span x-text="loading ? 'Menyusun Prosem &amp; Prota…' : 'Susun Prosem &amp; Prota'"></span>
@@ -2714,7 +2715,7 @@
             <div x-show="tab === 'feedback'" class="space-y-4" x-cloak>
                 <p class="text-[11px] text-slate-500 leading-relaxed">
                     Susun catatan hangat dan membangun untuk siswa — dari jawaban, sikap, atau hal yang ingin Anda sampaikan.
-                    Hasil adalah draf; edit dulu sebelum dibagikan.
+                    Jangan masukkan nama, NIS/NIK, kontak, atau data pribadi ke konteks. Nama opsional hanya dipakai untuk mengisi draf di layar SIMS. Periksa draf sebelum dibagikan.
                 </p>
                 <div>
                     <label class="form-label">Nama siswa (opsional)</label>
@@ -3172,7 +3173,6 @@
                                             <span class="shrink-0 text-[10px] text-slate-400" x-text="item.created_at_human || ''"></span>
                                         </div>
                                         <div class="mt-1 text-xs font-semibold text-slate-700 dark:text-slate-100 break-words" x-text="item.title"></div>
-                                        <p class="mt-0.5 text-[11px] leading-snug text-slate-500 dark:text-slate-400 line-clamp-3" x-text="item.excerpt"></p>
                                     </button>
                                     <button type="button" @click="deleteHistory(item)" :disabled="deletingHistory === item.uuid"
                                             :title="'Hapus history: ' + item.title"
@@ -3456,7 +3456,7 @@
                 return this.histories.filter(item => this.tabMatchesHistory(this.tab, item));
             },
             get savedQuizHistories() {
-                return (this.histories || []).filter(item => item && item.type === 'quiz' && (item.answer || '').trim());
+                return (this.histories || []).filter(item => item?.type === 'quiz');
             },
             setHistoryFilter(filter) {
                 this.historyFilter = filter;
@@ -3507,6 +3507,7 @@
             externalFlow: false,
             externalTitle: '',
             externalTool: '',
+            externalFeedbackName: '',
             externalPaste: '',
             externalGeminiUrl: 'https://gemini.google.com/app',
             promptCopied: false,
@@ -3524,8 +3525,12 @@
             ],
             pelajarans: @json($pelajarans ?? []),
             standardCps: @json($standardCps ?? []),
-            tpatpDocuments: @json($tpatpDocuments ?? []),
+            tpatpDocuments: @js($tpatpDocuments ?? []),
+            historyOpenSeq: 0,
+            historyDetailPending: {},
             activeTpAtpResult: '',
+            activeTpAtpUuid: '',
+            blueprintSeq: 0,
             activeQuizResult: '',
             activeQuizInfo: null,
             blueprintNotice: '',
@@ -3574,7 +3579,7 @@
             },
             prosemprota: {
                 source_uuid: '',
-                kelas: 'VII',
+                kelas: '',
                 semester: 'both',
                 jp_per_week: 3,
                 sumatif_jp: 2,
@@ -3823,6 +3828,7 @@
                 return true;
             },
             canSubmitBlueprint() {
+                if (this.blueprint.selected_quiz_uuid && !this.blueprint.source_text) return false;
                 return (this.blueprint.topik || '').trim() !== ''
                     && Number(this.blueprint.jumlah || 0) >= 1
                     && Number(this.blueprint.jumlah || 0) <= 60
@@ -3939,6 +3945,7 @@
                 this.geminiError = '';
                 this.geminiMessages.push({ role: 'user', text: message });
                 this.geminiInput = '';
+                this.historyOpenSeq++;
                 this.geminiLoading = true;
                 this.$nextTick(() => {
                     window.lucide && lucide.createIcons();
@@ -3983,10 +3990,11 @@
                 }
             },
 
-            async launchExternalGemini(d) {
+            async launchExternalGemini(d, feedbackName = '') {
                 this.externalFlow = true;
                 this.externalTitle = d.title || '';
                 this.externalTool = d.tool || this.externalTool || '';
+                this.externalFeedbackName = this.externalTool === 'feedback' ? feedbackName : '';
                 this.externalGeminiUrl = d.gemini_url || 'https://gemini.google.com/app';
                 this.externalPaste = '';
                 this.promptCopied = false;
@@ -4009,10 +4017,15 @@
                 }
             },
 
+            feedbackDraft(answer, nama) {
+                return String(answer || '').replaceAll('[NAMA_SISWA]', () => (nama || '').trim() || 'Ananda');
+            },
+
             async applyExternalResult() {
                 const answer = (this.externalPaste || '').trim();
                 if (!answer || this.applyingExternal) return;
                 const tool = this.externalTool || this.tab || 'quiz';
+                this.historyOpenSeq++;
                 this.applyingExternal = true;
                 this.error = '';
                 try {
@@ -4037,6 +4050,7 @@
                         return;
                     }
                     this.result = this.tidyNalarAnswer(d.answer || answer);
+                    if (tool === 'feedback') this.result = this.feedbackDraft(this.result, this.externalFeedbackName);
                     this.externalFlow = false;
                     this.externalPaste = '';
                     this.editing = false;
@@ -4306,6 +4320,7 @@
             },
 
             selectTab(key) {
+                this.historyOpenSeq++;
                 this.tab = key;
                 if (this.isToolTab) {
                     // Batalkan writer dari generate/preview yang masih in-flight.
@@ -4362,14 +4377,20 @@
 
             setBlueprintFile(event) {
                 const file = event.target.files[0] || null;
+                if (!file) return;
+                this.blueprintSeq++;
+                this.blueprint.selected_quiz_uuid = '';
+                this.blueprint.source_name = '';
+                this.blueprintNotice = '';
                 this.blueprint.file = file;
-                this.blueprint.fileName = file ? file.name : '';
-                if (file) this.blueprint.source_text = '';
+                this.blueprint.fileName = file.name;
+                this.blueprint.source_text = '';
                 this.error = '';
                 this.$nextTick(() => window.lucide && lucide.createIcons());
             },
 
             clearBlueprintSource() {
+                this.blueprintSeq++;
                 this.blueprint.file = null;
                 this.blueprint.fileName = '';
                 this.blueprint.source_text = '';
@@ -4380,9 +4401,11 @@
                 this.$nextTick(() => window.lucide && lucide.createIcons());
             },
 
-            stageQuizForBlueprint(text, meta = null, title = null) {
+            stageQuizForBlueprint(text, meta = null, title = null, uuid = '') {
                 const cleanText = (text || '').trim();
                 if (!cleanText) return;
+                this.blueprintSeq++;
+                this.blueprint.selected_quiz_uuid = uuid;
                 this.blueprint.source_text = cleanText.slice(0, this.ocr.maxChars || 16000);
                 this.blueprint.file = null;
                 this.blueprint.fileName = '';
@@ -4448,12 +4471,24 @@
                 this.stageQuizForBlueprint(this.activeQuizResult, this.activeQuizInfo, this.activeQuizInfo?.title);
             },
 
-            onSelectQuizHistoryForBlueprint() {
+            async onSelectQuizHistoryForBlueprint() {
                 const uuid = this.blueprint.selected_quiz_uuid;
+                this.clearBlueprintSource();
                 if (!uuid) return;
                 const found = (this.histories || []).find((h) => h.uuid === uuid);
-                if (found && found.answer) {
-                    this.stageQuizForBlueprint(found.answer, found.metadata, found.title);
+                if (!found) return;
+                this.blueprint.selected_quiz_uuid = uuid;
+                const seq = this.blueprintSeq;
+                try {
+                    const item = await this.loadHistoryDetail(found);
+                    if (seq !== this.blueprintSeq) return;
+                    if (this.tab !== 'blueprint') return this.clearBlueprintSource();
+                    if (!item.answer?.trim()) throw new Error('Soal kosong');
+                    this.stageQuizForBlueprint(item.answer, item.metadata, item.title, uuid);
+                } catch (_) {
+                    if (seq !== this.blueprintSeq) return;
+                    this.clearBlueprintSource();
+                    if (this.tab === 'blueprint') this.error = 'Soal di riwayat tidak dapat dimuat. Coba lagi.';
                 }
             },
 
@@ -4764,6 +4799,7 @@
                     this.ocr[scope].error = 'Tambah foto tajam dulu, atau potret ulang yang buram.';
                     return false;
                 }
+                this.historyOpenSeq++;
                 this.ocr.loading = true;
                 this.ocr[scope].error = '';
                 let ok = false;
@@ -4916,11 +4952,13 @@
                 };
             },
             async submit(tool) {
+                if (tool === 'blueprint' && !this.canSubmitBlueprint()) return;
                 if (this.loading) return;
                 if (this.needsApiKeySetup) {
                     this.error = 'Simpan API key Gemini terlebih dahulu.';
                     return;
                 }
+                this.historyOpenSeq++;
                 const seq = ++this.generateSeq;
                 this.loading = true;
                 this.materialProcessing = false;
@@ -4945,6 +4983,7 @@
                             return;
                         }
                     }
+                    const feedbackName = tool === 'feedback' ? this.feedback.nama : '';
                     const payload = this.payloadFor(tool);
                     const r = await fetch(this.urls[tool], {
                         method: 'POST',
@@ -4956,7 +4995,7 @@
                     if (seq !== this.generateSeq) return;
                     this.updateQuota(d.quota);
                     if (r.ok && d.ok) {
-                        this.result = d.answer;
+                        this.result = tool === 'feedback' ? this.feedbackDraft(d.answer, feedbackName) : d.answer;
                         this.resultSource = 'generate';
                         if (d.history) this.addHistory(d.history);
                         if (tool === 'quiz') {
@@ -4974,16 +5013,8 @@
                             this.blueprintNotice = '';
                         }
                         if (tool === 'tpatp') {
+                            this.activeTpAtpUuid = d.history?.uuid || '';
                             this.activeTpAtpResult = d.answer;
-                            if (d.history) {
-                                this.tpatpDocuments.unshift({
-                                    uuid: d.history.uuid,
-                                    title: d.history.title,
-                                    answer: d.answer,
-                                    metadata: d.history.metadata || {},
-                                    created_at_human: 'Baru saja',
-                                });
-                            }
                         }
                         if (d.warning) this.error = d.warning;
                         if (tool === 'quiz' && (d.history?.metadata?.document_uuid || d.history?.meta?.document_uuid)) {
@@ -5038,7 +5069,10 @@
             },
 
             async submitExternal(tool) {
+                if (tool === 'blueprint' && !this.canSubmitBlueprint()) return;
                 if (this.loading) return;
+                this.historyOpenSeq++;
+                const feedbackName = tool === 'feedback' ? this.feedback.nama : '';
                 this.loading = true;
                 this.result = '';
                 this.error = '';
@@ -5056,7 +5090,7 @@
                     });
                     const d = await r.json().catch(() => ({}));
                     if (r.ok && d.ok) {
-                        await this.launchExternalGemini(d);
+                        await this.launchExternalGemini(d, feedbackName);
                         this.externalTool = tool;
                     } else if (r.status === 422) {
                         this.error = d.message || 'Periksa isian form: ' + Object.values(d.errors || {}).flat().join(' ');
@@ -5717,15 +5751,17 @@
                         time: doc.created_at_human || 'Tersimpan',
                     };
                     const meta = doc.metadata || {};
-                    if (meta.fase_kelas) {
-                        if (meta.fase_kelas.includes('7') || meta.fase_kelas.includes('VII')) this.prosemprota.kelas = 'VII';
-                        else if (meta.fase_kelas.includes('8') || meta.fase_kelas.includes('VIII')) this.prosemprota.kelas = 'VIII';
-                        else if (meta.fase_kelas.includes('9') || meta.fase_kelas.includes('IX')) this.prosemprota.kelas = 'IX';
-                    }
+                    this.prosemprota.kelas = this.prosemKelasFromFase(meta.fase_kelas);
                     if (meta.jp) {
                         this.prosemprota.jp_per_week = Math.max(2, Math.min(5, Math.round(meta.jp / 9)));
                     }
                 }
+            },
+            prosemKelasFromFase(fase) {
+                const labels = { '7': 'VII', '8': 'VIII', '9': 'IX', VII: 'VII', VIII: 'VIII', IX: 'IX' };
+                const input = String(fase || '').toUpperCase();
+                const kelas = new Set((input.match(/\b(?:VII|VIII|IX|[789])\b/g) || []).map(token => labels[token]));
+                return kelas.size === 1 ? [...kelas][0] : '';
             },
             useActiveTpAtpForProsemProta() {
                 if (this.tab === 'tpatp' && this.result) {
@@ -5737,11 +5773,7 @@
                     title: this.currentDocumentTitle() || 'TP & ATP Aktif Saat Ini',
                     time: 'Aktif di sesi ini',
                 };
-                if (this.tpatp.fase_kelas) {
-                    if (this.tpatp.fase_kelas.includes('7') || this.tpatp.fase_kelas.includes('VII')) this.prosemprota.kelas = 'VII';
-                    else if (this.tpatp.fase_kelas.includes('8') || this.tpatp.fase_kelas.includes('VIII')) this.prosemprota.kelas = 'VIII';
-                    else if (this.tpatp.fase_kelas.includes('9') || this.tpatp.fase_kelas.includes('IX')) this.prosemprota.kelas = 'IX';
-                }
+                this.prosemprota.kelas = this.prosemKelasFromFase(this.tpatp.fase_kelas);
                 if (this.tpatp.jp) {
                     this.prosemprota.jp_per_week = Math.max(2, Math.min(5, Math.round(this.tpatp.jp / 9)));
                 }
@@ -5814,22 +5846,19 @@
                 this.saveProsemCalendar();
             },
             async submitProsemProta() {
+                this.historyOpenSeq++;
                 this.error = '';
                 this.loading = true;
                 this.result = '';
                 this.previewHtml = '';
                 try {
-                    let content = '';
-                    if (this.prosemprota.source_uuid) {
-                        const found = this.tpatpDocuments.find(d => d.uuid === this.prosemprota.source_uuid);
-                        if (found) content = found.answer;
-                    } else if (this.activeTpAtpResult) {
-                        content = this.activeTpAtpResult;
-                    } else if (this.result) {
-                        content = this.result;
+                    const sourceUuid = this.prosemprota.source_uuid;
+                    const content = sourceUuid ? '' : this.activeTpAtpResult;
+                    if (!this.prosemprota.kelas) {
+                        this.error = 'Pilih kelas sebelum menyusun Prosem & Prota.';
+                        return;
                     }
-
-                    if (!content) {
+                    if (!sourceUuid && !content) {
                         this.error = 'Pilih salah satu hasil TP & ATP yang sudah ada terlebih dahulu.';
                         this.loading = false;
                         return;
@@ -6314,6 +6343,10 @@
 
             addHistory(item) {
                 this.histories = [item, ...this.histories.filter((history) => history.uuid !== item.uuid)].slice(0, 100);
+                if (item.type === 'tpatp') {
+                    const { uuid, title, created_at_human, metadata } = item;
+                    this.tpatpDocuments = [{ uuid, title, created_at_human, metadata }, ...this.tpatpDocuments.filter(doc => doc.uuid !== uuid)].slice(0, 30);
+                }
             },
 
             async deleteHistory(item) {
@@ -6334,6 +6367,21 @@
                         return;
                     }
                     this.histories = this.histories.filter((history) => history.uuid !== item.uuid);
+                    this.tpatpDocuments = this.tpatpDocuments.filter(doc => doc.uuid !== item.uuid);
+                    if (this.blueprint.selected_quiz_uuid === item.uuid) this.clearBlueprintSource();
+                    if (this.activeTpAtpUuid === item.uuid) {
+                        this.activeTpAtpUuid = '';
+                        this.activeTpAtpResult = '';
+                        if (!this.prosemprota.source_uuid) this.prosemprota.selected_tpatp_info = null;
+                        if (this.tab === 'tpatp') {
+                            this.result = '';
+                            this.previewHtml = '';
+                        }
+                    }
+                    if (this.prosemprota.source_uuid === item.uuid) {
+                        this.prosemprota.source_uuid = '';
+                        this.onSelectTpAtpSource();
+                    }
                 } catch (_) {
                     this.error = 'Gagal menghapus history. Periksa koneksi lalu coba lagi.';
                 } finally {
@@ -6342,7 +6390,38 @@
                 }
             },
 
-            openHistory(item) {
+            async loadHistoryDetail(item) {
+                if (typeof item.answer === 'string') return item;
+                const uuid = item.uuid;
+                if (this.historyDetailPending[uuid]) return this.historyDetailPending[uuid];
+                const pending = (async () => {
+                    const response = await fetch(this.urls.historyBase + '/' + encodeURIComponent(uuid), {
+                        headers: { Accept: 'application/json' },
+                        cache: 'no-store',
+                    });
+                    if (!response.ok) throw new Error('Riwayat tidak tersedia.');
+                    const data = await response.json();
+                    if (!data.ok || data.history?.uuid !== uuid) throw new Error('Respons riwayat tidak valid.');
+                    return Object.assign(item, data.history);
+                })();
+                this.historyDetailPending[uuid] = pending;
+                try {
+                    return await pending;
+                } finally {
+                    delete this.historyDetailPending[uuid];
+                }
+            },
+
+            async openHistory(item) {
+                const seq = ++this.historyOpenSeq;
+                const tabAwal = this.tab;
+                try {
+                    item = await this.loadHistoryDetail(item);
+                } catch (_) {
+                    if (seq === this.historyOpenSeq && this.tab === tabAwal) this.error = 'Riwayat tidak dapat dimuat. Coba lagi.';
+                    return;
+                }
+                if (seq !== this.historyOpenSeq || this.tab !== tabAwal || !this.histories.some(history => history.uuid === item.uuid)) return;
                 const learningTypes = ['rpp'];
                 this.error = '';
                 this.copied = false;
@@ -6394,10 +6473,14 @@
                     ? 'prosemprota'
                     : (learningTypes.includes(item.type) ? 'learning' : item.type);
                 if (learningTypes.includes(item.type)) this.learning.tool = item.type;
+                if (item.type === 'tpatp') {
+                    this.activeTpAtpUuid = item.uuid;
+                    this.activeTpAtpResult = item.answer || '';
+                }
                 if (item.type === 'tpatp' && item.metadata) {
+                    this.tpatp.fase_kelas = item.metadata.fase_kelas || '';
                     if (item.metadata.mode) this.tpatp.mode = item.metadata.mode;
                     if (item.metadata.mapel) this.tpatp.mapel = item.metadata.mapel;
-                    if (item.metadata.fase_kelas) this.tpatp.fase_kelas = item.metadata.fase_kelas;
                     if (item.metadata.tahun) this.tpatp.tahun = item.metadata.tahun;
                     if (item.metadata.elemen) this.tpatp.elemen = item.metadata.elemen;
                     if (item.metadata.lingkup_materi) this.tpatp.lingkup_materi = item.metadata.lingkup_materi;
@@ -6437,7 +6520,7 @@
                     if (item.metadata.jumlah) this.blueprint.jumlah = item.metadata.jumlah;
                     if (item.metadata.bentuk_penilaian) this.blueprint.bentuk_penilaian = item.metadata.bentuk_penilaian;
                 }
-                this.result = item.answer || '';
+                this.result = item.type === 'feedback' ? this.feedbackDraft(item.answer, '') : (item.answer || '');
                 this.resultSource = 'generate';
                 if (this.tab === 'learning' || this.tab === 'quiz' || this.tab === 'tpatp' || this.tab === 'prosemprota' || this.tab === 'blueprint') this.refreshPreview();
                 this.$nextTick(() => window.lucide && lucide.createIcons());

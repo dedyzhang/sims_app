@@ -473,7 +473,8 @@ class ModeUjianLockdownTest extends TestCase
 
         Setting::set('nama_sekolah', 'Sekolah Tes');
         $this->assertSame('Sekolah Tes', Setting::get('nama_sekolah'));
-        $this->assertTrue(\Illuminate\Support\Facades\Cache::has('global_settings_rows'));
+        // Saat unit test, Setting memakai kunci cache terpisah (Setting::cacheKey()).
+        $this->assertTrue(\Illuminate\Support\Facades\Cache::has('test_settings_rows'));
 
         \App\Models\Langganan::create([
             'paket' => 'pro',

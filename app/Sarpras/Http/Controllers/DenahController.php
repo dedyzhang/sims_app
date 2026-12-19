@@ -10,8 +10,10 @@ use App\Sarpras\Models\DenahRuangan;
 use App\Sarpras\Models\LaporanKerusakan;
 use App\Sarpras\Models\Peminjaman;
 use App\Sarpras\Services\FotoCompressor;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
 
 class DenahController extends Controller
@@ -46,7 +48,7 @@ class DenahController extends Controller
     }
 
     /** Halaman denah interaktif: gambar + hotspot ruangan (koordinat persen). */
-    public function show(Denah $denah): View
+    public function show(Request $request, Denah $denah): View
     {
         // Eager load ruangan -> cegah N+1 saat render hotspot.
         $denah->load('ruangan');
@@ -66,15 +68,81 @@ class DenahController extends Controller
             ->whereIn('status', ['dilaporkan', 'diterima'])
             ->selectRaw('ruangan_id, count(*) as c')->groupBy('ruangan_id')->pluck('c', 'ruangan_id');
 
-        // Ruangan yang sedang dipinjam/dibooking pada saat ini.
-        $sedangDipinjam = Peminjaman::whereIn('ruangan_id', $ruanganIds)
-            ->whereIn('status', ['diajukan', 'dipinjam', 'terlambat'])
-            ->where('mulai', '<=', now())->where('selesai', '>=', now())
-            ->pluck('ruangan_id')->unique()->flip();
+        [$tanggal, $jadwalRuangan] = $this->jadwalRuangan($request, $denah);
 
         return view('sarpras.denah.show', compact(
-            'denah', 'lantaiSegedung', 'jmlAset', 'jmlKerusakan', 'sedangDipinjam'
+            'denah', 'lantaiSegedung', 'jmlAset', 'jmlKerusakan', 'tanggal', 'jadwalRuangan'
         ));
+    }
+
+    public function editorData(Request $request, Denah $denah): JsonResponse
+    {
+        $denah->load('ruangan:id,denah_id,kode,nama,pos_x,pos_y,lebar,tinggi,warna,status');
+        [$tanggal, $jadwal] = $this->jadwalRuangan($request, $denah);
+
+        return response()->json([
+            'nama' => $denah->nama,
+            'gambar' => $denah->gambar_path ? Storage::url($denah->gambar_path) : null,
+            'tanggal' => $tanggal,
+            'cs' => csrf_token(),
+            'kembali' => route('sarpras.denah.show', [$denah, 'tanggal' => $tanggal]),
+            'ruangan' => $denah->ruangan->map(fn (DenahRuangan $r) => [
+                'id' => $r->id, 'kode' => $r->kode, 'nama' => $r->nama,
+                'x' => (float) ($r->pos_x ?? 50), 'y' => (float) ($r->pos_y ?? 50),
+                'w' => (float) ($r->lebar ?? 14), 'h' => (float) ($r->tinggi ?? 9),
+                'warna' => $r->warna_hex,
+                'simpan' => route('sarpras.ruangan.posisi', $r),
+            ] + $jadwal[$r->id])->values(),
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
+    /** Booking untuk satu lantai dalam satu query, tanpa profil peminjam. */
+    private function jadwalRuangan(Request $request, Denah $denah): array
+    {
+        $data = $request->validate(['tanggal' => ['sometimes', 'required', 'date_format:Y-m-d']]);
+        $now = now();
+        $tanggal = $data['tanggal'] ?? $now->toDateString();
+        $hari = $now->copy()->modify($tanggal)->startOfDay();
+        $pinjam = $denah->ruangan->isEmpty() ? collect() : Peminjaman::query()
+            ->whereIn('ruangan_id', $denah->ruangan->modelKeys())
+            ->whereIn('status', ['diajukan', 'dipinjam', 'terlambat'])
+            ->where('mulai', '<', $hari->copy()->addDay())
+            ->where('selesai', '>', $hari)
+            ->orderBy('mulai')->get(['ruangan_id', 'status', 'mulai', 'selesai'])->groupBy('ruangan_id');
+
+        $jadwal = $denah->ruangan->mapWithKeys(function (DenahRuangan $r) use ($pinjam, $now, $tanggal) {
+            $slots = ($pinjam[$r->id] ?? collect())->map(function (Peminjaman $p) use ($now) {
+                $lintasHari = ! $p->mulai->isSameDay($p->selesai);
+                $format = $lintasHari ? 'd/m H:i' : 'H:i';
+                $status = match (true) {
+                    // Slot yang sudah selesai selalu "lewat", termasuk pengajuan lama yang tak pernah diproses.
+                    $p->selesai <= $now => 'lewat',
+                    $p->status === 'diajukan' => 'menunggu',
+                    $p->mulai <= $now => 'dipinjam',
+                    default => 'dijadwalkan',
+                };
+
+                return ['status' => $status, 'jam' => $p->mulai->format($format).' – '.$p->selesai->format($format)];
+            })->values();
+            $labels = ['menunggu' => 'Menunggu persetujuan', 'dipinjam' => 'Sedang dipinjam', 'lewat' => 'Slot telah lewat', 'dijadwalkan' => 'Dijadwalkan'];
+            $status = match (true) {
+                $r->status === 'maintenance' => 'maintenance',
+                $slots->contains('status', 'dipinjam') => 'dipinjam',
+                $tanggal === $now->toDateString() && $r->status === 'digunakan' => 'digunakan',
+                $slots->contains('status', 'dijadwalkan') => 'dijadwalkan',
+                $slots->contains('status', 'menunggu') => 'menunggu',
+                $tanggal !== $now->toDateString() && $slots->isNotEmpty() => 'lewat',
+                default => 'tersedia',
+            };
+
+            return [$r->id => [
+                'status' => $status,
+                'label' => ($labels + ['maintenance' => 'Pemeliharaan', 'digunakan' => 'Sedang digunakan', 'tersedia' => 'Tersedia'])[$status],
+                'slots' => $slots->map(fn ($slot) => ['label' => $labels[$slot['status']], 'jam' => $slot['jam']])->all(),
+            ]];
+        });
+
+        return [$tanggal, $jadwal];
     }
 
     public function create(Request $request): View

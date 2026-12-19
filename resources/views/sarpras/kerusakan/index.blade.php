@@ -10,6 +10,11 @@
 @endsection
 
 @section('sarpras_actions')
+    @can('sarpras.perbaikan.lihat')
+        <a href="{{ route('sarpras.perbaikan.index') }}" class="sarpras-google-btn-ghost px-4 py-2 text-xs sm:text-sm">
+            <i data-lucide="wrench" class="w-4 h-4"></i> Perbaikan &amp; Pemeliharaan
+        </a>
+    @endcan
     @can('sarpras.kerusakan.lapor')
         <a href="{{ route('sarpras.kerusakan.create') }}"
            class="sarpras-google-btn-primary px-5 py-2.5 text-xs sm:text-sm">
@@ -24,6 +29,7 @@
 <form method="GET" class="mb-4 flex flex-wrap gap-2 items-center">
     <select name="status" class="sarpras-field !w-auto min-w-[160px]" onchange="this.form.submit()">
         <option value="">Semua status</option>
+        <option value="terbuka" @selected(request()->query('status') === 'terbuka')>Terbuka</option>
         @foreach (['dilaporkan','diterima','ditolak','selesai'] as $s)
             <option value="{{ $s }}" @selected(request('status')===$s)>{{ ucfirst($s) }}</option>
         @endforeach
@@ -32,7 +38,7 @@
 
 <div class="card !rounded-[24px]">
     <div class="overflow-x-auto">
-        <table class="w-full text-sm data-table" style="width: 100%;">
+        <table class="w-full text-sm data-table" style="width: 100%;" data-paging="false" data-info="false">
             <thead>
                 <tr class="text-left text-slate-400 bg-[#f8fafd] dark:bg-slate-800/60 border-b border-slate-100 dark:border-slate-700">
                     <th class="py-3 px-4 font-bold">Kode</th>
@@ -76,5 +82,6 @@
             </tbody>
         </table>
     </div>
+    @if($laporan->hasPages())<div class="mt-4 px-4 pb-4">{{ $laporan->links() }}</div>@endif
 </div>
 @endsection

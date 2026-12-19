@@ -24,9 +24,11 @@ use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
 /**
- * Fase 4 modul Ujian: transfer nilai OTOMATIS (tanpa klik manual) begitu attempt
- * selesai dinilai — jalur PTS/PAS (via Ngajar+Semester aktif) & jalur Sumatif
- * (via Materi->id_ngajar+id_semester sendiri), keduanya taat kunci RaporKonfirmasi.
+ * Fase 4 modul Ujian: transfer nilai ke buku nilai — jalur PTS/PAS (via Ngajar+Semester aktif)
+ * & jalur Sumatif (via Materi->id_ngajar+id_semester sendiri), keduanya taat kunci RaporKonfirmasi.
+ * Transfer otomatis saat submit sudah dinonaktifkan (UjianGrader: "Menggunakan tombol Transfer
+ * Semua secara massal"), jadi helper di bawah menjalankan transfer lewat tombol Transfer Semua
+ * oleh guru pengampu, seperti alur produk sekarang.
  */
 class UjianNilaiTransferTest extends TestCase
 {
@@ -60,6 +62,7 @@ class UjianNilaiTransferTest extends TestCase
         $attempt = UjianAttempt::where('id_siswa', $user->uuid)->firstOrFail();
         $this->actingAs($user)->postJson(route('ujian.siswa.jawab', [$ujian, $attempt]), ['id_soal' => $soal->uuid, 'id_opsi_dipilih' => $opsiBenar->uuid])->assertOk();
         $this->actingAs($user)->post(route('ujian.siswa.submit', [$ujian, $attempt]))->assertRedirect();
+        $this->actingAs($this->guruUser)->post(route('ujian.hasil.transferSemua', $ujian))->assertRedirect();
 
         return [$user, $siswa, $attempt->fresh()];
     }

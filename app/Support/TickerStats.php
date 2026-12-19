@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Cache;
 /**
  * Sumber data tunggal untuk ticker "SIMS-NET" di layout & endpoint polling.
  *
- * Angka mentahnya di-cache singkat agar tidak menjalankan ~15 query agregat
+ * Angka mentahnya di-cache singkat agar tidak menjalankan query agregat
  * di SETIAP load halaman (ticker ada di layout, jadi kena semua halaman).
  * SIMS single-tenant (lihat SarprasModel) → satu cache key global aman.
  *
@@ -50,11 +50,18 @@ class TickerStats
                 ? \App\Sarpras\Models\Peminjaman::whereIn('status', ['dipinjam', 'terlambat'])->count() : 0;
 
             $semester = Semester::aktif();
+            $students = Siswa::query()->selectRaw(
+                'COUNT(*) AS total, COUNT(CASE WHEN jk = ? THEN 1 END) AS laki, COUNT(CASE WHEN jk = ? THEN 1 END) AS perempuan',
+                ['L', 'P']
+            )->toBase()->first();
+            $online = User::query()->where('last_seen_at', '>=', $nowSub3)
+                ->selectRaw('access, COUNT(*) AS jumlah')->groupBy('access')->toBase()->pluck('jumlah', 'access');
+            $teacherRoles = ['guru', 'walikelas', 'kurikulum', 'kesiswaan', 'humas', 'sekretaris', 'kepala', 'sarpras', 'sapras', 'bendahara', 'tendik'];
 
             return [
-                'siswa'          => Siswa::count(),
-                'siswaL'         => Siswa::where('jk', 'L')->count(),
-                'siswaP'         => Siswa::where('jk', 'P')->count(),
+                'siswa'          => (int) $students->total,
+                'siswaL'         => (int) $students->laki,
+                'siswaP'         => (int) $students->perempuan,
                 'guru'           => Guru::count(),
                 'kelas'          => Kelas::count(),
                 'mapel'          => Pelajaran::count(),
@@ -62,10 +69,10 @@ class TickerStats
                 'kerusakan'      => $kerusakan,
                 'peminjaman'     => $peminjaman,
                 'semesterLabel'  => $semester ? 'SEMESTER ' . $semester->semester . ' (' . $semester->tahun . ')' : 'TIDAK AKTIF',
-                'onlineSiswa'    => User::where('access', 'siswa')->where('last_seen_at', '>=', $nowSub3)->count(),
-                'onlineGuru'     => User::whereIn('access', ['guru', 'walikelas', 'kurikulum', 'kesiswaan', 'humas', 'sekretaris', 'kepala', 'sarpras', 'sapras', 'bendahara', 'tendik'])->where('last_seen_at', '>=', $nowSub3)->count(),
-                'onlineOrangTua' => User::where('access', 'orangtua')->where('last_seen_at', '>=', $nowSub3)->count(),
-                'onlineAdmin'    => User::whereIn('access', ['superadmin', 'admin'])->where('last_seen_at', '>=', $nowSub3)->count(),
+                'onlineSiswa'    => (int) $online->get('siswa', 0),
+                'onlineGuru'     => (int) $online->only($teacherRoles)->sum(),
+                'onlineOrangTua' => (int) $online->get('orangtua', 0),
+                'onlineAdmin'    => (int) $online->only(['superadmin', 'admin'])->sum(),
             ];
         });
         request()->attributes->set($memoKey, $stats);

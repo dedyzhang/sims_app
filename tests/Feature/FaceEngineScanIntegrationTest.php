@@ -58,24 +58,34 @@ class FaceEngineScanIntegrationTest extends TestCase
 
     public function test_payload_scan_pakai_kolom_descriptor_sesuai_engine_aktif(): void
     {
-        $siswa = Siswa::create([
-            'id_kelas' => $this->kelas->uuid, 'nama' => 'Siswa Dua Engine', 'nis' => '888001', 'jk' => 'L',
+        // Sejak 04f0d2d (15 Nov 2026) descriptor wajah TIDAK dikirim ke browser (privasi biometrik);
+        // pencocokan di server. Kolom yang dipakai mengikuti engine tetap teruji lewat flag has_face.
+        $hanyaHuman = Siswa::create([
+            'id_kelas' => $this->kelas->uuid, 'nama' => 'Siswa Hanya Human', 'nis' => '888001', 'jk' => 'L',
             'face_descriptor' => [[0.1, 0.2]],
+        ]);
+        $hanyaInsight = Siswa::create([
+            'id_kelas' => $this->kelas->uuid, 'nama' => 'Siswa Hanya InsightFace', 'nis' => '888002', 'jk' => 'L',
             'face_descriptor_if' => [[0.9, 0.8, 0.7]],
         ]);
 
-        // Default (human): payload desc ambil dari face_descriptor.
-        $res1 = $this->actingAs($this->admin)->get(route('absensi.scan'))->assertOk();
-        $payload1 = collect($res1->viewData('payload'));
-        $row1 = $payload1->firstWhere('uuid', $siswa->uuid);
-        $this->assertSame([[0.1, 0.2]], $row1['desc']);
+        // Default (human): has_face membaca face_descriptor.
+        $payload1 = collect($this->actingAs($this->admin)->get(route('absensi.scan'))->assertOk()->viewData('payload'));
+        $this->assertTrue($payload1->firstWhere('uuid', $hanyaHuman->uuid)['has_face']);
+        $this->assertFalse($payload1->firstWhere('uuid', $hanyaInsight->uuid)['has_face']);
 
-        // insightface: payload desc ambil dari face_descriptor_if, BUKAN face_descriptor.
+        // insightface: has_face membaca face_descriptor_if, BUKAN face_descriptor.
         Setting::set('face_engine', 'insightface');
-        $res2 = $this->actingAs($this->admin)->get(route('absensi.scan'))->assertOk();
-        $payload2 = collect($res2->viewData('payload'));
-        $row2 = $payload2->firstWhere('uuid', $siswa->uuid);
-        $this->assertSame([[0.9, 0.8, 0.7]], $row2['desc']);
+        $payload2 = collect($this->actingAs($this->admin)->get(route('absensi.scan'))->assertOk()->viewData('payload'));
+        $this->assertFalse($payload2->firstWhere('uuid', $hanyaHuman->uuid)['has_face']);
+        $this->assertTrue($payload2->firstWhere('uuid', $hanyaInsight->uuid)['has_face']);
+
+        // Privasi biometrik: angka descriptor tidak pernah ada di payload, apa pun engine-nya.
+        foreach ([$payload1, $payload2] as $payload) {
+            foreach ($payload as $row) {
+                $this->assertSame([], $row['desc']);
+            }
+        }
     }
 
     public function test_facesim_tidak_pakai_kalibrasi_human_saat_engine_insightface(): void

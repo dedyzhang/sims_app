@@ -118,7 +118,7 @@ class RuanganController extends Controller
      */
     public function simpanPosisi(RuanganPosisiRequest $request, DenahRuangan $ruangan): JsonResponse
     {
-        // Hanya perbarui field yang dikirim (posisi selalu; ukuran saat resize).
+        // Warna saja tidak menimpa posisi yang mungkin baru diubah di sesi lain.
         $data = array_filter(
             $request->validated(),
             fn ($v) => $v !== null

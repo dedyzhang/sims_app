@@ -4,6 +4,7 @@ namespace App\Sarpras\Exports;
 
 use App\Sarpras\Models\Peminjaman;
 use App\Support\CetakExcelStyle;
+use Illuminate\Database\Eloquent\Builder;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithColumnWidths;
 use Maatwebsite\Excel\Concerns\WithEvents;
@@ -15,6 +16,10 @@ use PhpOffice\PhpSpreadsheet\Style\Alignment;
 
 class PeminjamanBarangExport implements FromCollection, WithHeadings, WithMapping, WithColumnWidths, WithTitle, WithEvents
 {
+    use LoadsPeminjamanUsers;
+
+    private int $no = 0;
+
     public const HEADINGS = [
         'No',
         'Kode Peminjaman',
@@ -40,22 +45,24 @@ class PeminjamanBarangExport implements FromCollection, WithHeadings, WithMappin
         private bool $canKelola = true,
     ) {}
 
+    public static function query(?string $dari, ?string $sampai, ?string $status, ?string $pemilik): Builder
+    {
+        return Peminjaman::query()
+            ->where(fn ($q) => $q->has('items')->orWhereNull('ruangan_id'))
+            ->when($pemilik !== null, fn ($q) => $q->where('peminjam_id', $pemilik))
+            ->when($dari, fn ($q, $v) => $q->where(fn ($sub) => $sub->whereDate('mulai', '>=', $v)->orWhereDate('tgl_pinjam', '>=', $v)))
+            ->when($sampai, fn ($q, $v) => $q->where(fn ($sub) => $sub->whereDate('mulai', '<=', $v)->orWhereDate('tgl_pinjam', '<=', $v)))
+            ->when($status, fn ($q, $v) => $q->where('status', $v));
+    }
+
     public function collection()
     {
-        return Peminjaman::with([
-                'items.aset:id,kode,nama',
-                'peminjam:uuid,username',
-                'peminjam.guru:uuid,id_login,nama',
-                'penyetuju:uuid,username',
-                'penyetuju.guru:uuid,id_login,nama',
-            ])
-            ->where(fn ($q) => $q->has('items')->orWhereNull('ruangan_id'))
-            ->when(! $this->canKelola && $this->userId, fn ($q) => $q->where('peminjam_id', $this->userId))
-            ->when($this->dari, fn ($q, $v) => $q->where(fn ($sub) => $sub->whereDate('mulai', '>=', $v)->orWhereDate('tgl_pinjam', '>=', $v)))
-            ->when($this->sampai, fn ($q, $v) => $q->where(fn ($sub) => $sub->whereDate('mulai', '<=', $v)->orWhereDate('tgl_pinjam', '<=', $v)))
-            ->when($this->status, fn ($q, $v) => $q->where('status', $v))
+        $rows = self::query($this->dari, $this->sampai, $this->status, $this->canKelola ? null : ($this->userId ?? ''))
+            ->with('items.aset:id,kode,nama')
             ->latest()
             ->get();
+
+        return $this->loadPeminjamanUsers($rows);
     }
 
     public function headings(): array
@@ -70,10 +77,7 @@ class PeminjamanBarangExport implements FromCollection, WithHeadings, WithMappin
 
     public function map($p): array
     {
-        static $no = 0;
-        $no++;
-
-        $namaPeminjam = $p->peminjam?->name ?: ($p->peminjam?->guru?->nama ?: ($p->peminjam?->username ?: '-'));
+        $namaPeminjam = $p->peminjam?->guru?->nama ?? $p->peminjam?->siswa?->nama ?? $p->peminjam?->username ?? '-';
         $usernamePeminjam = $p->peminjam?->username ?: '-';
 
         $itemsText = $p->items->map(function ($it, $idx) {
@@ -102,12 +106,12 @@ class PeminjamanBarangExport implements FromCollection, WithHeadings, WithMappin
             default => ucfirst((string) $p->status),
         };
 
-        $disetujuiOleh = $p->penyetuju?->name ?: ($p->penyetuju?->guru?->nama ?: ($p->penyetuju?->username ?: '-'));
+        $disetujuiOleh = $p->penyetuju?->guru?->nama ?? $p->penyetuju?->siswa?->nama ?? $p->penyetuju?->username ?? '-';
         $catatan = $p->alasan_tolak ?: '-';
         $waktuPengajuan = $p->created_at ? $p->created_at->format('d/m/Y H:i') : '-';
 
         return [
-            $no,
+            ++$this->no,
             $p->kode ?: '-',
             $namaPeminjam,
             $usernamePeminjam,
@@ -148,7 +152,7 @@ class PeminjamanBarangExport implements FromCollection, WithHeadings, WithMappin
     {
         return [
             AfterSheet::class => function (AfterSheet $event) {
-                $count = $this->collection()->count();
+                $count = $event->sheet->getDelegate()->getHighestDataRow() - 1;
                 CetakExcelStyle::kopDanTabel(
                     $event->sheet->getDelegate(),
                     'RIWAYAT PEMINJAMAN BARANG INVENTARIS',

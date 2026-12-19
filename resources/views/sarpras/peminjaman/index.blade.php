@@ -9,7 +9,7 @@
 @endsection
 
 @section('sarpras_actions')
-    <a href="{{ route('sarpras.peminjaman.export.' . ($tab === 'ruangan' ? 'ruangan' : 'barang'), request()->query()) }}" class="sarpras-google-btn-ghost px-4 py-2 text-xs sm:text-sm">
+    <a href="{{ route('sarpras.peminjaman.export.' . ($tab === 'ruangan' ? 'ruangan' : 'barang'), $filterExport) }}" class="sarpras-google-btn-ghost px-4 py-2 text-xs sm:text-sm">
         <i data-lucide="file-spreadsheet" class="w-4 h-4 text-emerald-600"></i> Ekspor Excel {{ $tab === 'ruangan' ? 'Ruangan' : 'Barang' }}
     </a>
     @can('sarpras.peminjaman.ajukan')
@@ -131,13 +131,13 @@
             <h3 class="font-bold text-slate-800 dark:text-slate-100">Daftar Peminjaman Barang</h3>
             <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{{ ($hanyaMilikSaya ?? false) ? 'Riwayat peminjaman barang inventaris milik Anda.' : 'Riwayat pengajuan dan peminjaman barang inventaris sekolah.' }}</p>
         </div>
-        <a href="{{ route('sarpras.peminjaman.export.barang', request()->query()) }}" class="sarpras-google-btn-success justify-center px-4 py-2 text-xs font-bold shrink-0">
+        <a href="{{ route('sarpras.peminjaman.export.barang', $filterExport) }}" class="sarpras-google-btn-success justify-center px-4 py-2 text-xs font-bold shrink-0">
             <i data-lucide="file-spreadsheet" class="w-4 h-4"></i> Ekspor Excel
         </a>
     </div>
 
     <div class="hidden md:block overflow-x-auto">
-        <table class="w-full min-w-[760px] table-fixed text-sm">
+        <table class="w-full min-w-[760px] table-fixed text-sm" data-paging="false" data-info="false">
             <colgroup>
                 @unless($hanyaMilikSaya ?? false)<col class="w-[18%]">@endunless
                 <col>
@@ -154,7 +154,7 @@
                 @php [$pl, $pc] = $bStatus[$p->status] ?? [ucfirst($p->status), 'bg-slate-100']; @endphp
                 <tr class="border-b border-slate-50 dark:border-slate-700/50">
                     @unless($hanyaMilikSaya ?? false)
-                        <td class="py-3 pr-4 align-top text-slate-700 dark:text-slate-200 break-words">{{ $p->peminjam?->name ?? '—' }}</td>
+                        <td class="py-3 pr-4 align-top text-slate-700 dark:text-slate-200 break-words">{{ $p->peminjam?->guru?->nama ?? $p->peminjam?->username ?? '—' }}</td>
                     @endunless
                     <td class="py-3 pr-4 align-top">
                         <p class="font-semibold text-slate-800 dark:text-slate-100 leading-snug break-words whitespace-normal">{{ $p->keperluan }}</p>
@@ -163,7 +163,7 @@
                             @if($p->ruangan)<span>{{ $p->ruangan->kode }}</span>@endif
                         </div>
                     </td>
-                    <td class="py-3 pr-4 align-top text-slate-600 dark:text-slate-300 whitespace-normal leading-snug">{{ optional($p->mulai)->format('d/m/Y H:i') }} – {{ optional($p->selesai)->format('d/m/Y H:i') }}</td>
+                    <td class="py-3 pr-4 align-top text-slate-600 dark:text-slate-300 whitespace-normal leading-snug">{{ $p->mulai?->format('d/m/Y H:i') ?? $p->tgl_pinjam?->format('d/m/Y') }} – {{ $p->selesai?->format('d/m/Y H:i') ?? $p->tgl_kembali_rencana?->format('d/m/Y') }}</td>
                     <td class="py-3 pr-4 align-top"><span class="badge inline-flex whitespace-nowrap {{ $pc }}">{{ $pl }}</span></td>
                     <td class="py-3 align-top"><a href="{{ route('sarpras.peminjaman.show', $p) }}" class="inline-flex items-center rounded-lg px-2.5 py-1.5 text-primary text-xs font-bold hover:bg-primary/5">Detail</a></td>
                 </tr>
@@ -182,7 +182,7 @@
                     <div class="min-w-0">
                         @unless($hanyaMilikSaya ?? false)
                             <p class="text-[11px] font-bold uppercase tracking-wide text-slate-400">Peminjam</p>
-                            <p class="text-sm font-bold text-slate-800 dark:text-slate-100 break-words">{{ $p->peminjam?->name ?? '—' }}</p>
+                            <p class="text-sm font-bold text-slate-800 dark:text-slate-100 break-words">{{ $p->peminjam?->guru?->nama ?? $p->peminjam?->username ?? '—' }}</p>
                         @else
                             <p class="text-[11px] font-bold uppercase tracking-wide text-slate-400">Pengajuan</p>
                         @endunless
@@ -201,7 +201,7 @@
 
                 <div class="mt-3">
                     <p class="text-[11px] font-bold uppercase tracking-wide text-slate-400">Periode</p>
-                    <p class="mt-1 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">{{ optional($p->mulai)->format('d/m/Y H:i') }} – {{ optional($p->selesai)->format('d/m/Y H:i') }}</p>
+                    <p class="mt-1 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">{{ $p->mulai?->format('d/m/Y H:i') ?? $p->tgl_pinjam?->format('d/m/Y') }} – {{ $p->selesai?->format('d/m/Y H:i') ?? $p->tgl_kembali_rencana?->format('d/m/Y') }}</p>
                 </div>
 
                 <a href="{{ route('sarpras.peminjaman.show', $p) }}" class="mt-4 inline-flex w-full items-center justify-center rounded-xl border border-primary/25 px-3 py-2 text-sm font-bold text-primary hover:bg-primary/5">Lihat detail</a>
@@ -210,17 +210,18 @@
             <div class="py-8 text-center text-slate-500">Belum ada pengajuan.</div>
         @endforelse
     </div>
+    @if($peminjaman->hasPages())<div class="mt-4">{{ $peminjaman->links() }}</div>@endif
 </div>
 @else
-<div x-data="{ open: false, form: { ruangan_id: '' } }" class="space-y-4">
-    @if(($canApprove ?? false) && ($pending ?? collect())->isNotEmpty())
+<div x-data="{ open: @js(old('jam_mulai') !== null), form: { ruangan_id: @js(old('ruangan_id', '')) } }" class="space-y-4">
+    @if($pending->isNotEmpty())
     <div class="card p-5 border-l-4 border-amber-400">
         <h3 class="font-bold mb-3">Pengajuan Lama Menunggu Proses ({{ $pending->count() }})</h3>
         @foreach($pending as $b)
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-900/40 mb-2">
             <div class="min-w-0">
                 <p class="font-semibold text-slate-800 dark:text-slate-100 leading-snug break-words">{{ $b->ruangan?->kode }} — {{ $b->keperluan }}</p>
-                <p class="mt-1 text-xs text-slate-500 dark:text-slate-400 break-words">{{ $b->peminjam?->name }} · {{ $b->mulai?->format('d/m/Y H:i') }}–{{ $b->selesai?->format('H:i') }}</p>
+                <p class="mt-1 text-xs text-slate-500 dark:text-slate-400 break-words">{{ $b->peminjam?->guru?->nama ?? $b->peminjam?->username }} · {{ $b->mulai?->format('d/m/Y H:i') }}–{{ $b->selesai?->format('H:i') }}</p>
             </div>
             <div class="flex flex-col sm:flex-row gap-2 sm:shrink-0">
                 <form method="POST" action="{{ route('sarpras.peminjaman.setujui', $b) }}" class="w-full sm:w-auto">@csrf<button class="w-full px-3 py-1.5 rounded-lg bg-emerald-500 text-white text-sm font-bold">Setujui</button></form>
@@ -250,15 +251,15 @@
     </div>
 
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        @foreach($rooms ?? [] as $room)
+        @foreach($rooms as $room)
         @php
             [$sl, $sc] = $statusMeta[$room->status] ?? $statusMeta['tersedia'];
             $tone = $roomTone[$room->status] ?? $roomTone['tersedia'];
-            $asetPreview = $room->aset->take(4);
-            $asetCount = (int) ($room->aset_count ?? $room->aset->count());
-            $asetBaik = (int) ($room->aset_baik_count ?? $room->aset->where('kondisi', 'baik')->count());
-            $asetBerisiko = (int) ($room->aset_berisiko_count ?? $room->aset->whereIn('kondisi', ['rusak_ringan', 'rusak_berat', 'hilang'])->count());
-            $asetTidakAktif = (int) ($room->aset_tidak_aktif_count ?? $room->aset->where('status', '!=', 'aktif')->count());
+            $asetPreview = $room->aset;
+            $asetCount = (int) $room->aset_count;
+            $asetBaik = (int) $room->aset_baik_count;
+            $asetBerisiko = (int) $room->aset_berisiko_count;
+            $asetTidakAktif = (int) $room->aset_tidak_aktif_count;
         @endphp
         <div class="card group relative overflow-hidden p-5 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-xl {{ $tone['card'] }}">
             <div class="pointer-events-none absolute -right-8 -top-10 h-28 w-28 rounded-full bg-white/45 blur-2xl dark:bg-white/5"></div>
@@ -333,21 +334,28 @@
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
             <div>
                 <h3 class="font-bold text-slate-800 dark:text-slate-100">Timeline Peminjaman Ruangan</h3>
-                <p class="text-xs text-slate-500 mt-0.5">Jadwal hari ini ({{ \Carbon\Carbon::parse($tanggalTimeline)->translatedFormat('l, d F Y') }}). Semua guru dapat melihat.</p>
+                <p class="text-xs text-slate-500 mt-0.5">Jadwal {{ $hari->translatedFormat('l, d F Y') }}. Timeline bersama hanya menampilkan waktu dan status.</p>
             </div>
             <form method="GET" class="flex gap-2 w-full sm:w-auto">
                 <input type="hidden" name="tab" value="ruangan">
-                <input type="date" name="tanggal_timeline" value="{{ $tanggalTimeline }}" class="form-input text-sm py-1.5 px-3 rounded-lg w-full sm:w-auto" onchange="this.form.submit()">
+                @foreach($filterExport as $namaFilter => $nilaiFilter)
+                    <input type="hidden" name="{{ $namaFilter }}" value="{{ $nilaiFilter }}">
+                @endforeach
+                @if(request()->query('status_ruangan'))
+                    <input type="hidden" name="status_ruangan" value="{{ request()->string('status_ruangan') }}">
+                @endif
+                <input type="date" name="tanggal_timeline" value="{{ $hari->toDateString() }}" class="form-input text-sm py-1.5 px-3 rounded-lg w-full sm:w-auto" onchange="this.form.submit()">
             </form>
         </div>
 
+        @php $rincianTimeline = []; @endphp
         <div class="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700 pb-1">
             <div class="min-w-[700px]">
-                <!-- Header Jam (07:00 - 18:00) -->
+                <!-- Header Jam -->
                 <div class="flex border-b border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
                     <div class="w-32 sm:w-48 shrink-0 p-3 text-xs font-bold text-slate-600 dark:text-slate-300 border-r border-slate-200 dark:border-slate-700 sticky left-0 bg-slate-50 dark:bg-slate-800 z-10">Ruangan</div>
                     <div class="flex-1 flex relative">
-                        @for($i=7; $i<=17; $i++)
+                        @for($i = $awalTimeline->hour; $i < $akhirTimeline->hour; $i++)
                             <div class="flex-1 border-r border-slate-200 dark:border-slate-700 p-1.5 text-[10px] font-bold text-center text-slate-500">{{ sprintf('%02d:00', $i) }}</div>
                         @endfor
                     </div>
@@ -360,42 +368,30 @@
                             {{ $room->kode }}
                             <span class="text-[10px] font-normal text-slate-500 mt-0.5 leading-tight">{{ $room->nama }}</span>
                         </div>
-                        <div class="flex-1 relative min-h-[56px] bg-white dark:bg-slate-900/50">
+                        <div class="flex-1 relative min-h-[56px] overflow-hidden bg-white dark:bg-slate-900/50">
                             <!-- Grid background -->
                             <div class="absolute inset-0 flex">
-                                @for($i=7; $i<=17; $i++)
+                                @for($i = $awalTimeline->hour; $i < $akhirTimeline->hour; $i++)
                                     <div class="flex-1 border-r border-slate-100 dark:border-slate-800/60 pointer-events-none"></div>
                                 @endfor
                             </div>
                             
-                            <!-- Blok Timeline -->
-                            @php
-                                $jadwalRuanganIni = $jadwalTimeline->where('ruangan_id', $room->id);
-                            @endphp
-                            @foreach($jadwalRuanganIni as $jadwal)
+                            @foreach($jadwalTimeline->get($room->id, []) as $jadwal)
                                 @php
-                                    $mulai = \Carbon\Carbon::parse($jadwal->mulai);
-                                    $selesai = \Carbon\Carbon::parse($jadwal->selesai);
-                                    
-                                    // Hitung posisi (jam operasional 07:00 - 18:00 = 11 jam)
-                                    $startHour = max(7, $mulai->hour + ($mulai->minute / 60));
-                                    $endHour = min(18, $selesai->hour + ($selesai->minute / 60));
-                                    
-                                    if ($endHour <= 7 || $startHour >= 18) continue; // di luar jam operasional yang ditampilkan
-                                    
-                                    $leftPercent = (($startHour - 7) / 11) * 100;
-                                    $widthPercent = (($endHour - $startHour) / 11) * 100;
-                                    
-                                    $colorClass = $jadwal->status === 'dipinjam' 
-                                        ? 'bg-sky-100 border-sky-300 text-sky-800 dark:bg-sky-900/50 dark:border-sky-700 dark:text-sky-200' 
-                                        : 'bg-amber-100 border-amber-300 text-amber-800 dark:bg-amber-900/50 dark:border-amber-700 dark:text-amber-200';
+                                    $mulai = $jadwal->mulai->max($awalTimeline);
+                                    $selesai = $jadwal->selesai->min($akhirTimeline);
+                                    if ($selesai->lte($mulai)) continue;
+                                    $durasiTimeline = $akhirTimeline->timestamp - $awalTimeline->timestamp;
+                                    $leftPercent = (($mulai->timestamp - $awalTimeline->timestamp) / $durasiTimeline) * 100;
+                                    $widthPercent = (($selesai->timestamp - $mulai->timestamp) / $durasiTimeline) * 100;
+                                    $colorClass = $bStatus[$jadwal->status][1];
+                                    $label = $bStatus[$jadwal->status][0];
+                                    $waktu = $mulai->format('H:i') . ' - ' . $selesai->format('H:i');
+                                    $rincianTimeline[] = [$room->kode, $room->nama, $waktu, $label, $colorClass];
                                 @endphp
-                                <div class="absolute top-1 bottom-1 rounded border px-1.5 py-1 shadow-sm hover:shadow-md transition-shadow cursor-default flex flex-col justify-center overflow-hidden {{ $colorClass }}" 
-                                     style="left: {{ $leftPercent }}%; width: {{ $widthPercent }}%; min-width: 20px;"
-                                     title="Peminjam: {{ $jadwal->peminjam?->name ?? $jadwal->peminjam?->username }}&#10;Waktu: {{ $mulai->format('H:i') }} - {{ $selesai->format('H:i') }}&#10;Status: {{ ucfirst($jadwal->status) }}&#10;Keperluan: {{ $jadwal->keperluan }}">
-                                    <div class="text-[9px] font-bold truncate opacity-80">{{ $mulai->format('H:i') }} - {{ $selesai->format('H:i') }}</div>
-                                    <div class="text-[10px] font-semibold truncate">{{ $jadwal->peminjam?->name ?? $jadwal->peminjam?->username }}</div>
-                                </div>
+                                <div class="absolute top-1 bottom-1 rounded py-1 ring-1 ring-inset ring-current/20 shadow-sm overflow-hidden {{ $colorClass }}"
+                                     style="left: {{ $leftPercent }}%; width: {{ $widthPercent }}%;"
+                                     aria-hidden="true" title="{{ $waktu }} · Status: {{ $label }}"></div>
                             @endforeach
                         </div>
                     </div>
@@ -405,20 +401,32 @@
                 @endif
             </div>
         </div>
+        @if($rincianTimeline)
+            <h4 class="mt-4 text-sm font-bold text-slate-800 dark:text-slate-100">Rincian Waktu dan Status</h4>
+            <ul class="mt-2 grid gap-2 sm:grid-cols-2 xl:grid-cols-3" aria-label="Rincian waktu dan status peminjaman">
+                @foreach($rincianTimeline as [$kode, $nama, $waktu, $label, $warna])
+                    <li class="min-w-0 rounded-xl border border-slate-200 p-3 text-sm leading-snug dark:border-slate-700" style="overflow-wrap:anywhere">
+                        <p class="font-semibold text-slate-800 dark:text-slate-100">{{ $kode }} · {{ $nama }}</p>
+                        <p class="mt-1 tabular-nums text-slate-600 dark:text-slate-300">{{ $waktu }}</p>
+                        <p class="mt-1.5 inline-block max-w-full rounded-lg px-2 py-1 font-semibold whitespace-normal {{ $warna }}">Status: {{ $label }}</p>
+                    </li>
+                @endforeach
+            </ul>
+        @endif
     </div>
 
     <div class="card p-5">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
             <div>
                 <h3 class="font-bold text-slate-800 dark:text-slate-100">Riwayat Jadwal Ruangan</h3>
-                <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Daftar seluruh riwayat pemakaian dan jadwal ruangan sekolah untuk arsip.</p>
+                <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{{ $hanyaMilikSaya ? 'Riwayat pemakaian ruangan milik Anda.' : 'Riwayat pemakaian dan jadwal ruangan sekolah.' }}</p>
             </div>
-            <a href="{{ route('sarpras.peminjaman.export.ruangan', request()->query()) }}" class="sarpras-google-btn-success justify-center px-4 py-2 text-xs font-bold shrink-0">
+            <a href="{{ route('sarpras.peminjaman.export.ruangan', $filterExport) }}" class="sarpras-google-btn-success justify-center px-4 py-2 text-xs font-bold shrink-0">
                 <i data-lucide="file-spreadsheet" class="w-4 h-4"></i> Ekspor Excel
             </a>
         </div>
         <div class="hidden md:block overflow-x-auto rounded-2xl border border-slate-100 dark:border-slate-700">
-            <table class="w-full min-w-[800px] table-fixed text-sm datatable" data-order='[[ 3, "desc" ]]'>
+            <table class="w-full min-w-[800px] table-fixed text-sm datatable" data-order='[[ 3, "desc" ]]' data-paging="false" data-info="false">
                 <colgroup>
                     <col class="w-[12%]">
                     <col class="w-[20%]">
@@ -436,7 +444,7 @@
                     <th class="py-3 px-4 text-center">Aksi</th>
                 </tr></thead>
                 <tbody>
-                @forelse($riwayatRuangan->sortByDesc('mulai') as $b)
+                @forelse($riwayatRuangan as $b)
                     @php
                         [$bl, $bc] = $bStatus[$b->status] ?? ['—','bg-slate-100'];
                         $rowTone = match ($b->status) {
@@ -448,7 +456,7 @@
                     @endphp
                     <tr class="border-b border-white/70 transition last:border-b-0 dark:border-slate-700/50 {{ $rowTone }}">
                         <td class="py-3 pl-4 pr-4 align-top font-semibold text-slate-700 dark:text-slate-200 break-words">{{ $b->ruangan?->kode }}</td>
-                        <td class="py-3 pr-4 align-top text-slate-700 dark:text-slate-200 break-words">{{ $b->peminjam?->name ?? '—' }}</td>
+                        <td class="py-3 pr-4 align-top text-slate-700 dark:text-slate-200 break-words">{{ $b->peminjam?->guru?->nama ?? $b->peminjam?->username ?? '—' }}</td>
                         <td class="py-3 pr-4 align-top text-slate-700 dark:text-slate-200 leading-snug break-words whitespace-normal">{{ $b->keperluan }}</td>
                         <td class="py-3 pr-4 align-top text-slate-600 dark:text-slate-300 whitespace-normal" data-sort="{{ $b->mulai?->format('Y-m-d H:i') }}">{{ $b->mulai?->format('d/m/Y H:i') }}</td>
                         <td class="py-3 pr-4 align-top"><span class="badge inline-flex whitespace-nowrap {{ $bc }}">{{ $bl }}</span></td>
@@ -482,7 +490,7 @@
         </div>
 
         <div class="md:hidden space-y-3">
-            @forelse($riwayatRuangan->sortByDesc('mulai') as $b)
+            @forelse($riwayatRuangan as $b)
                 @php [$bl, $bc] = $bStatus[$b->status] ?? ['—','bg-slate-100']; @endphp
                 <article class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900/40">
                     <div class="flex items-start justify-between gap-3">
@@ -494,7 +502,7 @@
                     </div>
                     <div class="mt-3">
                         <p class="text-[11px] font-bold uppercase tracking-wide text-slate-400">Peminjam</p>
-                        <p class="mt-1 text-sm font-semibold text-slate-800 dark:text-slate-100 break-words">{{ $b->peminjam?->name ?? '—' }}</p>
+                        <p class="mt-1 text-sm font-semibold text-slate-800 dark:text-slate-100 break-words">{{ $b->peminjam?->guru?->nama ?? $b->peminjam?->username ?? '—' }}</p>
                     </div>
                     <div class="mt-3">
                         <p class="text-[11px] font-bold uppercase tracking-wide text-slate-400">Kegiatan</p>
@@ -527,30 +535,43 @@
                 <div class="py-8 text-center text-slate-500">Belum ada jadwal ruangan.</div>
             @endforelse
         </div>
+        @if($riwayatRuangan->hasPages())<div class="mt-4">{{ $riwayatRuangan->links() }}</div>@endif
     </div>
 
+    @if($canBook)
     <div x-show="open" x-cloak class="fixed inset-0 z-[9990] grid place-items-center p-4 bg-slate-900/50" @click.self="open=false">
         <div class="card w-full max-w-md p-5" @click.stop>
             <h3 class="font-bold mb-1">Periksa Ketersediaan Ruangan</h3>
-            <p class="text-xs text-slate-500 dark:text-slate-400 mb-3">Sistem langsung membaca tanggal dan jam. Jika sudah ada pemakaian, ruangan ditolak otomatis.</p>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mb-3">Booking dibuka pukul 06.00 waktu sekolah, untuk hari ini, sampai akhir jam pelajaran terakhir sesuai jadwal. Selama ruangan kosong, slot langsung tercatat tanpa persetujuan.</p>
             <form method="POST" action="{{ route('sarpras.peminjaman.ruangan.store') }}" class="space-y-3">
                 @csrf
                 <select name="ruangan_id" x-model="form.ruangan_id" required class="form-input text-sm w-full">
                     <option value="">— pilih ruangan —</option>
-                    @foreach($allRooms ?? [] as $r)
-                        <option value="{{ $r->id }}">{{ $r->kode }} — {{ $r->nama }}</option>
+                    @foreach($allRooms as $r)
+                        <option value="{{ $r->id }}" @selected(old('ruangan_id') === $r->id)>{{ $r->kode }} — {{ $r->nama }}</option>
                     @endforeach
                 </select>
-                <input name="keperluan" required class="form-input text-sm w-full" placeholder="Keperluan">
-                <input type="date" name="tanggal" value="{{ now()->addDay()->format('Y-m-d') }}" required class="form-input text-sm w-full">
+                <input name="keperluan" value="{{ old('keperluan') }}" required class="form-input text-sm w-full" placeholder="Keperluan">
+                <label class="block text-xs">Tanggal pemakaian
+                    <input type="date" name="tanggal" value="{{ $booking['buka']->toDateString() }}" min="{{ $booking['buka']->toDateString() }}" max="{{ $booking['buka']->toDateString() }}" required class="form-input text-sm w-full">
+                </label>
+                @if ($booking['mulai'])
+                    <p class="text-xs font-semibold text-slate-600">Jam booking hari ini: 06:00 – {{ $booking['batas']->format('H:i') }} (akhir jam pelajaran).</p>
+                    @unless($booking['bisaAjukan'])
+                        <p class="text-xs font-semibold text-amber-700">Booking belum dibuka.</p>
+                    @endunless
+                @else
+                    <p class="text-xs font-semibold text-red-600">{{ $booking['batas'] ? 'Jam pelajaran hari ini sudah selesai, booking ruangan ditutup.' : 'Hari ini tidak ada jadwal pelajaran, jadi booking ruangan ditutup.' }}</p>
+                @endif
                 <div class="grid grid-cols-2 gap-2">
-                    <input type="time" name="jam_mulai" value="08:00" required class="form-input text-sm">
-                    <input type="time" name="jam_selesai" value="10:00" required class="form-input text-sm">
+                    <input type="time" name="jam_mulai" value="{{ old('jam_mulai', $booking['mulai']?->format('H:i')) }}" min="06:00" max="{{ $booking['batas']?->copy()->subMinute()->format('H:i') }}" required class="form-input text-sm">
+                    <input type="time" name="jam_selesai" value="{{ old('jam_selesai', $booking['selesai']?->format('H:i')) }}" min="06:01" max="{{ $booking['batas']?->format('H:i') }}" required class="form-input text-sm">
                 </div>
-                <div class="flex gap-2"><button type="button" @click="open=false" class="flex-1 py-2 rounded-xl border">Batal</button><button class="flex-1 py-2 rounded-xl bg-primary text-white font-bold">Periksa & Ajukan</button></div>
+                <div class="flex gap-2"><button type="button" @click="open=false" class="flex-1 py-2 rounded-xl border">Batal</button><button @disabled(! $booking['bisaAjukan']) class="flex-1 py-2 rounded-xl bg-primary text-white font-bold disabled:opacity-50 disabled:cursor-not-allowed">Periksa & Ajukan</button></div>
             </form>
         </div>
     </div>
+    @endif
 </div>
 @endif
 @endsection

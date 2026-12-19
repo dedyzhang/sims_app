@@ -14,6 +14,12 @@
     <span class="dash-hidden-badge">Disembunyikan</span>
     <span class="dash-collapsed-badge">Diciutkan</span>
     <div class="dash-content">
-        @includeIf('dashboard.blocks.'.$block)
+        @if(in_array($block, $hiddenBlocks, true))
+            <p class="card p-5 text-sm" x-show="!hidden.includes('{{ $block }}')">
+                {{ $blockLabel[$block] ?? $block }} akan dimuat setelah tata letak disimpan.
+            </p>
+        @else
+            @includeIf('dashboard.blocks.'.$block)
+        @endif
     </div>
 </div>

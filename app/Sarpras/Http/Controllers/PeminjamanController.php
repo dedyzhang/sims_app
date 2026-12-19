@@ -3,13 +3,14 @@
 namespace App\Sarpras\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Models\JamPelajaran;
+use App\Models\User;
 use App\Sarpras\Exports\PeminjamanBarangExport;
 use App\Sarpras\Exports\PeminjamanRuanganExport;
 use App\Sarpras\Http\Requests\PeminjamanRequest;
 use App\Sarpras\Models\Aset;
 use App\Sarpras\Models\DenahRuangan;
 use App\Sarpras\Models\Peminjaman;
-use App\Sarpras\Models\PeminjamanItem;
 use App\Sarpras\Services\RuanganJadwalService;
 use App\Sarpras\Services\SarprasActivityLogger;
 use Illuminate\Http\RedirectResponse;
@@ -28,75 +29,74 @@ class PeminjamanController extends Controller
 
     public function index(Request $request): View
     {
-        $user = auth()->user();
-        $canKelola = $user->can('sarpras.peminjaman.setujui') || $user->can('sarpras.peminjaman.kelola');
-        $tab = $request->query('tab', 'barang');
+        $user = $request->user();
+        $pemilik = $this->batasPemilik($user);
+        $tab = $request->query('tab') === 'ruangan' ? 'ruangan' : 'barang';
+        $filter = array_filter($request->only($tab === 'barang' ? ['status', 'dari', 'sampai'] : ['status', 'dari', 'sampai', 'ruangan_id']), 'is_string');
+        $data = ['tab' => $tab, 'hanyaMilikSaya' => $pemilik !== null, 'filterExport' => $filter];
+        $withPeminjam = ['peminjam:uuid,username', 'peminjam.guru:uuid,id_login,nama'];
 
-        $peminjaman = Peminjaman::with(['peminjam:uuid,username', 'ruangan:id,kode,nama,gedung,lantai'])
-            ->withCount('items')
-            ->when(! $canKelola, fn ($q) => $q->where('peminjam_id', $user->uuid))
-            ->when($request->status, fn ($q, $s) => $q->where('status', $s))
-            ->latest()
-            ->get();
-
-        $riwayatRuangan = $tab === 'ruangan'
-            ? Peminjaman::with(['peminjam:uuid,username', 'peminjam.guru:uuid,id_login,nama', 'ruangan:id,kode'])
-                ->whereNotNull('ruangan_id')
-                ->when($request->status, fn ($q, $s) => $q->where('status', $s))
+        if ($tab === 'barang') {
+            $peminjaman = PeminjamanBarangExport::query($filter['dari'] ?? null, $filter['sampai'] ?? null, $filter['status'] ?? null, $pemilik)
+                ->select('id', 'peminjam_id', 'ruangan_id', 'keperluan', 'mulai', 'selesai', 'tgl_pinjam', 'tgl_kembali_rencana', 'status')
+                ->with('ruangan:id,kode')
+                ->when($pemilik === null, fn ($q) => $q->with($withPeminjam))
+                ->withCount('items')
                 ->latest()
-                ->get()
-            : collect();
+                ->paginate(25)
+                ->withQueryString();
 
-        $pending = $canKelola
-            ? Peminjaman::with(['peminjam:uuid,username', 'ruangan:id,kode,nama'])
-                ->where('status', 'diajukan')
-                ->whereNotNull('ruangan_id')
-                ->orderBy('mulai')
-                ->get()
-            : collect();
+            return view('sarpras.peminjaman.index', $data + compact('peminjaman'));
+        }
 
-        // Ambil semua peminjaman ruangan hari ini agar semua guru bisa melihat timeline
-        $tanggalTimeline = $request->query('tanggal_timeline', now()->toDateString());
-        $jadwalTimeline = Peminjaman::with(['peminjam:uuid,username', 'peminjam.guru:uuid,id_login,nama', 'ruangan:id,kode'])
-            ->whereNotNull('ruangan_id')
-            ->whereIn('status', ['diajukan', 'dipinjam'])
-            ->whereDate('mulai', '<=', $tanggalTimeline)
-            ->whereDate('selesai', '>=', $tanggalTimeline)
-            ->get();
+        $kolomRiwayat = ['id', 'ruangan_id', 'peminjam_id', 'keperluan', 'mulai', 'selesai', 'status'];
+        $riwayatRuangan = PeminjamanRuanganExport::query($filter['dari'] ?? null, $filter['sampai'] ?? null, $filter['status'] ?? null, $filter['ruangan_id'] ?? null, $pemilik)
+            ->orderByDesc('mulai')
+            ->paginate(25, $kolomRiwayat)
+            ->withQueryString();
+        // Antrean persetujuan tetap lengkap walau riwayat dibagi per halaman.
+        $pending = $user->can('sarpras.peminjaman.setujui')
+            ? Peminjaman::whereNotNull('ruangan_id')->where('status', 'diajukan')->orderBy('mulai')->get($kolomRiwayat)
+            : new \Illuminate\Database\Eloquent\Collection();
+        (new \Illuminate\Database\Eloquent\Collection($riwayatRuangan->getCollection()->concat($pending)->all()))
+            ->load([...$withPeminjam, 'ruangan:id,kode']);
 
-        $summary = collect(DenahRuangan::STATUS)->mapWithKeys(fn ($l, $k) => [
-            $k => DenahRuangan::where('status', $k)->count(),
-        ]);
+        $statusFilter = $request->string('status_ruangan')->toString();
+        $rooms = DenahRuangan::select('id', 'kode', 'nama', 'status')->with([
+            'aset' => fn ($q) => $q->select('id', 'nama', 'ruangan_id', 'kondisi')->orderBy('nama')->orderBy('id')->limit(4),
+        ])->withCount([
+            'aset',
+            'aset as aset_baik_count' => fn ($q) => $q->where('kondisi', 'baik'),
+            'aset as aset_berisiko_count' => fn ($q) => $q->whereIn('kondisi', ['rusak_ringan', 'rusak_berat', 'hilang']),
+            'aset as aset_tidak_aktif_count' => fn ($q) => $q->where('status', '!=', 'aktif'),
+        ])->when($statusFilter, fn ($q, $v) => $q->where('status', $v))->orderBy('kode')->get();
 
-        $rooms = DenahRuangan::with([
-                'denah:id,nama',
-                'aset:id,kode,nama,kategori_id,ruangan_id,kondisi,status',
-                'aset.kategori:id,nama',
-            ])
-            ->withCount([
-                'aset as aset_count',
-                'aset as aset_baik_count' => fn ($q) => $q->where('kondisi', 'baik'),
-                'aset as aset_berisiko_count' => fn ($q) => $q->whereIn('kondisi', ['rusak_ringan', 'rusak_berat', 'hilang']),
-                'aset as aset_tidak_aktif_count' => fn ($q) => $q->where('status', '!=', 'aktif'),
-            ])
-            ->when($request->status_ruangan, fn ($q, $v) => $q->where('status', $v))
-            ->orderBy('kode')
-            ->get();
+        $tanggal = $request->query('tanggal_timeline');
+        $hari = is_string($tanggal) && ! validator(['tanggal' => $tanggal], ['tanggal' => 'date_format:Y-m-d'])->fails()
+            ? Carbon::parse($tanggal)->startOfDay() : today();
+        $awalTimeline = $hari->copy()->setTime(6, 0);
+        $akhirTimeline = $hari->copy()->setTime(18, 0);
+        // Timeline bersama hanya berisi waktu dan status, bukan identitas/keperluan peminjam.
+        $jadwalTimeline = $rooms->isEmpty() ? collect() : Peminjaman::query()
+            ->whereIn('ruangan_id', $rooms->modelKeys())
+            ->whereIn('status', ['diajukan', 'dipinjam', 'terlambat'])
+            ->where('mulai', '<', $akhirTimeline)
+            ->where('selesai', '>', $awalTimeline)
+            ->get(['ruangan_id', 'mulai', 'selesai', 'status'])
+            ->groupBy('ruangan_id');
 
-        return view('sarpras.peminjaman.index', [
-            'peminjaman' => $peminjaman,
-            'hanyaMilikSaya' => ! $canKelola,
-            'tab' => $tab,
-            'pending' => $pending,
-            'canApprove' => $canKelola,
-            'summary' => $summary,
-            'rooms' => $rooms,
-            'allRooms' => DenahRuangan::orderBy('kode')->get(['id', 'kode', 'nama']),
-            'statusFilter' => (string) $request->status_ruangan,
-            'jadwalTimeline' => $jadwalTimeline,
-            'tanggalTimeline' => $tanggalTimeline,
-            'riwayatRuangan' => $riwayatRuangan,
-        ]);
+        $canBook = $user->can('sarpras.peminjaman.ajukan');
+        $allRooms = $canBook && $statusFilter ? DenahRuangan::orderBy('kode')->get(['id', 'kode', 'nama']) : $rooms;
+        $booking = $canBook ? $this->defaultBookingRuangan() : [];
+
+        return view('sarpras.peminjaman.index', $data + compact(
+            'riwayatRuangan', 'pending', 'rooms', 'allRooms', 'hari', 'awalTimeline', 'akhirTimeline', 'jadwalTimeline', 'canBook', 'booking',
+        ));
+    }
+
+    private function batasPemilik(User $user): ?string
+    {
+        return $user->can('sarpras.peminjaman.setujui') || $user->can('sarpras.peminjaman.kelola') ? null : $user->getKey();
     }
 
     public function create(): View
@@ -113,26 +113,23 @@ class PeminjamanController extends Controller
         $mulai = Carbon::parse($data['mulai']);
         $selesai = Carbon::parse($data['selesai']);
 
-        if (! empty($data['ruangan_id']) && DenahRuangan::whereKey($data['ruangan_id'])->where('status', '!=', 'tersedia')->exists()) {
-            return back()->withInput()
-                ->with('gagal', 'Ruangan sudah digunakan atau tidak tersedia.');
+        if (! empty($data['ruangan_id'])) {
+            $mulai->setTimezone(config('app.timezone'));
+            $selesai->setTimezone(config('app.timezone'));
         }
 
-        if (! empty($data['ruangan_id']) && $this->jadwalRuangan->bentrok($data['ruangan_id'], $mulai, $selesai)) {
-            return back()->withInput()
-                ->with('gagal', 'Ruangan sudah digunakan atau dipinjam pada rentang waktu tersebut.');
-        }
-
-        $asetIds = array_values(array_filter($data['aset_id'] ?? []));
-        if ($pesanAset = $this->pesanAsetBentrok($asetIds, $mulai, $selesai)) {
-            return back()->withInput()->with('gagal', $pesanAset);
-        }
-
-        if ($pesanAset = $this->pesanAsetTidakAktif($asetIds)) {
-            return back()->withInput()->with('gagal', $pesanAset);
-        }
-
+        $asetIds = array_values(array_unique($data['aset_id'] ?? []));
         $peminjaman = DB::transaction(function () use ($request, $data, $mulai, $selesai, $asetIds) {
+            if (! empty($data['ruangan_id']) && ($pesan = $this->cekBookingRuangan($data['ruangan_id'], $mulai, $selesai))) {
+                return $pesan;
+            }
+            if ($pesan = $this->jadwalRuangan->cekAset($asetIds, $mulai, $selesai)) {
+                return $pesan;
+            }
+            if (! empty($data['ruangan_id']) && $selesai->lte(now())) {
+                return 'Jam selesai pemakaian ruangan sudah lewat.';
+            }
+
             $peminjaman = Peminjaman::create([
                 'kode' => 'PJM-' . now()->format('Ymd') . '-' . Str::upper(Str::random(4)),
                 'peminjam_id' => $request->user()->getKey(),
@@ -147,7 +144,7 @@ class PeminjamanController extends Controller
                 'disetujui_pada' => now(),
             ]);
 
-            foreach (($data['aset_id'] ?? []) as $asetId) {
+            foreach ($asetIds as $asetId) {
                 $peminjaman->items()->create([
                     'aset_id' => $asetId,
                     'qty' => (int) ($data['qty'][$asetId] ?? 1),
@@ -159,11 +156,15 @@ class PeminjamanController extends Controller
             }
 
             return $peminjaman;
-        });
+        }, 3); // SQLite: ulang otomatis bila "database is locked" saat booking bersamaan.
+
+        if (is_string($peminjaman)) {
+            return back()->withInput()->with('gagal', $peminjaman);
+        }
 
         SarprasActivityLogger::log('peminjaman.auto_disetujui', $peminjaman, [
             'ruangan_id' => $peminjaman->ruangan_id,
-            'jumlah_aset' => $peminjaman->items()->count(),
+            'jumlah_aset' => count($asetIds),
         ]);
 
         return redirect()->route('sarpras.peminjaman.show', $peminjaman)
@@ -176,7 +177,7 @@ class PeminjamanController extends Controller
         $data = $request->validate([
             'ruangan_id' => ['required', 'uuid', 'exists:sarpras_denah_ruangan,id'],
             'keperluan' => ['required', 'string', 'max:255'],
-            'tanggal' => ['required', 'date'],
+            'tanggal' => ['required', 'date_format:Y-m-d'],
             'jam_mulai' => ['required', 'date_format:H:i'],
             'jam_selesai' => ['required', 'date_format:H:i', 'after:jam_mulai'],
         ], [
@@ -186,27 +187,29 @@ class PeminjamanController extends Controller
         $mulai = Carbon::parse($data['tanggal'] . ' ' . $data['jam_mulai']);
         $selesai = Carbon::parse($data['tanggal'] . ' ' . $data['jam_selesai']);
 
-        if (DenahRuangan::whereKey($data['ruangan_id'])->where('status', '!=', 'tersedia')->exists()) {
-            return back()->withInput()->with('gagal', 'Ruangan sudah digunakan atau tidak tersedia.');
-        }
+        $peminjaman = DB::transaction(function () use ($request, $data, $mulai, $selesai) {
+            if ($pesan = $this->cekBookingRuangan($data['ruangan_id'], $mulai, $selesai)) {
+                return $pesan;
+            }
 
-        if ($this->jadwalRuangan->bentrok($data['ruangan_id'], $mulai, $selesai)) {
-            return back()->withInput()->with('gagal', 'Ruangan sudah digunakan atau dipinjam pada rentang waktu tersebut.');
-        }
+            return Peminjaman::create([
+                'kode' => 'PJM-' . now()->format('Ymd') . '-' . Str::upper(Str::random(4)),
+                'peminjam_id' => $request->user()->getKey(),
+                'ruangan_id' => $data['ruangan_id'],
+                'keperluan' => $data['keperluan'],
+                'mulai' => $mulai,
+                'selesai' => $selesai,
+                'tgl_pinjam' => $mulai->toDateString(),
+                'tgl_kembali_rencana' => $selesai->toDateString(),
+                'status' => 'dipinjam',
+                'disetujui_oleh' => $request->user()->getKey(),
+                'disetujui_pada' => now(),
+            ]);
+        }, 3); // SQLite: ulang otomatis bila "database is locked" saat booking bersamaan.
 
-        $peminjaman = Peminjaman::create([
-            'kode' => 'PJM-' . now()->format('Ymd') . '-' . Str::upper(Str::random(4)),
-            'peminjam_id' => $request->user()->getKey(),
-            'ruangan_id' => $data['ruangan_id'],
-            'keperluan' => $data['keperluan'],
-            'mulai' => $mulai,
-            'selesai' => $selesai,
-            'tgl_pinjam' => $mulai->toDateString(),
-            'tgl_kembali_rencana' => $selesai->toDateString(),
-            'status' => 'dipinjam',
-            'disetujui_oleh' => $request->user()->getKey(),
-            'disetujui_pada' => now(),
-        ]);
+        if (is_string($peminjaman)) {
+            return back()->withInput()->with('gagal', $peminjaman);
+        }
 
         SarprasActivityLogger::log('peminjaman.ruangan.auto_disetujui', $peminjaman);
 
@@ -214,55 +217,134 @@ class PeminjamanController extends Controller
             ->with('sukses', 'Ruangan tersedia dan langsung tercatat dipinjam. Tidak perlu menunggu persetujuan.');
     }
 
-    public function show(Peminjaman $peminjaman): View
+    /** Panggil dalam transaksi yang sama dengan penyimpanan booking. */
+    private function cekBookingRuangan(string $id, Carbon $mulai, Carbon $selesai): ?string
     {
-        $user = auth()->user();
-        $canKelola = $user->can('sarpras.peminjaman.setujui') || $user->can('sarpras.peminjaman.kelola');
-        if (! $canKelola && $peminjaman->peminjam_id !== $user->getKey()) {
-            abort(403);
+        $sekarang = now();
+        if ($sekarang->lt($sekarang->copy()->setTime(6, 0))) {
+            return 'Booking ruangan hari ini dibuka pukul 06.00 waktu sekolah.';
         }
 
-        $peminjaman->load(['peminjam:uuid,username', 'penyetuju:uuid,username', 'ruangan:id,kode,nama', 'items.aset:id,kode,nama']);
+        $zona = $sekarang->getTimezone();
+        if (! $mulai->copy()->setTimezone($zona)->isSameDay($sekarang)
+            || ! $selesai->copy()->setTimezone($zona)->isSameDay($sekarang)) {
+            return 'Booking ruangan hanya untuk hari ini. Pilih jam mulai dan selesai pada tanggal yang sama.';
+        }
+        // Pemakaian paling awal 06.00 dan paling lambat akhir jam pelajaran terakhir hari ini
+        // (jadwal jam pelajaran). Jam mulai boleh sudah lewat (slot sedang berjalan) selama
+        // slotnya belum selesai. Presisi formulir menit.
+        if ($mulai->lt($sekarang->copy()->setTime(6, 0))) {
+            return 'Pemakaian ruangan paling awal pukul 06.00.';
+        }
+        $batas = $this->batasBookingHariIni();
+        if (! $batas) {
+            return 'Hari ini tidak ada jadwal pelajaran, jadi booking ruangan ditutup.';
+        }
+        if ($selesai->gt($batas)) {
+            return 'Booking ruangan hari ini hanya sampai pukul '.$batas->format('H:i').', sesuai akhir jam pelajaran.';
+        }
+        if ($selesai->lte($sekarang->copy()->startOfMinute())) {
+            return 'Jam selesai pemakaian ruangan sudah lewat.';
+        }
 
-        return view('sarpras.peminjaman.show', compact('peminjaman'));
+        $ruangan = $this->jadwalRuangan->kunciRuangan($id);
+        if ($selesai->lte(now())) {
+            return 'Jam selesai pemakaian ruangan sudah lewat.';
+        }
+        if ($ruangan?->status !== 'tersedia') {
+            return 'Ruangan sudah digunakan atau tidak tersedia.';
+        }
+        if ($this->jadwalRuangan->bentrok($id, $mulai, $selesai)) {
+            return 'Ruangan sudah digunakan atau dipinjam pada rentang waktu tersebut.';
+        }
+
+        return $selesai->lte(now()) ? 'Jam selesai pemakaian ruangan sudah lewat.' : null;
+    }
+
+    /** Akhir jam pelajaran (jenis 'pelajaran') terakhir hari ini; null bila hari ini tanpa jadwal. */
+    private function batasBookingHariIni(): ?Carbon
+    {
+        $akhir = JamPelajaran::where('hari', now()->dayOfWeekIso)
+            ->where('jenis', 'pelajaran')
+            ->max('jam_selesai');
+
+        return $akhir ? now()->setTimeFromTimeString((string) $akhir)->startOfMinute() : null;
+    }
+
+    private function defaultBookingRuangan(): array
+    {
+        $sekarang = now();
+        $buka = $sekarang->copy()->setTime(6, 0);
+        $batas = $this->batasBookingHariIni();
+        $tersedia = $batas && $batas->gt($buka) && $sekarang->lt($batas);
+        $mulai = $tersedia ? $sekarang->copy()->max($buka)->ceilMinutes(15)->min($batas->copy()->subMinute()) : null;
+
+        return [
+            'buka' => $buka, 'batas' => $batas, 'bisaAjukan' => $tersedia && $sekarang->gte($buka),
+            'mulai' => $mulai, 'selesai' => $mulai?->copy()->addHour()->min($batas),
+        ];
+    }
+
+    public function show(Peminjaman $peminjaman): View
+    {
+        $pemilik = $this->batasPemilik(auth()->user());
+        abort_if($pemilik !== null && $peminjaman->peminjam_id !== $pemilik, 403);
+
+        $peminjaman->load(['peminjam:uuid,username', 'peminjam.guru:uuid,id_login,nama', 'ruangan:id,kode,nama', 'items.aset:id,kode,nama']);
+        $namaPeminjam = $peminjaman->peminjam?->guru?->nama ?? $peminjaman->peminjam?->username;
+
+        return view('sarpras.peminjaman.show', compact('peminjaman', 'namaPeminjam'));
     }
 
     public function setujui(Request $request, Peminjaman $peminjaman): RedirectResponse
     {
-        if ($peminjaman->status !== 'diajukan') {
-            return back()->with('gagal', 'Peminjaman sudah diproses.');
-        }
+        $hasil = DB::transaction(function () use ($request, $peminjaman) {
+            $ruangan = $peminjaman->ruangan_id ? $this->jadwalRuangan->kunciRuangan($peminjaman->ruangan_id) : null;
+            $aktual = Peminjaman::whereKey($peminjaman->getKey())->lockForUpdate()->first();
+            if ($aktual?->status !== 'diajukan') {
+                return 'Peminjaman sudah diproses.';
+            }
 
-        if ($peminjaman->ruangan_id && $this->jadwalRuangan->bentrok(
-            $peminjaman->ruangan_id,
-            $peminjaman->mulai,
-            $peminjaman->selesai,
-            $peminjaman->id,
-        )) {
-            return back()->with('gagal', 'Tidak bisa disetujui: jadwal ruangan bentrok dengan peminjaman lain.');
-        }
+            // Pengajuan lama tidak mengikuti pembatasan hari pembuatan booking baru.
+            // Pinjaman barang lama tanpa jam memakai tanggal inklusif.
+            $mulai = $aktual->mulai ?? $aktual->tgl_pinjam;
+            $selesai = $aktual->selesai ?? $aktual->tgl_kembali_rencana?->copy()->addDay();
+            if (! $mulai || ! $selesai || $selesai->lte($mulai) || $selesai->lte(now())) {
+                return 'Tidak bisa disetujui: jadwal peminjaman tidak valid atau sudah lewat.';
+            }
+            if ($aktual->ruangan_id) {
+                if ($ruangan?->id !== $aktual->ruangan_id || $ruangan->status !== 'tersedia' || ! $aktual->mulai || ! $aktual->selesai) {
+                    return 'Tidak bisa disetujui: ruangan atau jadwalnya tidak tersedia.';
+                }
+                if ($this->jadwalRuangan->bentrok($ruangan->id, $mulai, $selesai, $aktual->id)) {
+                    return 'Tidak bisa disetujui: jadwal ruangan bentrok dengan peminjaman lain.';
+                }
+            }
 
-        $asetIds = $peminjaman->items()->pluck('aset_id')->filter()->all();
-        if ($pesanAset = $this->pesanAsetBentrok($asetIds, $peminjaman->mulai, $peminjaman->selesai, $peminjaman->id)) {
-            return back()->with('gagal', 'Tidak bisa disetujui: ' . $pesanAset);
-        }
+            $asetIds = $aktual->items()->lockForUpdate()->pluck('aset_id')->filter()->unique()->values()->all();
+            if ($pesan = $this->jadwalRuangan->cekAset($asetIds, $mulai, $selesai, $aktual->id)) {
+                return 'Tidak bisa disetujui: '.$pesan;
+            }
+            if ($selesai->lte(now())) {
+                return 'Tidak bisa disetujui: jadwal peminjaman sudah lewat.';
+            }
 
-        $asetTidakAktif = Aset::whereIn('id', $asetIds)->where('status', '!=', 'aktif')->exists();
-        if ($asetTidakAktif) {
-            return back()->with('gagal', 'Tidak bisa disetujui: ada aset yang tidak tersedia (sudah dipinjam atau sedang perbaikan).');
-        }
-
-        DB::transaction(function () use ($request, $peminjaman) {
-            $peminjaman->update([
+            $aktual->update([
                 'status' => 'dipinjam',
                 'disetujui_oleh' => $request->user()->getKey(),
                 'disetujui_pada' => now(),
             ]);
-            $peminjaman->items()->with('aset')->get()
-                ->each(fn ($it) => $it->aset?->update(['status' => 'dipinjam']));
-        });
+            if ($asetIds !== []) {
+                Aset::whereKey($asetIds)->update(['status' => 'dipinjam']);
+            }
 
-        SarprasActivityLogger::log('peminjaman.disetujui', $peminjaman);
+            return $aktual;
+        }, 3);
+
+        if (is_string($hasil)) {
+            return back()->with('gagal', $hasil);
+        }
+        SarprasActivityLogger::log('peminjaman.disetujui', $hasil);
 
         return back()->with('sukses', 'Peminjaman disetujui.');
     }
@@ -270,15 +352,15 @@ class PeminjamanController extends Controller
     public function tolak(Request $request, Peminjaman $peminjaman): RedirectResponse
     {
         $request->validate(['alasan_tolak' => ['required', 'string', 'max:1000']]);
-        if ($peminjaman->status !== 'diajukan') {
-            return back()->with('gagal', 'Peminjaman sudah diproses.');
-        }
-        $peminjaman->update([
+        $ditolak = Peminjaman::whereKey($peminjaman->getKey())->where('status', 'diajukan')->update([
             'status' => 'ditolak',
             'alasan_tolak' => $request->alasan_tolak,
             'disetujui_oleh' => $request->user()->getKey(),
             'disetujui_pada' => now(),
         ]);
+        if (! $ditolak) {
+            return back()->with('gagal', 'Peminjaman sudah diproses.');
+        }
 
         SarprasActivityLogger::log('peminjaman.ditolak', $peminjaman);
 
@@ -291,20 +373,29 @@ class PeminjamanController extends Controller
             abort(403, 'Anda tidak berhak menyelesaikan peminjaman ini.');
         }
 
-        if (! in_array($peminjaman->status, ['dipinjam', 'terlambat'])) {
+        $hasil = DB::transaction(function () use ($peminjaman) {
+            $aktual = Peminjaman::whereKey($peminjaman->getKey())->lockForUpdate()->first();
+            if (! in_array($aktual?->status, ['dipinjam', 'terlambat'], true)) {
+                return null;
+            }
+            $aktual->update(['status' => 'dikembalikan', 'tgl_kembali_aktual' => now()->toDateString()]);
+            // Pertahankan pinjaman aktif lainnya, dan jangan buka peminjaman aset yang masih rusak.
+            Aset::where('status', 'dipinjam')
+                ->whereIn('id', $aktual->items()->getQuery()->select('aset_id'))
+                ->whereDoesntHave('peminjamanItem.peminjaman', fn ($q) => $q->whereIn('status', ['dipinjam', 'terlambat']))
+                ->update(['status' => DB::raw("case when exists (
+                    select 1 from sarpras_perbaikan where aset_id = sarpras_aset.id and status in ('antri', 'dikerjakan')
+                ) or exists (
+                    select 1 from sarpras_laporan_kerusakan where aset_id = sarpras_aset.id and status in ('dilaporkan', 'diterima')
+                ) then 'perbaikan' else 'aktif' end")]);
+
+            return $aktual;
+        }, 3);
+        if (! $hasil) {
             return back()->with('gagal', 'Status peminjaman tidak bisa dikembalikan.');
         }
 
-        DB::transaction(function () use ($peminjaman) {
-            $peminjaman->update([
-                'status' => 'dikembalikan',
-                'tgl_kembali_aktual' => now()->toDateString(),
-            ]);
-            $peminjaman->items()->with('aset')->get()
-                ->each(fn ($it) => $it->aset?->update(['status' => 'aktif']));
-        });
-
-        SarprasActivityLogger::log('peminjaman.dikembalikan', $peminjaman);
+        SarprasActivityLogger::log('peminjaman.dikembalikan', $hasil);
 
         return back()->with('sukses', 'Peminjaman selesai / aset dikembalikan.');
     }
@@ -315,69 +406,22 @@ class PeminjamanController extends Controller
             abort(403, 'Anda tidak berhak menghapus peminjaman ini.');
         }
 
-        if (in_array($peminjaman->status, ['dipinjam', 'terlambat'])) {
-            return back()->with('gagal', 'Peminjaman yang sedang aktif tidak bisa dihapus. Silakan selesaikan terlebih dahulu.');
-        }
+        $dihapus = DB::transaction(function () use ($peminjaman) {
+            $aktual = Peminjaman::whereKey($peminjaman->getKey())->lockForUpdate()->first();
+            if (! $aktual || in_array($aktual->status, ['dipinjam', 'terlambat'], true)) {
+                return false;
+            }
+            $aktual->items()->delete();
 
-        DB::transaction(function () use ($peminjaman) {
-            $peminjaman->items()->delete();
-            $peminjaman->delete();
-        });
+            return $aktual->delete();
+        }, 3);
+        if (! $dihapus) {
+            return back()->with('gagal', 'Peminjaman tidak ditemukan atau masih aktif.');
+        }
 
         SarprasActivityLogger::log('peminjaman.dihapus', $peminjaman);
 
         return back()->with('sukses', 'Riwayat jadwal ruangan berhasil dihapus.');
-    }
-
-    /**
-     * @param  list<string>  $asetIds
-     */
-    private function pesanAsetBentrok(array $asetIds, Carbon $mulai, Carbon $selesai, ?string $kecualiPeminjamanId = null): ?string
-    {
-        if ($asetIds === []) {
-            return null;
-        }
-
-        $item = PeminjamanItem::query()
-            ->whereIn('aset_id', $asetIds)
-            ->whereHas('peminjaman', function ($q) use ($mulai, $selesai, $kecualiPeminjamanId) {
-                $q->whereIn('status', ['diajukan', 'dipinjam', 'terlambat'])
-                    ->where('mulai', '<', $selesai)
-                    ->where('selesai', '>', $mulai)
-                    ->when($kecualiPeminjamanId, fn ($q) => $q->where('id', '!=', $kecualiPeminjamanId));
-            })
-            ->with('aset:id,kode,nama')
-            ->first();
-
-        if (! $item) {
-            return null;
-        }
-
-        $label = $item->aset?->kode ?? $item->aset_id;
-
-        return "Aset {$label} sudah diajukan atau dipinjam pada rentang waktu tersebut.";
-    }
-
-    /**
-     * @param  list<string>  $asetIds
-     */
-    private function pesanAsetTidakAktif(array $asetIds): ?string
-    {
-        if ($asetIds === []) {
-            return null;
-        }
-
-        $aset = Aset::whereIn('id', $asetIds)
-            ->where('status', '!=', 'aktif')
-            ->first(['id', 'kode', 'status']);
-
-        if (! $aset) {
-            return null;
-        }
-
-        $label = $aset->kode ?? $aset->id;
-
-        return "Aset {$label} sudah digunakan atau tidak tersedia.";
     }
 
     public function exportRuanganExcel(Request $request)
@@ -389,7 +433,8 @@ class PeminjamanController extends Controller
                 $request->query('dari'),
                 $request->query('sampai'),
                 $request->query('status'),
-                $request->query('ruangan_id')
+                $request->query('ruangan_id'),
+                $this->batasPemilik($request->user()),
             ),
             $filename
         );
@@ -397,8 +442,8 @@ class PeminjamanController extends Controller
 
     public function exportBarangExcel(Request $request)
     {
-        $user = auth()->user();
-        $canKelola = $user->can('sarpras.peminjaman.setujui') || $user->can('sarpras.peminjaman.kelola');
+        $user = $request->user();
+        $canKelola = $this->batasPemilik($user) === null;
         $filename = 'arsip-peminjaman-barang-' . now()->format('Ymd') . '.xlsx';
 
         return Excel::download(

@@ -547,6 +547,7 @@ function ujianKerjakan(cfg) {
                     attempt: cfg.attemptUuid,
                     activate: () => { this._shellAktif = true; this.intentional = false; this.fsActive = true; },
                     suspend: () => { if (this._shellAktif) this.kunci(); },
+                    wasTransferred: () => this.perangkatLain === true,
                 });
             }
             window.addEventListener('sims-exam-shell', (e) => {

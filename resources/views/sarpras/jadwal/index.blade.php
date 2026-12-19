@@ -9,6 +9,14 @@
         <i data-lucide="plus" class="w-4 h-4"></i> Jadwal
     </a>
 </div>
+<div class="mb-4 flex flex-wrap gap-3 text-sm">
+    @if($jatuhTempo)
+        <span class="font-semibold">Hanya jadwal jatuh tempo</span>
+        <a class="text-primary hover:underline" href="{{ route('sarpras.jadwal.index') }}">Lihat semua jadwal</a>
+    @else
+        <a class="text-primary hover:underline" href="{{ route('sarpras.jadwal.index', ['filter' => 'jatuh_tempo']) }}">Hanya jadwal jatuh tempo</a>
+    @endif
+</div>
 <div class="bg-white rounded-lg shadow overflow-x-auto">
     <table class="w-full text-sm">
         <thead><tr class="text-left text-gray-500 border-b">
@@ -20,7 +28,7 @@
                 <td class="py-2 px-4 font-medium">{{ $j->nama }}</td>
                 <td>{{ $j->aset?->nama ?? '-' }}</td>
                 <td>{{ $j->interval_hari }} hari</td>
-                <td>{{ optional($j->tgl_berikutnya)->format('d/m/Y') }} @if($j->jatuh_tempo)<span class="text-red-600 text-xs">(jatuh tempo)</span>@endif</td>
+                <td>{{ optional($j->tgl_berikutnya)->format('d/m/Y') }} @if($j->aktif && $j->tgl_berikutnya?->isToday())<span class="text-amber-700 text-xs">(jatuh tempo hari ini)</span>@elseif($j->jatuh_tempo)<span class="text-red-600 text-xs">(lewat jatuh tempo)</span>@endif</td>
                 <td>{!! $j->aktif ? '✅' : '—' !!}</td>
                 <td class="px-4 flex gap-3">
                     <a href="{{ route('sarpras.jadwal.edit', $j) }}" class="text-blue-600 hover:underline">Edit</a>

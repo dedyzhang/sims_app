@@ -4,6 +4,7 @@ namespace App\Sarpras\Exports;
 
 use App\Sarpras\Models\Peminjaman;
 use App\Support\CetakExcelStyle;
+use Illuminate\Database\Eloquent\Builder;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithColumnWidths;
 use Maatwebsite\Excel\Concerns\WithEvents;
@@ -15,6 +16,10 @@ use PhpOffice\PhpSpreadsheet\Style\Alignment;
 
 class PeminjamanRuanganExport implements FromCollection, WithHeadings, WithMapping, WithColumnWidths, WithTitle, WithEvents
 {
+    use LoadsPeminjamanUsers;
+
+    private int $no = 0;
+
     public const HEADINGS = [
         'No',
         'Kode Booking',
@@ -36,24 +41,28 @@ class PeminjamanRuanganExport implements FromCollection, WithHeadings, WithMappi
         private ?string $sampai = null,
         private ?string $status = null,
         private ?string $ruanganId = null,
+        private ?string $pemilik = null,
     ) {}
+
+    public static function query(?string $dari, ?string $sampai, ?string $status, ?string $ruanganId, ?string $pemilik): Builder
+    {
+        return Peminjaman::query()
+            ->whereNotNull('ruangan_id')
+            ->when($pemilik !== null, fn ($q) => $q->where('peminjam_id', $pemilik))
+            ->when($dari, fn ($q, $v) => $q->whereDate('mulai', '>=', $v))
+            ->when($sampai, fn ($q, $v) => $q->whereDate('mulai', '<=', $v))
+            ->when($status, fn ($q, $v) => $q->where('status', $v))
+            ->when($ruanganId, fn ($q, $v) => $q->where('ruangan_id', $v));
+    }
 
     public function collection()
     {
-        return Peminjaman::with([
-                'ruangan:id,kode,nama,gedung,lantai',
-                'peminjam:uuid,username',
-                'peminjam.guru:uuid,id_login,nama',
-                'penyetuju:uuid,username',
-                'penyetuju.guru:uuid,id_login,nama',
-            ])
-            ->whereNotNull('ruangan_id')
-            ->when($this->dari, fn ($q, $v) => $q->whereDate('mulai', '>=', $v))
-            ->when($this->sampai, fn ($q, $v) => $q->whereDate('mulai', '<=', $v))
-            ->when($this->status, fn ($q, $v) => $q->where('status', $v))
-            ->when($this->ruanganId, fn ($q, $v) => $q->where('ruangan_id', $v))
+        $rows = self::query($this->dari, $this->sampai, $this->status, $this->ruanganId, $this->pemilik)
+            ->with('ruangan:id,kode,nama,gedung,lantai')
             ->orderByDesc('mulai')
             ->get();
+
+        return $this->loadPeminjamanUsers($rows);
     }
 
     public function headings(): array
@@ -68,9 +77,6 @@ class PeminjamanRuanganExport implements FromCollection, WithHeadings, WithMappi
 
     public function map($p): array
     {
-        static $no = 0;
-        $no++;
-
         $ruangan = $p->ruangan ? "{$p->ruangan->kode} - {$p->ruangan->nama}" : '-';
         if ($p->ruangan && ($p->ruangan->gedung || $p->ruangan->lantai)) {
             $lokasi = array_filter([
@@ -82,7 +88,7 @@ class PeminjamanRuanganExport implements FromCollection, WithHeadings, WithMappi
             }
         }
 
-        $namaPeminjam = $p->peminjam?->name ?: ($p->peminjam?->guru?->nama ?: ($p->peminjam?->username ?: '-'));
+        $namaPeminjam = $p->peminjam?->guru?->nama ?? $p->peminjam?->siswa?->nama ?? $p->peminjam?->username ?? '-';
         $usernamePeminjam = $p->peminjam?->username ?: '-';
 
         $waktuMulai = $p->mulai ? $p->mulai->format('d/m/Y H:i') : '-';
@@ -112,12 +118,12 @@ class PeminjamanRuanganExport implements FromCollection, WithHeadings, WithMappi
             default => ucfirst((string) $p->status),
         };
 
-        $disetujuiOleh = $p->penyetuju?->name ?: ($p->penyetuju?->guru?->nama ?: ($p->penyetuju?->username ?: '-'));
+        $disetujuiOleh = $p->penyetuju?->guru?->nama ?? $p->penyetuju?->siswa?->nama ?? $p->penyetuju?->username ?? '-';
         $alasanTolak = $p->alasan_tolak ?: '-';
         $waktuPengajuan = $p->created_at ? $p->created_at->format('d/m/Y H:i') : '-';
 
         return [
-            $no,
+            ++$this->no,
             $p->kode ?: '-',
             $ruangan,
             $namaPeminjam,
@@ -156,7 +162,7 @@ class PeminjamanRuanganExport implements FromCollection, WithHeadings, WithMappi
     {
         return [
             AfterSheet::class => function (AfterSheet $event) {
-                $count = $this->collection()->count();
+                $count = $event->sheet->getDelegate()->getHighestDataRow() - 1;
                 CetakExcelStyle::kopDanTabel(
                     $event->sheet->getDelegate(),
                     'RIWAYAT PEMINJAMAN RUANGAN',

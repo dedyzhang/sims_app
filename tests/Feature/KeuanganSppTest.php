@@ -562,6 +562,8 @@ class KeuanganSppTest extends TestCase
 
     public function test_ortu_lihat_bukti_lunas(): void
     {
+        Storage::fake('local');
+        Storage::disk('local')->put('bukti-spp/x.jpg', 'dummy');
         $ortu = $this->makeUser('orangtua', 'ortu_receipt');
         $kelas = $this->makeKelas();
         $siswa = $this->makeSiswa($kelas);
@@ -577,7 +579,36 @@ class KeuanganSppTest extends TestCase
         $this->actingAs($ortu)->get('/tagihan-spp/' . $p->uuid)
             ->assertOk()
             ->assertSee('Lunas')
-            ->assertSee('Bukti Pembayaran');
+            ->assertSee('alt="Bukti pembayaran"', false)
+            ->assertSee($p->bukti_url);
+        $this->get(route('keuangan.tagihan.index'))->assertOk()->assertSee('Lihat bukti');
+    }
+
+    public function test_ortu_melihat_detail_pembayaran_tanpa_struk_jika_file_bukti_tidak_ada(): void
+    {
+        Storage::fake('local');
+        $ortu = $this->makeUser('orangtua', 'ortu_tanpa_bukti');
+        $siswa = $this->makeSiswa($this->makeKelas());
+        Orangtua::create(['id_login' => $ortu->uuid, 'id_siswa' => $siswa->uuid]);
+        $this->actingAs($ortu);
+
+        foreach ([1 => null, 2 => 'bukti-spp/hilang.jpg'] as $bulan => $path) {
+            $p = SppPembayaran::create([
+                'id_siswa' => $siswa->uuid, 'tahun_ajaran' => TahunAjaran::current(),
+                'bulan' => $bulan, 'nominal' => 150000, 'status' => 'lunas',
+                'bukti_path' => $path, 'bank' => 'BCA',
+            ]);
+
+            $this->get(route('keuangan.tagihan.show', $p))->assertOk()
+                ->assertSee('aria-current="step"', false)
+                ->assertSee('BCA')
+                ->assertDontSee('alt="Bukti pembayaran"', false)
+                ->assertDontSee('Tidak ada gambar bukti');
+        }
+
+        $this->get(route('keuangan.tagihan.index'))->assertOk()
+            ->assertSee('Detail pembayaran')
+            ->assertDontSee('Lihat bukti');
     }
 
     public function test_ortu_tidak_bisa_akses_tagihan_anak_lain(): void

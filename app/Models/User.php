@@ -189,6 +189,11 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
             ->all();
     }
 
+    public function orangtuaUtama(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(Orangtua::class, 'id_login', 'uuid');
+    }
+
     public function orangtuaRecords()
     {
         return $this->hasMany(Orangtua::class, 'id_login', 'uuid');
@@ -240,7 +245,9 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
     private function hitungNamaTampilan(): string
     {
         if ($this->access === 'orangtua') {
-            $anak = Orangtua::where('id_login', $this->uuid)->with('siswa:uuid,nama')->first()?->siswa?->nama;
+            $anak = $this->relationLoaded('orangtuaUtama')
+                ? $this->orangtuaUtama?->siswa?->nama
+                : Orangtua::where('id_login', $this->uuid)->with('siswa:uuid,nama')->first()?->siswa?->nama;
             return $anak ? 'Ortu ' . $anak : ($this->username ?? 'Ortu');
         }
         // Siswa: ambil KOLOM nama saja & jangan cari ke tabel guru dulu. Dulu `$this->guru` lalu

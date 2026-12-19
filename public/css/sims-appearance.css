@@ -139,7 +139,8 @@ body[data-appearance-enabled="1"] .sidebar {
 }
 body[data-appearance-enabled="1"] .sidebar :is(.nav-link,.nav-group) { color: var(--stx) !important; }
 body[data-appearance-enabled="1"] .sidebar :is(.nav-icon,.nav-section,.nav-sublink-more) { color: var(--stx) !important; }
-body[data-appearance-enabled="1"][data-style="corporate"] .sidebar { --sbg: #182534; --stx: #e3ebf6; }
+/* Gaya corporate: sidebar gelap hanya bila tema tidak memberi palet sidebar sendiri (cegah teks terang di atas sidebar putih). */
+body[data-appearance-enabled="1"][data-style="corporate"] .sidebar { --sbg: var(--sims-sidebar-bg, #182534); --stx: var(--sims-sidebar-text, #e3ebf6); }
 .dark body[data-appearance-enabled="1"] .sidebar { --sbg: var(--ui-sidebar); --stx: var(--ui-text); }
 body[data-appearance-enabled="1"] .sidebar :is(.nav-link.active,.nav-group.has-active) { color: var(--ui-text) !important; }
 body[data-appearance-enabled="1"][data-ui-theme="bento"] .sidebar .nav-link.active { color: #fff !important; }

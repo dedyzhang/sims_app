@@ -11,7 +11,7 @@
     @endcan
     @can('sarpras.peminjaman.ajukan')
         <a href="{{ route('sarpras.peminjaman.create') }}" class="inline-flex items-center gap-2 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold hover:bg-slate-50 dark:hover:bg-slate-800">
-            <i data-lucide="hand-helping" class="w-4 h-4"></i> Pinjam Barang
+            <i data-lucide="hand-helping" class="w-4 h-4"></i> Pinjam Barang atau Ruangan
         </a>
     @endcan
 @endsection
@@ -48,15 +48,15 @@
             'note' => $kerusakanDarurat . ' tinggi/darurat',
             'icon' => 'triangle-alert',
             'tone' => 'rose',
-            'url' => route('sarpras.kerusakan.index'),
+            'url' => route('sarpras.kerusakan.index', ['status' => 'terbuka']),
         ],
         [
             'label' => 'Persetujuan Menunggu',
-            'value' => $persetujuanMenunggu . ' usulan',
-            'note' => $peminjamanMenunggu . ' pinjam menunggu · ' . $pengadaanPending . ' usulan',
+            'value' => $pengadaanPending . ' usulan pengadaan',
+            'note' => 'Buka antrean usulan kebutuhan sekolah',
             'icon' => 'clipboard-check',
             'tone' => 'blue',
-            'url' => route('sarpras.peminjaman.index', ['status' => 'diajukan']),
+            'url' => route('sarpras.pengadaan.index', ['status' => 'diajukan']),
         ],
         [
             'label' => 'Perbaikan Berjalan',
@@ -64,7 +64,7 @@
             'note' => $jadwalJatuhTempo . ' jadwal jatuh tempo',
             'icon' => 'wrench',
             'tone' => 'slate',
-            'url' => route('sarpras.perbaikan.index'),
+            'url' => route('sarpras.perbaikan.index', ['status' => 'berjalan']),
         ],
     ];
 
@@ -98,7 +98,7 @@
                 <h2 class="font-extrabold text-slate-800 dark:text-slate-100">Antrean Kerja Sarpras</h2>
                 <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Urutan pekerjaan harian yang perlu diputuskan atau ditindaklanjuti.</p>
             </div>
-            <span class="badge bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">{{ collect($antreanKerja)->sum('count') }} item</span>
+            <span class="badge bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">{{ collect($antreanKerja)->sum('count') - $pinjamanCampuran }} item</span>
         </div>
         <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
             @foreach($antreanKerja as $item)
@@ -107,7 +107,7 @@
                     <span class="grid place-items-center w-10 h-10 rounded-xl {{ $c['bg'] }} {{ $c['text'] }}"><i data-lucide="{{ $item['icon'] }}" class="w-5 h-5"></i></span>
                     <span class="min-w-0 flex-1">
                         <span class="block text-sm font-bold text-slate-800 dark:text-slate-100">{{ $item['label'] }}</span>
-                        <span class="block text-xs text-slate-500 dark:text-slate-400 mt-0.5">{{ $item['count'] }} data perlu dicek</span>
+                        <span class="block text-xs text-slate-500 dark:text-slate-400 mt-0.5">{{ $item['note'] ?? ($item['count'] . ' data perlu dicek') }}</span>
                     </span>
                     <span class="text-xl font-extrabold {{ $c['text'] }}">{{ $item['count'] }}</span>
                 </a>
@@ -194,7 +194,7 @@
                     <p class="text-xl font-extrabold text-rose-600 mt-1">{{ $asetBerisiko }} <span class="text-xs font-bold">({{ $rasioRisiko }}%)</span></p>
                 </div>
             </div>
-            <a href="{{ route('sarpras.aset.index', ['kondisi' => 'rusak_ringan']) }}" class="mt-4 inline-flex items-center gap-2 text-xs font-bold text-rose-600 hover:underline">
+            <a href="{{ route('sarpras.aset.index', ['kondisi' => 'rusak']) }}" class="mt-4 inline-flex items-center gap-2 text-xs font-bold text-rose-600 hover:underline">
                 <i data-lucide="arrow-right" class="w-4 h-4"></i> Cek aset rusak
             </a>
         </section>
@@ -280,7 +280,7 @@
                 <div class="space-y-2.5">
                     @forelse($jadwalMendatang as $jadwal)
                         @php $overdue = $jadwal->tgl_berikutnya?->isPast() && ! $jadwal->tgl_berikutnya?->isToday(); @endphp
-                        <a href="{{ route('sarpras.perbaikan.index') }}" class="flex items-center gap-3 p-3 rounded-xl border {{ $overdue ? 'border-rose-200 dark:border-rose-900/60' : 'border-slate-100 dark:border-slate-700' }} hover:bg-slate-50 dark:hover:bg-slate-800/60 transition">
+                        <a href="{{ Gate::allows('sarpras.jadwal.kelola') ? route('sarpras.jadwal.edit', $jadwal) : route('sarpras.perbaikan.index').'#jadwal-pemeliharaan' }}" class="flex items-center gap-3 p-3 rounded-xl border {{ $overdue ? 'border-rose-200 dark:border-rose-900/60' : 'border-slate-100 dark:border-slate-700' }} hover:bg-slate-50 dark:hover:bg-slate-800/60 transition">
                             <span class="grid place-items-center w-10 h-10 rounded-xl {{ $overdue ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300' : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300' }}">
                                 <i data-lucide="calendar-clock" class="w-5 h-5"></i>
                             </span>
@@ -360,7 +360,7 @@
                 <a href="{{ route('sarpras.pengadaan.create') }}" class="p-4 rounded-2xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition"><i data-lucide="shopping-cart" class="w-5 h-5 text-violet-600"></i><span class="block text-sm font-bold mt-3 text-slate-700 dark:text-slate-200">Ajukan Pengadaan</span></a>
             @endcan
             @can('sarpras.denah.kelola')
-                <a href="{{ route('sarpras.denah.create') }}" class="p-4 rounded-2xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition"><i data-lucide="map-plus" class="w-5 h-5 text-emerald-600"></i><span class="block text-sm font-bold mt-3 text-slate-700 dark:text-slate-200">Kelola Denah</span></a>
+                <a href="{{ route('sarpras.denah.index') }}" class="p-4 rounded-2xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition"><i data-lucide="map-plus" class="w-5 h-5 text-emerald-600"></i><span class="block text-sm font-bold mt-3 text-slate-700 dark:text-slate-200">Kelola Denah</span></a>
             @endcan
             @can('sarpras.perbaikan.kelola')
                 <a href="{{ route('sarpras.perbaikan.create') }}" class="p-4 rounded-2xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition"><i data-lucide="wrench" class="w-5 h-5 text-amber-600"></i><span class="block text-sm font-bold mt-3 text-slate-700 dark:text-slate-200">Buat Perbaikan</span></a>

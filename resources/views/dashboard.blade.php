@@ -52,8 +52,7 @@
     }
     .dashboard-theme-windows11 .google-chip,
     .dashboard-theme-windows11 .google-info-card,
-    .dashboard-theme-windows11 .google-side-panel,
-    .dashboard-theme-windows11 .google-quote-card {
+    .dashboard-theme-windows11 .google-side-panel {
         border-radius: 14px;
         border-color: var(--dash-card-border);
         background: rgba(255,255,255,.82);
@@ -102,8 +101,7 @@
     .dashboard-theme-macos .google-accent-bar { display: none; }
     .dashboard-theme-macos .google-chip,
     .dashboard-theme-macos .google-info-card,
-    .dashboard-theme-macos .google-side-panel,
-    .dashboard-theme-macos .google-quote-card {
+    .dashboard-theme-macos .google-side-panel {
         border-radius: 20px;
         border-color: var(--dash-card-border);
         background: rgba(255,255,255,.64);
@@ -129,11 +127,9 @@
     .dark .dashboard-theme-windows11 .google-chip,
     .dark .dashboard-theme-windows11 .google-info-card,
     .dark .dashboard-theme-windows11 .google-side-panel,
-    .dark .dashboard-theme-windows11 .google-quote-card,
     .dark .dashboard-theme-macos .google-chip,
     .dark .dashboard-theme-macos .google-info-card,
     .dark .dashboard-theme-macos .google-side-panel,
-    .dark .dashboard-theme-macos .google-quote-card,
     .dark .dashboard-theme-windows11 .dash-content > .card,
     .dark .dashboard-theme-windows11 .dash-content > div:not([class*="card-batik"]):not(.edu-hero),
     .dark .dashboard-theme-macos .dash-content > .card,
@@ -190,31 +186,6 @@
         background: #4285F4;
         box-shadow: 0 10px 24px rgba(66, 133, 244, .22);
     }
-    .google-quote-card {
-        position: relative; margin-top: 1rem; overflow: hidden;
-        border-radius: 1.25rem; border: 1px solid #e8eaed;
-        background: #f8fbff; padding: 1.05rem 1.15rem 1.1rem 1.25rem;
-    }
-    .google-quote-card::before {
-        content: ''; position: absolute; inset: 0 auto 0 0; width: 5px;
-        background: linear-gradient(180deg, #4285F4, #34A853);
-    }
-    .google-quote-heading {
-        display: inline-flex; flex-direction: row; align-items: center; gap: .35rem;
-        font-family: "Segoe Script", "Lucida Handwriting", "Brush Script MT", cursive; font-style: italic; font-size: clamp(1rem, 1.35vw, 1.2rem); line-height: 1.05; letter-spacing: 0;
-        color: #334155;
-    }
-    .google-quote-heading span:last-child {
-        color: #4285F4;
-    }
-    .google-quote-body {
-        margin-top: .75rem;
-        font-size: clamp(1rem, 1.25vw, 1.2rem);
-        line-height: 1.55;
-    }
-    .dark .google-quote-card { background: rgba(30,41,59,.52); border-color: rgba(148,163,184,.18); }
-    .dark .google-quote-heading { color: #e2e8f0; }
-    .dark .google-quote-heading span:last-child { color: #93c5fd; }
     .google-side-panel {
         position: relative; overflow: hidden; border-radius: 1.25rem;
         padding: 1rem; background: #f8fafd;
@@ -409,127 +380,20 @@
     $salamIcon = $jam < 11 ? 'sunrise' : ($jam < 15 ? 'sun' : ($jam < 18 ? 'sunset' : 'moon'));
     $tanggalHari = $now->locale('id')->isoFormat('dddd, D MMMM Y');
 
-    // 365 motivasi bilingual bertema semangat dan pendidikan.
-    // Dibangun dari 73 tema pendidikan x 5 pola aksi, lalu diputar setiap jam.
-    $motivasiThemes = [
-        ["id" => "membaca aktif", "en" => "active reading"],
-        ["id" => "menulis refleksi", "en" => "reflective writing"],
-        ["id" => "bertanya dengan berani", "en" => "asking bravely"],
-        ["id" => "mendengar guru", "en" => "listening to teachers"],
-        ["id" => "berdiskusi sehat", "en" => "healthy discussion"],
-        ["id" => "latihan soal", "en" => "practice questions"],
-        ["id" => "mengulang pelajaran", "en" => "reviewing lessons"],
-        ["id" => "menjaga fokus", "en" => "staying focused"],
-        ["id" => "disiplin waktu", "en" => "time discipline"],
-        ["id" => "rasa ingin tahu", "en" => "curiosity"],
-        ["id" => "berpikir kritis", "en" => "critical thinking"],
-        ["id" => "kreativitas belajar", "en" => "learning creativity"],
-        ["id" => "kerja sama kelas", "en" => "classroom teamwork"],
-        ["id" => "keberanian mencoba", "en" => "the courage to try"],
-        ["id" => "ketekunan harian", "en" => "daily perseverance"],
-        ["id" => "kerapian catatan", "en" => "organized notes"],
-        ["id" => "tanggung jawab tugas", "en" => "responsibility for assignments"],
-        ["id" => "kejujuran akademik", "en" => "academic honesty"],
-        ["id" => "teknologi yang bijak", "en" => "wise use of technology"],
-        ["id" => "literasi digital", "en" => "digital literacy"],
-        ["id" => "numerasi praktis", "en" => "practical numeracy"],
-        ["id" => "bahasa yang santun", "en" => "respectful language"],
-        ["id" => "kepemimpinan siswa", "en" => "student leadership"],
-        ["id" => "kepedulian teman", "en" => "care for classmates"],
-        ["id" => "budaya membaca", "en" => "a reading culture"],
-        ["id" => "proyek kecil", "en" => "small projects"],
-        ["id" => "eksperimen sains", "en" => "science experiments"],
-        ["id" => "seni dan ekspresi", "en" => "art and expression"],
-        ["id" => "olahraga dan karakter", "en" => "sports and character"],
-        ["id" => "pelayanan sekolah", "en" => "school service"],
-        ["id" => "impian masa depan", "en" => "future dreams"],
-        ["id" => "percaya diri", "en" => "confidence"],
-        ["id" => "rendah hati", "en" => "humility"],
-        ["id" => "evaluasi diri", "en" => "self-evaluation"],
-        ["id" => "perbaikan nilai", "en" => "improving grades"],
-        ["id" => "belajar mandiri", "en" => "independent learning"],
-        ["id" => "pembelajaran kelompok", "en" => "group learning"],
-        ["id" => "hadir tepat waktu", "en" => "being punctual"],
-        ["id" => "persiapan ujian", "en" => "exam preparation"],
-        ["id" => "manajemen stres", "en" => "stress management"],
-        ["id" => "tekad pagi", "en" => "morning determination"],
-        ["id" => "semangat siang", "en" => "afternoon motivation"],
-        ["id" => "refleksi sore", "en" => "evening reflection"],
-        ["id" => "doa dan usaha", "en" => "prayer and effort"],
-        ["id" => "adab belajar", "en" => "learning manners"],
-        ["id" => "menghargai proses", "en" => "valuing the process"],
-        ["id" => "target mingguan", "en" => "weekly goals"],
-        ["id" => "konsistensi kecil", "en" => "small consistency"],
-        ["id" => "keberanian presentasi", "en" => "presentation courage"],
-        ["id" => "ketelitian membaca", "en" => "careful reading"],
-        ["id" => "ketajaman logika", "en" => "sharp logic"],
-        ["id" => "empati di kelas", "en" => "classroom empathy"],
-        ["id" => "kolaborasi proyek", "en" => "project collaboration"],
-        ["id" => "kemampuan bahasa", "en" => "language skills"],
-        ["id" => "pembiasaan baik", "en" => "good habits"],
-        ["id" => "ketahanan belajar", "en" => "learning resilience"],
-        ["id" => "sikap positif", "en" => "a positive attitude"],
-        ["id" => "visi pendidikan", "en" => "an educational vision"],
-        ["id" => "guru sebagai teladan", "en" => "teachers as role models"],
-        ["id" => "siswa sebagai pemimpin", "en" => "students as leaders"],
-        ["id" => "sekolah sebagai rumah belajar", "en" => "school as a home for learning"],
-        ["id" => "keberanian bertanya", "en" => "the courage to ask questions"],
-        ["id" => "kebiasaan merangkum", "en" => "the habit of summarizing"],
-        ["id" => "belajar dari kesalahan", "en" => "learning from mistakes"],
-        ["id" => "membaca instruksi", "en" => "reading instructions"],
-        ["id" => "mengatur prioritas", "en" => "setting priorities"],
-        ["id" => "menjaga energi", "en" => "protecting your energy"],
-        ["id" => "rasa syukur belajar", "en" => "gratitude for learning"],
-        ["id" => "pembelajaran bermakna", "en" => "meaningful learning"],
-        ["id" => "kesungguhan hati", "en" => "wholehearted effort"],
-        ["id" => "inovasi sederhana", "en" => "simple innovation"],
-        ["id" => "mutu karya", "en" => "quality work"],
-        ["id" => "karakter unggul", "en" => "excellent character"],
+    // Pesan pendidikan Ki Hajar Dewantara, berganti setiap hari.
+    // Sumber: Karya Ki Hadjar Dewantara Bagian Pertama: Pendidikan (MLPTS) dan kutipan Tamansiswa Pusat.
+    $pesanKhd = [
+        'Ing ngarsa sung tuladha: di depan memberi teladan.',
+        'Ing madya mangun karsa: di tengah membangun semangat.',
+        'Tut wuri handayani: di belakang memberi dorongan.',
+        'Anak-anak hidup dan tumbuh sesuai kodratnya sendiri.',
+        'Lawan Sastra Ngesti Mulya: dengan ilmu kita menuju kemuliaan.',
+        'Ngerti, ngrasa, lan nglakoni: menyadari, menginsyafi, dan melakukan.',
+        'Di mana ada kemerdekaan, di situ harus ada disiplin yang kuat.',
+        'Dengan budi pekerti, tiap-tiap manusia berdiri sebagai manusia merdeka.',
     ];
-
-    $motivasiActions = [
-        [
-            "id" => "Gunakan jam ini untuk memperkuat :theme; satu langkah rapi lebih baik daripada niat besar yang ditunda.",
-            "en" => "Use this hour to strengthen :theme; one steady step is better than a big intention postponed.",
-        ],
-        [
-            "id" => "Saat :theme terasa sulit, tarik napas, mulai dari bagian terkecil, dan biarkan kemajuan berbicara.",
-            "en" => "When :theme feels difficult, breathe, start with the smallest part, and let progress speak.",
-        ],
-        [
-            "id" => "Jadikan :theme sebagai latihan karakter; ilmu tumbuh saat semangat bertemu disiplin.",
-            "en" => "Turn :theme into character training; knowledge grows when motivation meets discipline.",
-        ],
-        [
-            "id" => "Hari ini, pilih satu kebiasaan baik dalam :theme dan lakukan dengan sungguh-sungguh.",
-            "en" => "Today, choose one good habit in :theme and do it with real commitment.",
-        ],
-        [
-            "id" => "Semangat belajar bertambah ketika :theme dikerjakan bersama tujuan yang jelas.",
-            "en" => "Learning spirit grows when :theme is done with a clear purpose.",
-        ],
-    ];
-
-    $motivasiList = [];
-    foreach ($motivasiThemes as $theme) {
-        foreach ($motivasiActions as $action) {
-            $nextIndex = count($motivasiList);
-            $motivasiList[] = $nextIndex % 2 === 0
-                ? str_replace(':theme', $theme['id'], $action['id'])
-                : str_replace(':theme', $theme['en'], $action['en']);
-        }
-    }
-    $quoteHourIndex = intdiv($now->getTimestamp(), 3600) % count($motivasiList);
-    $kataMotivasi = $motivasiList[$quoteHourIndex];
-
-    // Pisahkan teks dengan penulisnya (jika ada "— Penulis" di akhir).
-    if (preg_match('/^(.*?)\s+—\s+([^—]+)$/u', $kataMotivasi, $mm)) {
-        $kataTeks = trim($mm[1]);
-        $kataPenulis = trim($mm[2]);
-    } else {
-        $kataTeks = $kataMotivasi;
-        $kataPenulis = null;
-    }
+    $kataTeks = $pesanKhd[$now->dayOfYear % count($pesanKhd)];
+    $kataPenulis = 'Ki Hajar Dewantara';
 @endphp
 
 @if(auth()->user()->must_change_password)
@@ -730,8 +594,13 @@
         'tendik', 'bendahara' => auth()->user()->guru ? ['guru_presensi'] : [],
         default => [],
     };
-    if (auth()->user()->guru && \App\Models\JadwalPiket::isPiketAktif(auth()->user()->guru->uuid)) {
+    if ($piketAktif) {
         array_unshift($allBlocks, 'piket_guru_tidak_hadir');
+    }
+    foreach (['guru_agenda' => 'agenda', 'guru_presensi' => 'absensi'] as $widget => $module) {
+        if (in_array($widget, $allBlocks, true) && !\App\Support\ModulAktif::aktif($module)) {
+            $allBlocks = array_values(array_diff($allBlocks, [$widget]));
+        }
     }
     $savedLayout = is_array($pref->dashboard_layout) ? $pref->dashboard_layout : [];
     $blockOrder  = array_values(array_unique(array_merge(
@@ -741,6 +610,24 @@
     $hiddenBlocks = is_array($pref->dashboard_hidden)
         ? array_values(array_intersect($pref->dashboard_hidden, $allBlocks))
         : [];
+    // Kedua kartu berbagi jadwal walau urutannya dibalik pengguna.
+    $shown = array_diff($allBlocks, $hiddenBlocks);
+    $guruJdwHari = now()->isoWeekday();
+    $guruJadwals = collect();
+    $showSchedule = in_array('guru_jadwal', $shown, true);
+    if ($showSchedule || ($guruJdwHari <= 6 && in_array('guru_agenda', $shown, true))) {
+        $query = \App\Models\Jadwal::where('id_guru', $user->guru->uuid)->where('hari', $guruJdwHari);
+        $guruJadwals = $showSchedule
+            ? $query->with(['kelas', 'pelajaran'])->orderBy('jam_mulai')->get()
+            : $query->whereNotNull('id_pelajaran')->get(['id_kelas', 'id_pelajaran']);
+    }
+    // Agenda hari ini dibaca sekali bila kartu Agenda tampil; dipakai juga oleh tanda per jam di Jadwal.
+    $guruAgdTerisiKeys = null;
+    if (in_array('guru_agenda', $shown, true) && $guruJdwHari <= 6 && $guruJadwals->whereNotNull('id_pelajaran')->isNotEmpty()) {
+        $guruAgdTerisiKeys = \App\Models\Agenda::where('id_guru', $user->guru->uuid)
+            ->whereDate('tanggal', now()->toDateString())->get(['id_kelas', 'id_pelajaran'])
+            ->map(fn ($a) => $a->id_kelas . '|' . $a->id_pelajaran)->unique()->values();
+    }
     $blockLabel = [
         'guru_jadwal'        => 'Jadwal Mengajar',
         'guru_presensi'      => 'Absensi',
@@ -759,9 +646,9 @@
         'sarpras_pengadaan'  => 'Pengadaan Pending',
     ];
     $spans = [
-        'guru_jadwal'        => 'col-span-12 lg:col-span-6',
-        'guru_presensi'      => 'col-span-12 sm:col-span-6 lg:col-span-3',
-        'guru_agenda'        => 'col-span-12 sm:col-span-6 lg:col-span-3',
+        'guru_jadwal'        => 'col-span-12 lg:col-span-8 lg:row-span-2',
+        'guru_presensi'      => 'col-span-12 sm:col-span-6 lg:col-span-4',
+        'guru_agenda'        => 'col-span-12 sm:col-span-6 lg:col-span-4',
         'piket_guru_tidak_hadir' => 'col-span-12',
         'ringkasan_siswa'    => 'col-span-12 sm:col-span-6 lg:col-span-3',
         'ringkasan_guru'     => 'col-span-12 sm:col-span-6 lg:col-span-3',
@@ -893,8 +780,15 @@
         return ['Selamat Malam', 'moon'];
     }
 
+    // Satu jam untuk banner dan jadwal; bangunkan widget hanya saat menit berganti.
+    var lastMinute = null;
     function tick() {
         var now = new Date();
+        var minute = Math.floor(now.getTime() / 60000);
+        if (minute !== lastMinute) {
+            lastMinute = minute;
+            window.dispatchEvent(new CustomEvent('sims-minute', { detail: now }));
+        }
 
         // Jam berdetak
         document.querySelectorAll('.js-dash-clock').forEach(function (n) {
@@ -944,11 +838,14 @@ function dashLayout() {
         editing: false,
         sortable: null,
         hidden: @json($hiddenBlocks),
+        deferred: @json($hiddenBlocks),
+        saving: false,
         collapsed: (() => { try { return JSON.parse(localStorage.getItem('dash_collapsed_blocks') || '[]'); } catch (_) { return []; } })(),
         saveUrl: '{{ route('dashboard.layout') }}',
         csrf: document.querySelector('meta[name="csrf-token"]')?.getAttribute('content'),
 
         toggle() {
+            if (this.saving) return;
             this.editing = !this.editing;
             if (this.editing) {
                 this.enableSort();
@@ -959,6 +856,7 @@ function dashLayout() {
         },
 
         toggleHide(block) {
+            if (this.saving) return;
             const i = this.hidden.indexOf(block);
             if (i === -1) this.hidden.push(block);
             else this.hidden.splice(i, 1);
@@ -966,6 +864,7 @@ function dashLayout() {
         },
 
         toggleCollapse(block) {
+            if (this.saving) return;
             const i = this.collapsed.indexOf(block);
             if (i === -1) this.collapsed.push(block);
             else this.collapsed.splice(i, 1);
@@ -991,6 +890,8 @@ function dashLayout() {
         },
 
         save() {
+            if (this.saving) return;
+            this.saving = true;
             // Urutan blok yang tampil saja; blok tersembunyi dikirim terpisah.
             const order  = this.currentOrder();
             const layout = order.filter(b => !this.hidden.includes(b));
@@ -1004,12 +905,24 @@ function dashLayout() {
                 },
                 body: JSON.stringify({ layout, hidden }),
             })
-            .then(r => r.json())
-            .then(() => window.showToast && window.showToast('Tata letak dashboard tersimpan', 'success'))
-            .catch(() => window.showToast && window.showToast('Gagal menyimpan tata letak', 'error'));
+            .then(async response => {
+                const data = await response.json();
+                if (!response.ok || data.success !== true || !Array.isArray(data.hidden)) throw new Error();
+                if (this.deferred.some(key => !data.hidden.includes(key))) {
+                    window.location.reload();
+                    return;
+                }
+                window.showToast?.('Tata letak dashboard tersimpan', 'success');
+            })
+            .catch(() => {
+                this.editing = true;
+                window.showToast?.('Gagal menyimpan tata letak', 'error');
+            })
+            .finally(() => { this.saving = false; });
         },
 
         reset() {
+            if (this.saving) return;
             const def = @json($allBlocks);
             const grid = this.$refs.grid;
             def.forEach(key => {

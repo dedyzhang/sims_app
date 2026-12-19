@@ -734,7 +734,7 @@ class PoinController extends Controller
     public function selfShow(Request $request)
     {
         $u = auth()->user();
-        $siswa = $u->siswa ?: Orangtua::where('id_login', $u->uuid)->first()?->siswa;
+        $siswa = $u->siswa ?: $u->loadMissing('orangtuaUtama.siswa')->orangtuaUtama?->siswa;
         abort_unless($siswa, 404);
         $h = self::hitung($siswa->uuid);
         return view('poin.self', [

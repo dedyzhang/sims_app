@@ -82,8 +82,10 @@ class AiTeacherController extends Controller
             ->where('user_uuid', auth()->id())
             ->latest()
             ->limit(100)
-            ->get()
-            ->map(fn (AiTeacherHistory $history) => $this->historyPayload($history))
+            ->get(['uuid', 'type', 'type_label', 'title', 'created_at', 'metadata->scope as ocr_scope'])
+            ->map(fn (AiTeacherHistory $history) => $this->historySummary($history) + (
+                $history->type === 'ocr_scan' ? ['metadata' => ['scope' => $history->ocr_scope]] : []
+            ))
             ->values();
 
         $user = auth()->user();
@@ -114,13 +116,11 @@ class AiTeacherController extends Controller
             ->where('type', 'tpatp')
             ->latest()
             ->limit(30)
-            ->get()
+            ->get(['uuid', 'title', 'metadata', 'created_at'])
             ->map(fn (AiTeacherHistory $h) => [
                 'uuid' => $h->uuid,
                 'title' => $h->title,
-                'answer' => $h->answer,
-                'metadata' => $h->metadata ?? [],
-                'created_at' => $h->created_at?->toIso8601String(),
+                'metadata' => array_intersect_key($h->metadata ?? [], array_flip(['fase_kelas', 'jp'])),
                 'created_at_human' => $h->created_at?->locale('id')->diffForHumans(),
             ])
             ->values();
@@ -1063,6 +1063,15 @@ class AiTeacherController extends Controller
         ]);
     }
 
+    public function showHistory(Request $request, string $uuid): JsonResponse
+    {
+        $history = AiTeacherHistory::where('user_uuid', $request->user()->uuid)
+            ->whereKey($uuid)->firstOrFail();
+
+        return response()->json(['ok' => true, 'history' => $this->historyPayload($history)])
+            ->header('Cache-Control', 'private, no-store');
+    }
+
     /** DELETE /ai/teacher/history/{history} - hapus satu item history milik guru sendiri. */
     public function destroyHistory(AiTeacherHistory $history): JsonResponse
     {
@@ -1570,10 +1579,12 @@ class AiTeacherController extends Controller
             $history = AiTeacherHistory::query()
                 ->where('uuid', $data['source_uuid'])
                 ->where('user_uuid', auth()->id())
-                ->first();
-            if ($history) {
-                $content = $history->answer;
+                ->where('type', 'tpatp')
+                ->first(['answer']);
+            if (! $history) {
+                return response()->json(['ok' => false, 'message' => 'Dokumen TP & ATP tidak tersedia. Pilih dokumen lain.'], 422);
             }
+            $content = $history->answer;
         }
 
         if (empty($content) && ! empty($data['content'])) {
@@ -2806,13 +2817,19 @@ TXT;
             'nama' => ['nullable', 'string', 'max:100'],
         ]);
 
-        $nama = $data['nama'] ? "untuk siswa bernama {$data['nama']}" : '';
+        $nama = trim((string) ($data['nama'] ?? ''));
+        $konteks = $data['konteks'];
+        if ($nama !== '') {
+            $bagianNama = preg_split('/\s+/u', $nama, -1, PREG_SPLIT_NO_EMPTY) ?: [$nama];
+            $pola = implode('\s+', array_map(fn ($bagian) => preg_quote($bagian, '/'), $bagianNama));
+            $konteks = preg_replace('/(?<![\p{L}\p{N}])'.$pola.'(?![\p{L}\p{N}])/iu', '[NAMA_SISWA]', $konteks) ?? '[Konteks tidak dapat disamarkan.]';
+        }
         $prompt = SchoolLetterhead::asPromptBlock()
-            ."\n\nSusun Catatan Siswa {$nama} berdasarkan konteks berikut. "
+            ."\n\nSusun Catatan Siswa berdasarkan konteks berikut. Gunakan [NAMA_SISWA] jika menyapa siswa dengan nama; jangan menebak identitasnya. "
             ."Tulis dengan nada hangat, membangun, dan mudah diterima siswa/orang tua. "
             ."Mulai jawaban dengan kop surat di atas, lalu judul CATATAN SISWA, lalu isi.\n\n"
-            .$data['konteks'];
-        $title = ! empty($data['nama']) ? 'Catatan untuk '.$data['nama'] : Str::limit($data['konteks'], 90);
+            .$konteks;
+        $title = 'Catatan Siswa';
 
         return [
             'system' => (string) config('ai.teacher.feedback'),
@@ -2825,7 +2842,6 @@ TXT;
                 'type_label' => 'Catatan Siswa',
                 'title' => $title,
                 'metadata' => [
-                    'nama' => $data['nama'] ?? null,
                     'via' => 'sims',
                 ],
             ],
@@ -2911,14 +2927,20 @@ TXT;
 
     private function historyPayload(AiTeacherHistory $history): array
     {
+        return $this->historySummary($history) + [
+            'excerpt' => $history->excerpt,
+            'answer' => $history->answer,
+            'metadata' => $history->metadata ?? [],
+        ];
+    }
+
+    private function historySummary(AiTeacherHistory $history): array
+    {
         return [
             'uuid' => $history->uuid,
             'type' => $history->type,
             'type_label' => $history->type_label,
             'title' => $history->title,
-            'excerpt' => $history->excerpt,
-            'answer' => $history->answer,
-            'metadata' => $history->metadata ?? [],
             'created_at' => $history->created_at?->toIso8601String(),
             'created_at_human' => $history->created_at?->locale('id')->diffForHumans(),
         ];

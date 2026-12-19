@@ -7,7 +7,7 @@
 }
 .edu-dashboard.dashboard-theme-macos-minimal { background: #f3f3f5; --edge: #e4e4e8; --radius: 20px; --ink: #25252b; --lift: 0 8px 24px #00000005; }
 .edu-dashboard.dashboard-theme-bento { background: #f3f1eb; --edge: #e7e3d9; --radius: 26px; --ink: #343c33; --lift: none; }
-.edu-dashboard:is(.dashboard-theme-fluent,.dashboard-theme-macos-minimal,.dashboard-theme-bento) :is(.card,.google-info-card,.google-side-panel,.google-quote-card,.google-chip) {
+.edu-dashboard:is(.dashboard-theme-fluent,.dashboard-theme-macos-minimal,.dashboard-theme-bento) :is(.card,.google-info-card,.google-side-panel,.google-chip) {
     background: var(--surface); border: 1px solid var(--edge); border-radius: var(--radius); box-shadow: var(--lift); backdrop-filter: none;
 }
 .edu-dashboard:is(.dashboard-theme-fluent,.dashboard-theme-macos-minimal,.dashboard-theme-bento) .card-batik.edu-hero {

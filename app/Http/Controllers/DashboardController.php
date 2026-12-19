@@ -7,7 +7,6 @@ use App\Models\Absensi;
 use App\Models\Guru;
 use App\Models\Jadwal;
 use App\Models\Kelas;
-use App\Models\Orangtua;
 use App\Models\Semester;
 use App\Models\Setting;
 use App\Models\Siswa;
@@ -17,9 +16,9 @@ use App\Sarpras\Models\LaporanKerusakan;
 use App\Sarpras\Models\Peminjaman;
 use App\Sarpras\Models\Pengadaan;
 use App\Sarpras\Support\Rupiah;
-use App\Support\UserRole;
 use App\Services\Piket\PiketSyncService;
 use App\Support\ModulAktif;
+use App\Support\UserRole;
 use Illuminate\Http\Request;
 
 class DashboardController extends Controller
@@ -34,6 +33,8 @@ class DashboardController extends Controller
         $semester  = Semester::aktif();
         $pref      = $user->prefTampilan(); // memo per-instance — reuse di dashboard.blade & layout
 
+        $hidden = is_array($pref->dashboard_hidden) ? $pref->dashboard_hidden : [];
+        $visible = static fn (string $block): bool => !in_array($block, $hidden, true);
         $stats = [];
         // Presensi guru hari ini: dihitung SEKALI di sini lalu di-share ke 4 blok dashboard
         // (hadir/terlambat/tidak-hadir/belum) via view — dulu tiap blok query sendiri (4x identik).
@@ -44,7 +45,10 @@ class DashboardController extends Controller
         if (in_array($user->access, ['superadmin', 'admin', 'kepala', 'kurikulum', 'kesiswaan'])) {
             $tickerStats = \App\Support\TickerStats::raw();
             $totalGuru = $tickerStats['guru'];
-            $rowsPresensiHariIni = \App\Models\PresensiGuru::whereDate('tanggal', now()->toDateString())->get();
+            if (in_array($user->access, ['superadmin', 'admin', 'kepala'], true)
+                && array_diff(['presensi_hadir', 'presensi_terlambat', 'presensi_tidak_hadir', 'presensi_belum'], $hidden)) {
+                $rowsPresensiHariIni = \App\Models\PresensiGuru::whereDate('tanggal', now()->toDateString())->get();
+            }
             
             // Optimization: Get classes with L/P counts to replace 5 separate queries in various dashboard blocks
             $kelasStats = \App\Models\Kelas::withCount([
@@ -64,40 +68,39 @@ class DashboardController extends Controller
         $sosmed = $this->sosmedLinks();
         $aiQuotaUsage = in_array($user->access, ['superadmin', 'admin'], true) ? $this->aiPublicQuotaUsage() : null;
 
-        // ── Data ringkas Sarpras (admin/kepala/sapras saja, 4 query → 1 blok data) ──
+        // Data tambahan hanya untuk blok Sarpras yang tampil dan diizinkan.
         $sarpras = null;
         $sarprasRoles = ['superadmin', 'admin', 'kepala', 'sarpras'];
-        if ((UserRole::matches((string) $user->access, ...$sarprasRoles) || $user->canAccess('manage_sarpras')) && $user->can('sarpras.dashboard.lihat')) {
+        if (UserRole::matches((string) $user->access, ...$sarprasRoles) && $user->can('sarpras.dashboard.lihat')) {
             $tickerStats = \App\Support\TickerStats::raw();
             $sarpras = [
                 'totalAset'        => $tickerStats['aset'],
-                'nilaiTotalRp'     => Rupiah::format(Aset::sum('nilai_perolehan')),
+                'nilaiTotalRp'     => $visible('sarpras_aset') ? Rupiah::format(Aset::sum('nilai_perolehan')) : null,
                 'kerusakanTerbuka' => $tickerStats['kerusakan'],
-                'kerusakanDarurat' => LaporanKerusakan::whereIn('status', ['dilaporkan', 'diterima'])->whereIn('urgensi', ['tinggi', 'darurat'])->count(),
+                'kerusakanDarurat' => $visible('sarpras_kerusakan') ? LaporanKerusakan::whereIn('status', ['dilaporkan', 'diterima'])->whereIn('urgensi', ['tinggi', 'darurat'])->count() : null,
                 'peminjamanAktif'  => $tickerStats['peminjaman'],
-                'peminjamanMenunggu' => Peminjaman::where('status', 'diajukan')->count(),
-                'pengadaanPending' => Pengadaan::where('status', 'diajukan')->count(),
-                'pengadaanDisetujui' => Pengadaan::where('status', 'disetujui')->count(),
+                'peminjamanMenunggu' => $visible('sarpras_peminjaman') ? Peminjaman::where('status', 'diajukan')->count() : null,
+                'pengadaanPending' => $visible('sarpras_pengadaan') ? Pengadaan::where('status', 'diajukan')->count() : null,
+                'pengadaanDisetujui' => $visible('sarpras_pengadaan') ? Pengadaan::where('status', 'disetujui')->count() : null,
             ];
         }
 
         $siswaWidget = match ($user->access) {
-            'siswa'    => $this->buildSiswaWidget($user->siswa),
-            'orangtua' => $this->buildSiswaWidget(Orangtua::where('id_login', $user->uuid)->first()?->siswa),
+            'siswa'    => $this->buildSiswaWidget($user->siswa, $hidden),
+            'orangtua' => $this->buildSiswaWidget($user->orangtuaUtama?->siswa, $hidden),
             default    => null,
         };
 
         // ── Data Piket (Bila user adalah guru piket hari ini) ──
         $piketGuruTidakHadir = collect();
-        if (
-            ModulAktif::aktif('piket')
+        $piketAktif = ModulAktif::aktif('piket')
             && $user->guru
-            && \App\Models\JadwalPiket::isPiketAktif($user->guru->uuid)
-        ) {
+            && \App\Models\JadwalPiket::isPiketAktif($user->guru->uuid);
+        if ($piketAktif) {
             $tanggalPiket = now()->toDateString();
             $this->piketSync->syncHariIni($tanggalPiket);
 
-            $piketGuruTidakHadir = \App\Models\GuruTidakHadir::with([
+            $piketGuruTidakHadir = !$visible('piket_guru_tidak_hadir') ? collect() : \App\Models\GuruTidakHadir::with([
                 'guru:uuid,nama',
                 'penugasanPengganti.jadwal.pelajaran',
                 'penugasanPengganti.jadwal.kelas',
@@ -108,27 +111,24 @@ class DashboardController extends Controller
             ->get();
         }
 
-        return view('dashboard', compact('user', 'semester', 'pref', 'stats', 'sosmed', 'siswaWidget', 'sarpras', 'aiQuotaUsage', 'piketGuruTidakHadir', 'rowsPresensiHariIni', 'totalGuru', 'kelasStats'));
+        return view('dashboard', compact('user', 'semester', 'pref', 'stats', 'sosmed', 'siswaWidget', 'sarpras', 'aiQuotaUsage', 'piketAktif', 'piketGuruTidakHadir', 'rowsPresensiHariIni', 'totalGuru', 'kelasStats'));
     }
 
     /** Data widget dashboard khusus siswa: jadwal hari ini, poin/P3, absensi, podium sekolah. */
-    private function buildSiswaWidget(?Siswa $siswa): ?array
+    private function buildSiswaWidget(?Siswa $siswa, array $hidden = []): ?array
     {
         if (!$siswa) {
             return null;
         }
 
         $hariIni = (int) now()->isoWeekday(); // 1=Senin ... 7=Minggu
-        $jadwals = Jadwal::with(['pelajaran', 'guru'])
+        $jadwals = in_array('siswa_jadwal', $hidden, true) ? collect() : Jadwal::with(['pelajaran', 'guru'])
             ->where('id_kelas', $siswa->id_kelas)
             ->where('hari', $hariIni)
             ->orderBy('jam_mulai')
             ->get();
 
-        $absensiHariIni = Absensi::where('id_siswa', $siswa->uuid)
-            ->whereDate('tanggal', now()->toDateString())
-            ->first();
-
+        $showAttendance = !in_array('siswa_absensi', $hidden, true);
         // $absensiBulan (bulan berjalan) & $riwayat60 (60 hari terakhir, dipakai utk streak di
         // bawah) rentangnya tumpang-tindih — dulu 2 query terpisah menarik data yg sama 2x. Kini
         // 1 query rentang gabungan [min(awalBulan, 60hariLalu) .. akhirBulan], lalu di-filter jadi
@@ -139,10 +139,12 @@ class DashboardController extends Controller
         $batas60 = $now->copy()->subDays(60)->startOfDay();
         $awalGabungan = $batas60->lt($awalBulan2) ? $batas60 : $awalBulan2;
 
-        $absensiGabungan = Absensi::where('id_siswa', $siswa->uuid)
+        $absensiGabungan = !$showAttendance ? collect() : Absensi::where('id_siswa', $siswa->uuid)
             ->whereBetween('tanggal', [$awalGabungan->toDateString(), $akhirBulan2->toDateString()])
             ->get()->keyBy(fn ($a) => $a->tanggal->format('Y-m-d'));
 
+        // Unik per siswa + tanggal, termasuk hari ini.
+        $absensiHariIni = $absensiGabungan->get($now->toDateString());
         $absensiBulan = $absensiGabungan->filter(fn ($a) => $a->tanggal->betweenIncluded($awalBulan2, $akhirBulan2));
         $rekapAbsensi = [
             'hadir' => $absensiBulan->where('status', 'hadir')->count(),
@@ -189,10 +191,10 @@ class DashboardController extends Controller
         }
 
         $jenisAturan = Setting::get('jenis_aturan', 'p3');
-        $poin = $jenisAturan === 'poin'
+        $poin = in_array('siswa_poin', $hidden, true) ? null : ($jenisAturan === 'poin'
             ? PoinController::hitung($siswa->uuid)
-            : P3Controller::totalsFor($siswa->uuid);
-        $podium = $jenisAturan === 'poin' ? PoinController::top3Sekolah() : null;
+            : P3Controller::totalsFor($siswa->uuid));
+        $podium = $jenisAturan === 'poin' && !in_array('siswa_podium', $hidden, true) ? PoinController::top3Sekolah() : null;
 
         return compact(
             'siswa', 'jadwals', 'hariIni', 'absensiHariIni', 'rekapAbsensi', 'persenHadir',
@@ -203,18 +205,16 @@ class DashboardController extends Controller
     /** Bangun daftar tautan media sosial sekolah yang aktif untuk dashboard. */
     private function sosmedLinks(): array
     {
-        $s = Setting::pluck('value', 'key');
-
-        if (($s['sosmed_aktif'] ?? '1') !== '1') {
+        if (Setting::get('sosmed_aktif', '1') !== '1') {
             return [];
         }
 
         $links = [];
         foreach (config('sosmed') as $key => $meta) {
-            if (($s["sosmed_{$key}_on"] ?? '0') !== '1') {
+            if (Setting::get("sosmed_{$key}_on", '0') !== '1') {
                 continue;
             }
-            $val = trim((string) ($s["sosmed_{$key}_url"] ?? ''));
+            $val = trim((string) Setting::get("sosmed_{$key}_url", ''));
             if ($val === '') {
                 continue;
             }
@@ -236,7 +236,7 @@ class DashboardController extends Controller
     {
         $allowed = implode(',', UserPreference::DASHBOARD_BLOCKS);
         $data = $request->validate([
-            'layout'   => ['required', 'array'],
+            'layout'   => ['present', 'array', 'required_without:hidden'],
             'layout.*' => ['string', 'in:' . $allowed],
             'hidden'   => ['nullable', 'array'],
             'hidden.*' => ['string', 'in:' . $allowed],

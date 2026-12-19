@@ -1,5 +1,12 @@
 @extends('layouts.app')
-@section('title', ($payable ? 'Bayar SPP ' : 'Bukti SPP ') . $pembayaran->label_bulan)
+
+@php
+    $adaBukti = ! $payable && $pembayaran->bukti_path
+        && \Illuminate\Support\Facades\Storage::disk('local')->fileExists($pembayaran->bukti_path);
+    $buktiUrl = $adaBukti ? $pembayaran->bukti_url : null;
+    $judul = $payable ? 'Pembayaran SPP' : 'Detail Pembayaran SPP';
+@endphp
+@section('title', $judul . ' ' . $pembayaran->label_bulan)
 
 @section('content')
 <div x-data="payForm()" class="space-y-5 max-w-5xl mx-auto">
@@ -7,8 +14,8 @@
     {{-- Header --}}
     <div>
         <nav class="text-xs text-slate-400 mb-1"><a href="{{ route('keuangan.tagihan.index', ['anak'=>$siswa->uuid]) }}" class="hover:underline">Tagihan SPP</a> / {{ $pembayaran->label_bulan }}</nav>
-        <h1 class="page-title">{{ $payable ? 'Pembayaran' : 'Bukti Pembayaran' }} SPP {{ $pembayaran->label_bulan }}</h1>
-        <p class="text-sm text-slate-500 dark:text-slate-400 mt-0.5">{{ $siswa->nama }} · {{ $siswa->kelas?->nama_lengkap }}</p>
+        <h1 class="page-title">{{ $judul }} {{ $pembayaran->label_bulan }}</h1>
+        <p class="text-sm text-slate-500 dark:text-slate-400 mt-0.5 [overflow-wrap:anywhere]">{{ $siswa->nama }} · {{ $siswa->kelas?->nama_lengkap }}</p>
     </div>
 
     {{-- ================= MODE STRUK (sudah bayar / menunggu) ================= --}}
@@ -31,19 +38,16 @@
             @php
                 $tahap = ['menunggu'=>1, 'terverifikasi'=>2, 'lunas'=>3][$pembayaran->status] ?? 1;
             @endphp
-            <div class="card p-4">
-                <div class="flex items-center gap-1 text-[11px] sm:text-xs">
-                    @foreach([1=>['Menunggu','clock','amber'], 2=>['Terverifikasi','badge-check','sky'], 3=>['Lunas','check-circle-2','emerald']] as $no => [$lbl,$ic,$clr])
-                        <div class="flex items-center gap-1.5 {{ $tahap >= $no ? 'text-'.$clr.'-600 dark:text-'.$clr.'-400 font-semibold' : 'text-slate-300 dark:text-slate-600' }}">
-                            <span class="w-6 h-6 rounded-full grid place-items-center {{ $tahap >= $no ? 'bg-'.$clr.'-100 dark:bg-'.$clr.'-900' : 'bg-slate-100 dark:bg-slate-700' }}">
-                                @if($tahap > $no)<i data-lucide="check" class="w-3 h-3"></i>@else{{ $no }}@endif
-                            </span>
-                            <span class="hidden sm:inline">{{ $lbl }}</span>
-                        </div>
-                        @if($no < 3)<div class="flex-1 h-0.5 {{ $tahap > $no ? 'bg-primary/40' : 'bg-slate-100 dark:bg-slate-700' }}"></div>@endif
-                    @endforeach
-                </div>
-            </div>
+            <ol aria-label="Tahap pembayaran" role="list" class="card p-4 grid grid-cols-1 gap-3 sm:grid-cols-3 text-sm leading-snug">
+                @foreach([1 => 'Menunggu verifikasi', 2 => 'Terverifikasi', 3 => 'Lunas'] as $no => $label)
+                    <li @if($tahap === $no) aria-current="step" @endif class="flex items-center gap-2 {{ $tahap === $no ? 'text-primary font-bold' : 'text-slate-600 dark:text-slate-300' }}">
+                        <span aria-hidden="true" class="w-6 h-6 shrink-0 rounded-full grid place-items-center {{ $tahap >= $no ? 'bg-primary/10 text-primary' : 'bg-slate-100 dark:bg-slate-700' }}">
+                            @if($tahap > $no)<i data-lucide="check" class="w-3.5 h-3.5"></i>@else{{ $no }}@endif
+                        </span>
+                        <span>{{ $label }}@if($tahap > $no)<span class="sr-only"> (selesai)</span>@endif</span>
+                    </li>
+                @endforeach
+            </ol>
 
             @if($pembayaran->status==='lunas')
             <div class="card p-4 border-l-4 border-emerald-400 flex items-start gap-3">
@@ -78,29 +82,27 @@
             @if($pembayaran->catatan_bendahara)
             <div class="card p-4 border-l-4 border-sky-400 flex items-start gap-3">
                 <i data-lucide="message-square-text" class="w-5 h-5 text-sky-500 flex-shrink-0 mt-0.5"></i>
-                <div>
+                <div class="min-w-0 [overflow-wrap:anywhere]">
                     <p class="font-semibold text-slate-800 dark:text-slate-100">Catatan dari bendahara</p>
                     <p class="text-xs text-slate-500 dark:text-slate-400">{{ $pembayaran->catatan_bendahara }}</p>
                 </div>
             </div>
             @endif
 
-            {{-- Bukti --}}
+            @if($buktiUrl)
             <div class="card p-4">
-                <p class="text-sm font-bold text-slate-700 dark:text-slate-200 mb-2 flex items-center gap-1.5"><i data-lucide="receipt-text" class="w-4 h-4"></i> Bukti Pembayaran</p>
-                @if($pembayaran->bukti_url)
-                    <a href="{{ $pembayaran->bukti_url }}" target="_blank" class="block rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 hover:opacity-90">
-                        <img src="{{ $pembayaran->bukti_url }}" alt="Bukti pembayaran" class="w-full max-h-[420px] object-contain bg-slate-50 dark:bg-slate-900">
-                        <p class="text-center text-xs text-slate-500 dark:text-slate-400 py-2 flex items-center justify-center gap-1"><i data-lucide="external-link" class="w-3 h-3"></i> Ketuk untuk perbesar</p>
-                    </a>
-                @else
-                    <p class="text-sm text-slate-400 text-center py-6">Tidak ada gambar bukti (pembayaran ditandai langsung oleh bendahara).</p>
-                @endif
-                <div class="grid grid-cols-2 gap-2 mt-3 text-sm">
-                    <div><span class="text-slate-400 text-xs block">Tanggal bayar</span><span class="font-medium text-slate-700 dark:text-slate-200">{{ optional($pembayaran->tanggal_bayar)->format('d M Y') ?? '-' }}</span></div>
-                    <div><span class="text-slate-400 text-xs block">Bank / Metode</span><span class="font-medium text-slate-700 dark:text-slate-200">{{ $pembayaran->bank ?? '-' }}</span></div>
-                </div>
+                <h2 class="text-sm font-bold text-slate-700 dark:text-slate-200 mb-2 flex items-center gap-1.5"><i data-lucide="receipt-text" class="w-4 h-4" aria-hidden="true"></i> Bukti Pembayaran</h2>
+                <a href="{{ $buktiUrl }}" target="_blank" rel="noopener" class="block rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 hover:opacity-90">
+                    <img src="{{ $buktiUrl }}" alt="Bukti pembayaran" class="w-full max-h-[420px] object-contain bg-slate-50 dark:bg-slate-900">
+                    <p class="text-center text-xs text-slate-500 dark:text-slate-400 py-2 flex items-center justify-center gap-1"><i data-lucide="external-link" class="w-3 h-3" aria-hidden="true"></i> Ketuk untuk perbesar</p>
+                </a>
             </div>
+            @endif
+
+            <dl class="card p-4 grid grid-cols-2 gap-2 text-sm [overflow-wrap:anywhere]">
+                <div><dt class="text-slate-400 text-xs">Tanggal bayar</dt><dd class="font-medium text-slate-700 dark:text-slate-200">{{ optional($pembayaran->tanggal_bayar)->format('d M Y') ?? '-' }}</dd></div>
+                <div><dt class="text-slate-400 text-xs">Bank / Metode</dt><dd class="font-medium text-slate-700 dark:text-slate-200">{{ $pembayaran->bank ?? '-' }}</dd></div>
+            </dl>
 
             <a href="{{ route('keuangan.tagihan.index', ['anak'=>$siswa->uuid]) }}" class="block text-center text-sm text-primary hover:underline">← Kembali ke daftar tagihan</a>
         </div>
@@ -113,7 +115,7 @@
                 @if($pembayaran->status==='ditolak')
                 <div class="card p-4 border-l-4 border-rose-400 flex items-start gap-3">
                     <i data-lucide="x-circle" class="w-5 h-5 text-rose-500 flex-shrink-0 mt-0.5"></i>
-                    <div>
+                    <div class="min-w-0 [overflow-wrap:anywhere]">
                         <p class="font-semibold text-slate-800 dark:text-slate-100">Pembayaran sebelumnya ditolak</p>
                         <p class="text-xs text-rose-500">{{ $pembayaran->catatan ?? 'Silakan unggah ulang bukti yang benar.' }}</p>
                     </div>
@@ -123,7 +125,7 @@
                 @if($pembayaran->catatan_bendahara)
                 <div class="card p-4 border-l-4 border-sky-400 flex items-start gap-3">
                     <i data-lucide="message-square-text" class="w-5 h-5 text-sky-500 flex-shrink-0 mt-0.5"></i>
-                    <div>
+                    <div class="min-w-0 [overflow-wrap:anywhere]">
                         <p class="font-semibold text-slate-800 dark:text-slate-100">Catatan dari bendahara</p>
                         <p class="text-xs text-slate-500 dark:text-slate-400">{{ $pembayaran->catatan_bendahara }}</p>
                     </div>
@@ -155,17 +157,17 @@
                     </div>
                     <p class="text-xs text-slate-500 dark:text-slate-400 mb-3">Centang bulan lain yang ingin dibayar bersamaan. Cukup satu bukti transfer untuk semuanya.</p>
 
-                    <label class="flex items-center justify-between p-3 rounded-xl bg-primary/5 border border-primary/20 mb-2">
-                        <span class="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200">
-                            <i data-lucide="check-square" class="w-4 h-4 text-primary"></i> {{ $pembayaran->label_bulan }} <span class="text-[11px] font-normal text-slate-400">(bulan ini)</span>
+                    <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-3 rounded-xl bg-primary/5 border border-primary/20 mb-2">
+                        <span class="inline-flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200">
+                            <i data-lucide="check-square" class="w-4 h-4 text-primary shrink-0"></i> {{ $pembayaran->label_bulan }} <span class="text-xs font-normal text-slate-500 dark:text-slate-400">(bulan ini)</span>
                         </span>
                         <span class="font-bold text-slate-700 dark:text-slate-200">Rp {{ number_format($pembayaran->nominal,0,',','.') }}</span>
-                    </label>
+                    </div>
 
                     <div class="space-y-1.5">
                         @foreach($lainnya as $l)
-                        <label class="flex items-center justify-between p-3 rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/40">
-                            <span class="flex items-center gap-2.5 text-sm text-slate-700 dark:text-slate-200">
+                        <label class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-3 rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/40">
+                            <span class="flex flex-wrap items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
                                 <input type="checkbox" value="{{ $l->uuid }}" @change="toggleExtra('{{ $l->uuid }}', {{ (int)$l->nominal }}, $event.target.checked)" class="rounded text-primary">
                                 {{ $l->label_bulan }}
                                 @if($l->status==='ditolak')<span class="badge bg-rose-100 dark:bg-rose-900 text-rose-600 dark:text-rose-300 text-[10px]">ditolak</span>@endif
@@ -175,7 +177,7 @@
                         @endforeach
                     </div>
 
-                    <div class="flex items-center justify-between mt-3 pt-3 border-t border-slate-200 dark:border-slate-700">
+                    <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 mt-3 pt-3 border-t border-slate-200 dark:border-slate-700">
                         <span class="text-sm font-semibold text-slate-500 dark:text-slate-400"><span x-text="count"></span> bulan dipilih</span>
                         <span class="text-lg font-extrabold text-primary" x-text="rupiah(total)"></span>
                     </div>

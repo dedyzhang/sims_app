@@ -105,9 +105,13 @@
                 <ul class="text-sm space-y-2">
                     @foreach ($kerusakan->perbaikan as $p)
                         <li>
-                            <a href="{{ route('sarpras.perbaikan.show', $p) }}" class="inline-flex items-center gap-1.5 font-bold text-[#1a73e8] hover:underline">
-                                {{ $p->kode }}
-                            </a>
+                            @can('sarpras.perbaikan.lihat')
+                                <a href="{{ route('sarpras.perbaikan.show', $p) }}" class="inline-flex items-center gap-1.5 font-bold text-[#1a73e8] hover:underline">
+                                    {{ $p->kode }}
+                                </a>
+                            @else
+                                <span>{{ $p->kode }}</span>
+                            @endcan
                             <span class="text-slate-400">· {{ $p->status }}</span>
                         </li>
                     @endforeach

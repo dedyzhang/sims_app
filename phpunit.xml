@@ -28,6 +28,8 @@
         <env name="DB_URL" value=""/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
+        <!-- Kunci ke default config agar .env lokal (mis. izinkan emulator utk uji APK) tak bocor ke tes. -->
+        <env name="UJIAN_SHELL_TOLAK_INTEGRITAS" value="root,emulator,adb"/>
         <env name="SESSION_DRIVER" value="array"/>
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>

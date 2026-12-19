@@ -11,7 +11,7 @@
     @endcan
     @if(Route::has('sarpras.laporan.aset.excel'))
     @can('sarpras.laporan.export')
-        <a href="{{ route('sarpras.laporan.aset.excel') }}" class="sarpras-google-btn-ghost px-4 py-2 text-xs sm:text-sm">
+        <a href="{{ route('sarpras.laporan.aset.excel', $filters) }}" class="sarpras-google-btn-ghost px-4 py-2 text-xs sm:text-sm">
             <i data-lucide="file-spreadsheet" class="w-4 h-4"></i> Export Excel
         </a>
     @endcan
@@ -169,24 +169,25 @@
 {{-- Filter + tabel katalog --}}
 <form method="GET" class="card !rounded-[24px] p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 text-sm">
     <div class="relative flex-1 min-w-0">
-        <input name="q" value="{{ request('q') }}" placeholder="Cari kode / nama aset..." class="sarpras-field !w-full">
+        <input name="q" value="{{ $filters['q'] ?? '' }}" placeholder="Cari kode / nama aset..." class="sarpras-field !w-full">
     </div>
     <select name="kategori_id" class="sarpras-field !w-full sm:!w-auto sm:min-w-[180px]">
         <option value="">Semua kategori</option>
         @foreach ($kategori as $k)
-            <option value="{{ $k->id }}" @selected(request('kategori_id')===$k->id)>{{ $k->nama }}</option>
+            <option value="{{ $k->id }}" @selected(($filters['kategori_id'] ?? null) === $k->id)>{{ $k->nama }}</option>
         @endforeach
     </select>
     <select name="kondisi" class="sarpras-field !w-full sm:!w-auto sm:min-w-[160px]">
         <option value="">Semua kondisi</option>
+        <option value="rusak" @selected(($filters['kondisi'] ?? null) === 'rusak')>Semua aset rusak (ringan dan berat)</option>
         @foreach (['baik','rusak_ringan','rusak_berat','hilang'] as $kd)
-            <option value="{{ $kd }}" @selected(request('kondisi')===$kd)>{{ ucfirst(str_replace('_',' ',$kd)) }}</option>
+            <option value="{{ $kd }}" @selected(($filters['kondisi'] ?? null) === $kd)>{{ ucfirst(str_replace('_',' ',$kd)) }}</option>
         @endforeach
     </select>
     <button class="sarpras-google-btn-primary px-5 py-2.5 text-xs sm:text-sm justify-center">
         <i data-lucide="filter" class="w-4 h-4"></i> Filter
     </button>
-    @if(request()->hasAny(['q','kategori_id','kondisi']))
+    @if($filters !== [])
         <a href="{{ route('sarpras.aset.index') }}" class="sarpras-google-btn-ghost px-4 py-2.5 text-xs sm:text-sm justify-center text-slate-500">
             Reset
         </a>

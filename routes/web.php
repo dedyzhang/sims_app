@@ -345,6 +345,7 @@ Route::middleware(['auth', EnsureFaceRegistered::class])->group(function () {
             Route::post('/learning/export-pdf', 'exportLearningPdf')->name('learning.export-pdf');
             Route::post('/summary', 'summary')->name('summary');
             Route::post('/feedback', 'feedback')->name('feedback');
+            Route::get('/history/{uuid}', 'showHistory')->whereUuid('uuid')->name('history.show');
             Route::delete('/history/{history}', 'destroyHistory')->name('history.destroy');
             Route::post('/audio', 'audioCreate')->middleware('throttle:10,1')->name('audio.create');
             Route::get('/audio-targets', 'audioTargets')->name('audio.targets');
@@ -430,6 +431,7 @@ Route::middleware(['auth', EnsureFaceRegistered::class])->group(function () {
         Route::put('/profile/update', 'update')->name('profile.update');
         Route::get('/profile/tampilan', 'preferenceEdit')->name('profile.preference');
         Route::match(['put','post'], '/profile/tampilan', 'preferenceUpdate')->name('profile.preference.update');
+        Route::patch('/profile/tampilan', 'updateDashboardTheme')->name('profile.preference.dashboard-theme');
         Route::get('/profile/tampilan/reset', 'preferenceReset')->name('profile.preference.reset');
         Route::post('/profile/gaya', 'setStyle')->name('profile.style');
     });

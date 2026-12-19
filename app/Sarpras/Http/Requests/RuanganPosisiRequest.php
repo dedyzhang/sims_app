@@ -18,8 +18,8 @@ class RuanganPosisiRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'pos_x' => ['required', 'numeric', 'between:0,100'],
-            'pos_y' => ['required', 'numeric', 'between:0,100'],
+            'pos_x' => ['required_without:warna', 'required_with:pos_y,lebar,tinggi', 'numeric', 'between:0,100'],
+            'pos_y' => ['required_without:warna', 'required_with:pos_x,lebar,tinggi', 'numeric', 'between:0,100'],
             'lebar' => ['nullable', 'numeric', 'between:1,100'],
             'tinggi' => ['nullable', 'numeric', 'between:1,100'],
             'warna' => ['nullable', 'string', 'regex:/^#[0-9a-fA-F]{6}$/'],

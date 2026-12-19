@@ -104,7 +104,7 @@
                             </div>
                         </div>
                         <div class="flex items-center justify-between">
-                            <p class="text-[13px] font-bold text-slate-700 dark:text-slate-200">Awan Biru</p>
+                            <p class="text-[13px] font-bold text-slate-700 dark:text-slate-200">{{ \App\Models\UserPreference::DASHBOARD_THEME_LABELS['windows11'] }}</p>
                             <i x-show="dashboard_theme==='windows11'" data-lucide="check-circle-2" class="w-4 h-4 text-primary"></i>
                         </div>
                         <p class="text-[11px] text-slate-400">Biru fajar cerah, jendela ringkas, taskbar navigasi</p>
@@ -124,15 +124,15 @@
                             </div>
                         </div>
                         <div class="flex items-center justify-between">
-                            <p class="text-[13px] font-bold text-slate-700 dark:text-slate-200">Senja Pesisir</p>
+                            <p class="text-[13px] font-bold text-slate-700 dark:text-slate-200">{{ \App\Models\UserPreference::DASHBOARD_THEME_LABELS['macos'] }}</p>
                             <i x-show="dashboard_theme==='macos'" data-lucide="check-circle-2" class="w-4 h-4 text-primary"></i>
                         </div>
-                        <p class="text-[11px] text-slate-400">Senja pesisir hangat, jendela membulat mengambang, dock navigasi</p>
+                        <p class="text-[11px] text-slate-400">Warna hangat, jendela membulat mengambang, dock navigasi</p>
                     </button>
                 @foreach([
-                    'fluent' => ['Samudera Malam', 'Arsitektur malam tenang, navigasi navy pekat, kontrol rapat'],
-                    'macos-minimal' => ['Hutan Asri', 'Bukit berkabut alami, panel kertas tenang, tata letak lega'],
-                    'bento' => ['Kopi Karamel', 'Taman bentuk hangat, kartu berbingkai teratur, tombol tegas']
+                    'fluent' => [\App\Models\UserPreference::DASHBOARD_THEME_LABELS['fluent'], 'Arsitektur malam tenang, navigasi navy pekat, kontrol rapat'],
+                    'macos-minimal' => [\App\Models\UserPreference::DASHBOARD_THEME_LABELS['macos-minimal'], 'Bukit berkabut alami, panel kertas tenang, tata letak lega'],
+                    'bento' => [\App\Models\UserPreference::DASHBOARD_THEME_LABELS['bento'], 'Taman bentuk hangat, kartu berbingkai teratur, tombol tegas']
                 ] as $themeId => [$themeName, $themeDescription])
                     <button type="button" @click="setDashboardTheme('{{ $themeId }}')" :aria-pressed="dashboard_theme==='{{ $themeId }}'"
                         class="theme-card rounded-2xl p-3 border-2 text-left" :class="dashboard_theme==='{{ $themeId }}' ? 'border-primary' : 'border-slate-100 dark:border-slate-700'">
@@ -168,7 +168,7 @@
                                 <span class="w-4 h-4 rounded-full border-2" :style="'background:'+t.cps+';border-color:'+t.sbg"></span>
                                 <span class="w-4 h-4 rounded-full border-2" :style="'background:'+t.ca+';border-color:'+t.sbg"></span>
                             </div>
-                            <p class="text-[12px] font-bold truncate" :style="'color:'+t.stx" x-text="t.name"></p>
+                            <p class="text-[12px] font-bold leading-tight break-words" :style="'color:'+t.stx" x-text="t.name"></p>
                         </button>
                     </template>
                 </div>
@@ -358,6 +358,7 @@
 @push('scripts')
 <script>
 function prefStudio(data) {
+    const themeLabels = @js(\App\Models\UserPreference::DASHBOARD_THEME_LABELS);
     const init = {
         primary_color:   data.primary_color   || '#7ba088',
         secondary_color: data.secondary_color || '#9db89f',
@@ -378,17 +379,17 @@ function prefStudio(data) {
         saving: false,
         presets: [
             { name:'Botanical', icon:'flower-2',    motif:'botanical', cp:'#7ba088', cps:'#9db89f', ca:'#e5996c', sbg:'#fceadb', stx:'#57534e' },
-            { name:'Awan Biru', icon:'school',    motif:'minimal',   cp:'#2563eb', cps:'#3b82f6', ca:'#f59e0b', sbg:'#ffffff', stx:'#475569' },
+            { name:themeLabels['windows11'], icon:'school',    motif:'minimal',   cp:'#2563eb', cps:'#3b82f6', ca:'#f59e0b', sbg:'#ffffff', stx:'#475569' },
             { name:'Lautan',    icon:'waves',        motif:'ocean',     cp:'#2f8fb3', cps:'#56b4cf', ca:'#f2a65a', sbg:'#e6f4f8', stx:'#2c4a54' },
-            { name:'Hutan',     icon:'trees',        motif:'forest',    cp:'#4a7c59', cps:'#6b9b6f', ca:'#c99a4b', sbg:'#e8f0e3', stx:'#3a4a36' },
-            { name:'Senja',     icon:'sunset',       motif:'sunset',    cp:'#e07a5f', cps:'#f2a25c', ca:'#c75d8f', sbg:'#fdeee2', stx:'#6b4a3f' },
+            { name:themeLabels['macos-minimal'],     icon:'trees',        motif:'forest',    cp:'#4a7c59', cps:'#6b9b6f', ca:'#c99a4b', sbg:'#e8f0e3', stx:'#3a4a36' },
+            { name:themeLabels['macos'],     icon:'sunset',       motif:'sunset',    cp:'#e07a5f', cps:'#f2a25c', ca:'#c75d8f', sbg:'#fdeee2', stx:'#6b4a3f' },
             { name:'Robot',     icon:'bot',          motif:'robot',     cp:'#3b6fe0', cps:'#5b8def', ca:'#22d3ee', sbg:'#161d2e', stx:'#c7d2e0' },
             { name:'Galaksi',   icon:'rocket',       motif:'space',     cp:'#7c6cf0', cps:'#a78bfa', ca:'#f0a3c8', sbg:'#1a1830', stx:'#d8d4f0' },
             { name:'Warna-warni', icon:'sparkles',    motif:'rainbow',   cp:'#4285f4', cps:'#34a853', ca:'#fbbc05', sbg:'#ffffff', stx:'#475569' },
             { name:'Minimalis', icon:'minus',        motif:'minimal',   cp:'#5b7a99', cps:'#7d97b0', ca:'#e2a04a', sbg:'#eef1f4', stx:'#3a4654' },
-            { name:'Samudera Malam', icon:'anchor', motif:'nightocean', cp:'#132039', cps:'#203254', ca:'#e8a04e', sbg:'#132039', stx:'#cbd5e1' },
+            { name:themeLabels['fluent'], icon:'anchor', motif:'nightocean', cp:'#132039', cps:'#203254', ca:'#e8a04e', sbg:'#132039', stx:'#cbd5e1' },
             { name:'Zamrud Pro', icon:'gem',          motif:'minimal',   cp:'#0f5132', cps:'#198754', ca:'#0dcaf0', sbg:'#08331e', stx:'#d1e7dd' },
-            { name:'Kopi Karamel', icon:'coffee',      motif:'minimal',   cp:'#3d2314', cps:'#5a3a22', ca:'#e67e22', sbg:'#2c180c', stx:'#e8d8ce' },
+            { name:themeLabels['bento'], icon:'coffee',      motif:'minimal',   cp:'#3d2314', cps:'#5a3a22', ca:'#e67e22', sbg:'#2c180c', stx:'#e8d8ce' },
             { name:'Arang Pro', icon:'briefcase',    motif:'minimal',   cp:'#212529', cps:'#343a40', ca:'#0d6efd', sbg:'#15191d', stx:'#e2e8f0' },
         ],
 
@@ -402,11 +403,11 @@ function prefStudio(data) {
         setDashboardTheme(t) {
             this.dashboard_theme = t;
             const themePresetsMap = {
-                'windows11': { name:'Awan Biru', icon:'school', motif:'minimal', cp:'#2563eb', cps:'#3b82f6', ca:'#f59e0b', sbg:'#ffffff', stx:'#475569' },
-                'macos': { name:'Senja', icon:'sunset', motif:'sunset', cp:'#e07a5f', cps:'#f2a25c', ca:'#c75d8f', sbg:'#fdeee2', stx:'#6b4a3f' },
-                'fluent': { name:'Samudera Malam', icon:'anchor', motif:'nightocean', cp:'#132039', cps:'#203254', ca:'#e8a04e', sbg:'#132039', stx:'#cbd5e1' },
-                'macos-minimal': { name:'Hutan', icon:'trees', motif:'forest', cp:'#4a7c59', cps:'#6b9b6f', ca:'#c99a4b', sbg:'#e8f0e3', stx:'#3a4a36' },
-                'bento': { name:'Kopi Karamel', icon:'coffee', motif:'minimal', cp:'#3d2314', cps:'#5a3a22', ca:'#e67e22', sbg:'#2c180c', stx:'#e8d8ce' }
+                'windows11': { name:themeLabels['windows11'], icon:'school', motif:'minimal', cp:'#2563eb', cps:'#3b82f6', ca:'#f59e0b', sbg:'#ffffff', stx:'#475569' },
+                'macos': { name:themeLabels['macos'], icon:'sunset', motif:'sunset', cp:'#e07a5f', cps:'#f2a25c', ca:'#c75d8f', sbg:'#fdeee2', stx:'#6b4a3f' },
+                'fluent': { name:themeLabels['fluent'], icon:'anchor', motif:'nightocean', cp:'#132039', cps:'#203254', ca:'#e8a04e', sbg:'#132039', stx:'#cbd5e1' },
+                'macos-minimal': { name:themeLabels['macos-minimal'], icon:'trees', motif:'forest', cp:'#4a7c59', cps:'#6b9b6f', ca:'#c99a4b', sbg:'#e8f0e3', stx:'#3a4a36' },
+                'bento': { name:themeLabels['bento'], icon:'coffee', motif:'minimal', cp:'#3d2314', cps:'#5a3a22', ca:'#e67e22', sbg:'#2c180c', stx:'#e8d8ce' }
             };
             if (themePresetsMap[t]) {
                 const p = themePresetsMap[t];

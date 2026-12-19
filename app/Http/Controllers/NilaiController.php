@@ -129,7 +129,7 @@ class NilaiController extends Controller
     public function selfShow()
     {
         $u = auth()->user();
-        $siswa = $u->siswa ?: \App\Models\Orangtua::where('id_login', $u->uuid)->first()?->siswa;
+        $siswa = $u->siswa ?: $u->loadMissing('orangtuaUtama.siswa')->orangtuaUtama?->siswa;
         abort_unless($siswa, 404);
 
         $semester = $this->semester();
