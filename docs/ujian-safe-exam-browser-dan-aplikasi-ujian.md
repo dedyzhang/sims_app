@@ -11,7 +11,9 @@ Berlaku sejak exam hardening 2026-12-04. Tujuannya: soal hanya tampil di klien y
 - **iPhone wajib SEB untuk semua ujian.** Safari di iPhone tidak punya layar penuh, jadi siswa iPhone/iPad hanya bisa mengerjakan ujian lewat SEB dengan profil dari sekolah.
 - Laptop/komputer boleh memakai browser biasa dengan layar penuh pada ujian berkebijakan **Bebas**.
 
-## Kebijakan klien per ujian (Pengaturan Ujian → "Perangkat yang Diizinkan")
+## Kebijakan klien per paket ujian (Paket Ujian → Edit Paket → "Perangkat yang Diizinkan")
+
+Sejak 13-12-2026 kebijakan diatur di **paket ujian** dan berlaku untuk semua ujian di paket itu. Ujian yang tidak masuk paket selalu `bebas`. Kolom lama `ujians.kebijakan_klien` tidak dibaca lagi.
 
 | Kebijakan | Klien yang diterima | Catatan |
 |---|---|---|
@@ -23,7 +25,9 @@ Berlaku sejak exam hardening 2026-12-04. Tujuannya: soal hanya tampil di klien y
 
 Exam Key terikat ke perangkat aktif attempt: perangkat yang terakhir membuka halaman kerjakan dengan Exam Key-nya. Permintaan isi ujian yang membawa Exam Key milik perangkat lain diperlakukan sebagai klien tidak sah (pelanggaran `bukti_shell_hilang`, ujian dikunci). Perangkat lain yang mengambil alih ujian tetap dicatat sebagai `perangkat_ganda`, dan perangkat lama menerima 409.
 
-Kebijakan tidak bisa diubah selama ada siswa yang sedang mengerjakan. Untuk ujian formal, gabungkan dengan **Navigasi Soal: Satu arah** agar isi soal tidak dikirim sekaligus.
+Kebijakan **boleh diubah kapan saja, termasuk saat ujian berlangsung** (mis. perangkat bermasalah → langsung pilih `bebas`) dan langsung berlaku. Bila ada siswa sedang mengerjakan, halaman meminta konfirmasi. Memperketat aturan di tengah ujian berarti siswa yang memakai perangkat yang tidak diizinkan akan terkunci (`bukti_shell_hilang`) saat menyimpan jawaban berikutnya dan perlu dibuka pengawas. Setiap perubahan tercatat di log aktivitas (`ujian_paket`, "Ubah perangkat yang diizinkan").
+
+Pilihan **Navigasi Soal** sudah dihapus: siswa selalu bisa kembali ke soal sebelumnya (ujian lama bertanda `satu_arah` ikut bebas).
 
 ## Menyiapkan Safe Exam Browser
 

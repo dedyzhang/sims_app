@@ -47,6 +47,16 @@
             </div>
         </div>
         @error('tanggal_selesai')<p class="text-xs text-rose-500">{{ $message }}</p>@enderror
+        <div>
+            <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5" for="kebijakan_klien">Perangkat yang Diizinkan</label>
+            <select id="kebijakan_klien" name="kebijakan_klien" class="form-select">
+                @foreach(\App\Models\Ujian::LABEL_KEBIJAKAN_KLIEN as $nilai => $label)
+                <option value="{{ $nilai }}" @selected(old('kebijakan_klien', 'bebas') === $nilai)>{{ $label }}</option>
+                @endforeach
+            </select>
+            <p class="text-xs text-slate-400 mt-1">Berlaku untuk semua ujian di paket ini. Bisa diubah kapan saja lewat Edit Paket, termasuk saat ujian berlangsung.</p>
+            @error('kebijakan_klien')<p class="text-xs text-rose-500 mt-1">{{ $message }}</p>@enderror
+        </div>
 
         <div class="pt-2 flex justify-end gap-2">
             <a href="{{ route('ujian.paket.index') }}" class="px-4 py-2 rounded-xl text-sm border border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700">Batal</a>

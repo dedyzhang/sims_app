@@ -496,8 +496,8 @@ class UjianSiswaController extends Controller implements HasMiddleware
                     'ujian' => $ujian, 'attempt' => $attempt,
                     'urlShell' => route('ujian.siswa.shell', [$ujian, $attempt]),
                     'urlSeb' => route('ujian.siswa.seb', [$ujian, $attempt]),
-                    'kebijakan' => $ujian->kebijakan_klien,
-                    'kunciKiosk' => $ujian->kebijakan_klien === Ujian::KLIEN_KIOSK_ANDROID,
+                    'kebijakan' => $ujian->kebijakanKlien(),
+                    'kunciKiosk' => $ujian->kebijakanKlien() === Ujian::KLIEN_KIOSK_ANDROID,
                 ]));
             }
 
@@ -1253,7 +1253,7 @@ class UjianSiswaController extends Controller implements HasMiddleware
         }
         $izin = $ujian->flavorKlienDiizinkan();
         if ($izin !== null && ! in_array($data['flavor'], $izin, true)) {
-            return response()->json(['ok' => false, 'message' => $ujian->kebijakan_klien === Ujian::KLIEN_SEB_IOS
+            return response()->json(['ok' => false, 'message' => $ujian->kebijakanKlien() === Ujian::KLIEN_SEB_IOS
                 ? 'Ujian ini hanya bisa dikerjakan di Safe Exam Browser.'
                 : 'Ujian ini hanya untuk perangkat kiosk sekolah.'], 403);
         }

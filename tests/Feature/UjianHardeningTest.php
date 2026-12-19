@@ -74,8 +74,12 @@ class UjianHardeningTest extends TestCase
             'id_pelajaran' => Pelajaran::create(['nama' => 'IPA ' . uniqid(), 'kkm' => 75])->uuid,
             'created_by' => $this->admin->uuid, 'id_ujian_paket' => $this->paket->uuid,
             'judul' => 'PAS IPA', 'jenis' => 'pas', 'target_nilai' => 'pas',
-            'durasi_menit' => 60, 'status' => 'published', 'navigasi' => $navigasi, 'kebijakan_klien' => $kebijakan,
+            'durasi_menit' => 60, 'status' => 'published',
         ]);
+        // (FL 13-12-2026) 'navigasi' tak lagi fillable — ditulis langsung utk mensimulasikan data ujian LAMA.
+        $ujian->forceFill(['navigasi' => $navigasi])->save();
+        // Perangkat diatur per PAKET; semua ujian tes ini ada di $this->paket (dipakai berurutan per tes).
+        $this->paket->update(['kebijakan_klien' => $kebijakan]);
         $soal = [];
         for ($i = 1; $i <= $jumlahSoal; $i++) {
             $s = UjianSoal::create(['id_ujian' => $ujian->uuid, 'tipe' => 'mcq', 'teks_soal' => "Soal dummy nomor {$i}", 'poin' => 10, 'urutan' => $i]);
@@ -110,18 +114,17 @@ class UjianHardeningTest extends TestCase
 
     // ── 01 navigasi satu arah ─────────────────────────────────────────────────────
 
-    public function test_satu_arah_kerjakan_hanya_mengirim_soal_aktif(): void
+    /** FL 13-12-2026: pilihan navigasi dihapus — ujian lama yg tersimpan 'satu_arah' ikut bebas. */
+    public function test_ujian_lama_satu_arah_kini_bebas_semua_soal_terkirim(): void
     {
         [$ujian, $soal] = $this->buatUjian('satu_arah');
+        $this->assertSame('satu_arah', $ujian->fresh()->navigasi); // data lama tetap ada di kolom
         $attempt = $this->attempt($ujian, $soal, ['posisi_soal' => 1]);
 
         $res = $this->actingAs($this->siswaUser)->get(route('ujian.siswa.kerjakan', [$ujian, $attempt]))->assertOk();
-        $tampil = $res->viewData('soalTampil');
-        $this->assertCount(1, $tampil);
-        $this->assertSame($soal[1]->uuid, $tampil[0]['uuid']);
-        $this->assertSame(2, $res->viewData('nomorSoal'));
-        $this->assertSame(3, $res->viewData('totalSoal'));
-        $res->assertDontSee('Soal dummy nomor 1')->assertDontSee('Soal dummy nomor 3');
+        $this->assertCount(3, $res->viewData('soalTampil'));
+        $this->assertFalse($res->viewData('satuArah'));
+        $res->assertSee('Soal dummy nomor 1')->assertSee('Soal dummy nomor 3');
     }
 
     public function test_bebas_kerjakan_tetap_mengirim_semua_soal(): void
@@ -133,49 +136,33 @@ class UjianHardeningTest extends TestCase
         $this->assertCount(3, $res->viewData('soalTampil'));
     }
 
-    public function test_satu_arah_sinkron_soal_yang_sudah_dilewati_ditolak_422(): void
+    public function test_ujian_lama_satu_arah_siswa_bisa_kembali_ke_soal_sebelumnya(): void
     {
         [$ujian, $soal] = $this->buatUjian('satu_arah');
         $attempt = $this->attempt($ujian, $soal, ['posisi_soal' => 1]);
 
+        // Soal 1 (sudah "dilewati" menurut posisi lama) tetap bisa dijawab & diubah.
         $this->actingAs($this->siswaUser)->postJson(route('ujian.siswa.sinkronBatch', [$ujian, $attempt]), [
             'jawaban' => [['id_soal' => $soal[0]->uuid, 'id_opsi_dipilih' => $this->opsiBenar($soal[0])]],
-        ])->assertStatus(422)->assertJsonPath('soal_terkunci.0', $soal[0]->uuid);
-
+        ])->assertOk();
         $this->actingAs($this->siswaUser)->postJson(route('ujian.siswa.jawab', [$ujian, $attempt]), [
             'id_soal' => $soal[2]->uuid, 'id_opsi_dipilih' => $this->opsiBenar($soal[2]),
-        ])->assertStatus(422);
-
-        $this->assertDatabaseMissing('ujian_jawaban', ['id_attempt' => $attempt->uuid]);
-
-        $this->actingAs($this->siswaUser)->postJson(route('ujian.siswa.sinkronBatch', [$ujian, $attempt]), [
-            'jawaban' => [['id_soal' => $soal[1]->uuid, 'id_opsi_dipilih' => $this->opsiBenar($soal[1])]],
         ])->assertOk();
-        $this->assertDatabaseHas('ujian_jawaban', ['id_attempt' => $attempt->uuid, 'id_soal' => $soal[1]->uuid]);
+
+        $this->assertDatabaseHas('ujian_jawaban', ['id_attempt' => $attempt->uuid, 'id_soal' => $soal[0]->uuid]);
+        $this->assertDatabaseHas('ujian_jawaban', ['id_attempt' => $attempt->uuid, 'id_soal' => $soal[2]->uuid]);
     }
 
-    public function test_satu_arah_lanjut_menyimpan_jawaban_dan_maju_idempoten(): void
+    public function test_endpoint_lanjut_satu_arah_ditolak_juga_untuk_ujian_lama_satu_arah(): void
     {
         [$ujian, $soal] = $this->buatUjian('satu_arah');
         $attempt = $this->attempt($ujian, $soal);
-        $kirim = fn (int $dari, UjianSoal $s) => $this->actingAs($this->siswaUser)->postJson(route('ujian.siswa.lanjut', [$ujian, $attempt]), [
-            'dari' => $dari, 'jawaban' => ['id_soal' => $s->uuid, 'id_opsi_dipilih' => $this->opsiBenar($s)],
-        ]);
 
-        $kirim(0, $soal[0])->assertOk()->assertJsonPath('nomor', 2)->assertJsonPath('soal.uuid', $soal[1]->uuid)
-            ->assertJsonMissingPath('soal.opsi.0.is_benar');
-        $this->assertSame(1, $attempt->fresh()->posisi_soal);
-        $this->assertDatabaseHas('ujian_jawaban', ['id_attempt' => $attempt->uuid, 'id_soal' => $soal[0]->uuid]);
-
-        // Diulang (timeout di klien): tidak maju dua kali & jawaban soal terkunci tak ditimpa.
-        $kirim(0, $soal[0])->assertOk()->assertJsonPath('nomor', 2);
-        $this->assertSame(1, $attempt->fresh()->posisi_soal);
-
-        // Soal terakhir: posisi berhenti di soal terakhir.
-        $kirim(1, $soal[1])->assertOk()->assertJsonPath('nomor', 3);
-        $kirim(2, $soal[2])->assertOk()->assertJsonPath('nomor', 3);
-        $this->assertSame(2, $attempt->fresh()->posisi_soal);
-        $this->assertSame(3, UjianJawaban::where('id_attempt', $attempt->uuid)->count());
+        $this->actingAs($this->siswaUser)->postJson(route('ujian.siswa.lanjut', [$ujian, $attempt]), [
+            'dari' => 0, 'jawaban' => ['id_soal' => $soal[0]->uuid, 'id_opsi_dipilih' => $this->opsiBenar($soal[0])],
+        ])->assertStatus(422);
+        $this->assertSame(0, $attempt->fresh()->posisi_soal);
+        $this->assertDatabaseMissing('ujian_jawaban', ['id_attempt' => $attempt->uuid]);
     }
 
     public function test_lanjut_ditolak_untuk_ujian_navigasi_bebas(): void
@@ -210,22 +197,32 @@ class UjianHardeningTest extends TestCase
         $this->assertSame(0, $attempt->fresh()->posisi_soal);
     }
 
-    public function test_navigasi_tidak_bisa_diubah_saat_ada_siswa_mengerjakan(): void
+    /** Form lama/kiriman manual 'navigasi' & 'kebijakan_klien' ke pengaturan ujian diabaikan. */
+    public function test_form_pengaturan_ujian_mengabaikan_navigasi_dan_perangkat(): void
     {
         [$ujian, $soal] = $this->buatUjian('bebas');
         $this->attempt($ujian, $soal);
 
         $this->actingAs($this->admin)->post(route('ujian.update', $ujian), [
-            'judul' => 'PAS IPA', 'jenis' => 'pas', 'durasi_menit' => 60, 'mode_skor' => 'rata_rata', 'navigasi' => 'satu_arah',
-        ])->assertSessionHasErrors('navigasi');
+            'judul' => 'PAS IPA', 'jenis' => 'pas', 'durasi_menit' => 60, 'mode_skor' => 'rata_rata',
+            'navigasi' => 'satu_arah', 'kebijakan_klien' => 'wajib_kiosk_android',
+        ])->assertSessionHasNoErrors();
         $this->assertSame('bebas', $ujian->fresh()->navigasi);
+        $this->assertSame('bebas', $ujian->fresh()->kebijakan_klien);
+        $this->assertSame('bebas', $this->paket->fresh()->kebijakan_klien);
+        $this->assertFalse($ujian->fresh()->wajibShell());
     }
 
-    public function test_halaman_pengaturan_menampilkan_pilihan_navigasi(): void
+    public function test_halaman_pengaturan_tanpa_navigasi_dan_perangkat_mengikuti_paket(): void
     {
-        [$ujian] = $this->buatUjian('satu_arah');
-        $this->actingAs($this->admin)->get(route('ujian.pengaturan.edit', $ujian))
-            ->assertOk()->assertSee('Navigasi Soal')->assertSee('value="satu_arah" selected', false);
+        [$ujian] = $this->buatUjian('satu_arah', 3, 'wajib_kiosk_android');
+        $this->actingAs($this->admin)->get(route('ujian.pengaturan.edit', $ujian))->assertOk()
+            ->assertDontSee('Navigasi Soal')->assertDontSee('name="navigasi"', false)->assertDontSee('name="kebijakan_klien"', false)
+            ->assertSee('Wajib perangkat kiosk sekolah (Android)')->assertSee('Mengikuti pengaturan paket ujian');
+
+        $ujian->update(['id_ujian_paket' => null]);
+        $this->actingAs($this->admin)->get(route('ujian.pengaturan.edit', $ujian->fresh()))->assertOk()
+            ->assertSee('tidak masuk paket ujian, jadi perangkat selalu bebas');
     }
 
     // ── 03 kunci transaksional ────────────────────────────────────────────────────
@@ -242,7 +239,8 @@ class UjianHardeningTest extends TestCase
         $this->actingAs($this->siswaUser)->postJson(route('ujian.siswa.sinkronBatch', [$ujian, $attempt]), [
             'jawaban' => [['id_soal' => $soal[0]->uuid, 'id_opsi_dipilih' => $this->opsiBenar($soal[0])]],
         ])->assertForbidden();
-        $this->actingAs($this->siswaUser)->postJson(route('ujian.siswa.lanjut', [$ujian, $attempt]), ['dari' => 0])->assertForbidden();
+        // Endpoint satu-arah mati (navigasi selalu bebas, FL 13-12-2026) → tetap tak menyimpan apa pun.
+        $this->actingAs($this->siswaUser)->postJson(route('ujian.siswa.lanjut', [$ujian, $attempt]), ['dari' => 0])->assertStatus(422);
         $this->assertSame(0, $attempt->fresh()->posisi_soal);
         $this->assertDatabaseMissing('ujian_jawaban', ['id_attempt' => $attempt->uuid]);
     }
@@ -467,17 +465,69 @@ class UjianHardeningTest extends TestCase
         $this->assertNotSame('bukti_shell_hilang', (new UjianPelanggaran(['tipe' => 'bukti_shell_hilang']))->tipeLabel());
     }
 
-    public function test_kebijakan_klien_diatur_di_pengaturan_dan_terkunci_saat_ada_yang_mengerjakan(): void
+    /** FL 13-12-2026: perangkat diatur di PAKET & SENGAJA boleh diubah saat ujian berjalan (perangkat error → bebaskan). */
+    public function test_perangkat_diatur_di_paket_dan_boleh_diubah_saat_ujian_berjalan(): void
     {
         [$ujian, $soal] = $this->buatUjian();
-        $form = ['judul' => 'PAS IPA', 'jenis' => 'pas', 'durasi_menit' => 60, 'mode_skor' => 'rata_rata'];
-        $this->actingAs($this->admin)->post(route('ujian.update', $ujian), $form + ['kebijakan_klien' => 'wajib_kiosk_android'])->assertSessionHasNoErrors();
-        $this->assertSame('wajib_kiosk_android', $ujian->fresh()->kebijakan_klien);
-        $this->actingAs($this->admin)->post(route('ujian.update', $ujian), $form + ['kebijakan_klien' => 'asal'])->assertSessionHasErrors('kebijakan_klien');
+        $this->attempt($ujian, $soal); // ada siswa sedang mengerjakan
+        $form = ['nama' => 'PAS HD', 'jenis' => 'pas', 'status' => 'berjalan'];
 
+        $this->actingAs($this->admin)->post(route('ujian.paket.update', $this->paket), $form + ['kebijakan_klien' => 'wajib_kiosk_android'])->assertSessionHasNoErrors();
+        $this->assertSame('wajib_kiosk_android', $this->paket->fresh()->kebijakan_klien);
+        $this->assertSame(['kiosk'], $ujian->fresh()->flavorKlienDiizinkan()); // langsung berlaku
+
+        // Perangkat bermasalah → panitia langsung membebaskan, walau masih ada yg mengerjakan.
+        $this->actingAs($this->admin)->post(route('ujian.paket.update', $this->paket), $form + ['kebijakan_klien' => 'bebas'])->assertSessionHasNoErrors();
+        $this->assertFalse($ujian->fresh()->wajibShell());
+
+        // Edit paket tanpa field ini (mis. form lama) tidak mengubah aturan; nilai asing ditolak.
+        $this->actingAs($this->admin)->post(route('ujian.paket.update', $this->paket), $form + ['kebijakan_klien' => 'wajib_seb_ios'])->assertSessionHasNoErrors();
+        $this->actingAs($this->admin)->post(route('ujian.paket.update', $this->paket), $form)->assertSessionHasNoErrors();
+        $this->assertSame('wajib_seb_ios', $this->paket->fresh()->kebijakan_klien);
+        $this->actingAs($this->admin)->post(route('ujian.paket.update', $this->paket), $form + ['kebijakan_klien' => 'asal'])->assertSessionHasErrors('kebijakan_klien');
+        $this->assertSame('wajib_seb_ios', $this->paket->fresh()->kebijakan_klien);
+
+        // Setiap perubahan tercatat (siapa, dari → ke, berapa siswa sedang mengerjakan).
+        $log = \Spatie\Activitylog\Models\Activity::where('log_name', 'ujian_paket')->where('description', 'Ubah perangkat yang diizinkan')->get()
+            ->map(fn ($a) => [$a->properties['dari'], $a->properties['ke'], $a->properties['sedang_mengerjakan'], $a->causer_id])->all();
+        $this->assertEqualsCanonicalizing([
+            ['bebas', 'wajib_kiosk_android', 1, $this->admin->uuid],
+            ['wajib_kiosk_android', 'bebas', 1, $this->admin->uuid],
+            ['bebas', 'wajib_seb_ios', 1, $this->admin->uuid],
+        ], $log);
+    }
+
+    public function test_ujian_di_luar_paket_selalu_bebas_dan_kolom_lama_ujian_diabaikan(): void
+    {
+        // Dlm paket bebas: kolom lama ujians.kebijakan_klien = wajib TIDAK berlaku.
+        [$ujian, $soal] = $this->buatUjian();
+        $ujian->forceFill(['kebijakan_klien' => 'wajib_shell_android'])->save();
+        $this->assertFalse($ujian->fresh()->wajibShell());
+
+        // Di luar paket: selalu bebas.
+        $ujian->forceFill(['id_ujian_paket' => null])->save();
+        $this->paket->update(['kebijakan_klien' => 'wajib_shell_android']);
+        $ujian = $ujian->fresh();
+        $this->assertSame('bebas', $ujian->kebijakanKlien());
+        $this->assertNull($ujian->flavorKlienDiizinkan());
+        $att = $this->attempt($ujian, $soal);
+        $this->actingAs($this->siswaUser)->get(route('ujian.siswa.kerjakan', [$ujian, $att]))->assertOk()->assertSee('Soal dummy nomor 1');
+    }
+
+    public function test_paket_buat_dan_halaman_paket_menampilkan_pilihan_perangkat(): void
+    {
+        $this->actingAs($this->admin)->get(route('ujian.paket.create'))->assertOk()
+            ->assertSee('name="kebijakan_klien"', false)->assertSee('Wajib Safe Exam Browser (iPhone/iPad/laptop)');
+        $this->actingAs($this->admin)->post(route('ujian.paket.store'), ['nama' => 'PTS Dummy A', 'jenis' => 'pts', 'kebijakan_klien' => 'wajib_seb_ios'])->assertRedirect();
+        $this->assertSame('wajib_seb_ios', UjianPaket::where('nama', 'PTS Dummy A')->value('kebijakan_klien'));
+        $this->actingAs($this->admin)->post(route('ujian.paket.store'), ['nama' => 'PTS Dummy B', 'jenis' => 'pts'])->assertRedirect();
+        $this->assertSame('bebas', UjianPaket::where('nama', 'PTS Dummy B')->value('kebijakan_klien'));
+
+        [$ujian, $soal] = $this->buatUjian('bebas', 2, 'wajib_shell_android');
         $this->attempt($ujian, $soal);
-        $this->actingAs($this->admin)->post(route('ujian.update', $ujian), $form + ['kebijakan_klien' => 'bebas'])->assertSessionHasErrors('navigasi');
-        $this->assertSame('wajib_kiosk_android', $ujian->fresh()->kebijakan_klien);
+        $res = $this->actingAs($this->admin)->get(route('ujian.paket.show', $this->paket))->assertOk()
+            ->assertSee('name="kebijakan_klien"', false)->assertSee('Wajib aplikasi ujian SIMS (Android)');
+        $this->assertSame(1, $res->viewData('sedangMengerjakan'));
     }
 
     // ── fase 5: kontrak shell Android ───────────────────────────────────────────
@@ -641,9 +691,8 @@ class UjianHardeningTest extends TestCase
         // Kiosk-only tetap menolak play; pengaturan menerima nilai baru.
         [$kiosk, $soalK] = $this->buatUjian('bebas', 2, 'wajib_kiosk_android');
         $this->handshake($kiosk, $this->attempt($kiosk, $soalK))->assertForbidden();
-        [$u2] = $this->buatUjian();
-        $this->actingAs($this->admin)->post(route('ujian.update', $u2), ['judul' => 'PAS IPA', 'jenis' => 'pas', 'durasi_menit' => 60, 'mode_skor' => 'rata_rata', 'kebijakan_klien' => 'wajib_klien_terkunci'])->assertSessionHasNoErrors();
-        $this->assertSame('wajib_klien_terkunci', $u2->fresh()->kebijakan_klien);
+        $this->actingAs($this->admin)->post(route('ujian.paket.update', $this->paket), ['nama' => 'PAS HD', 'jenis' => 'pas', 'kebijakan_klien' => 'wajib_klien_terkunci'])->assertSessionHasNoErrors();
+        $this->assertSame('wajib_klien_terkunci', $this->paket->fresh()->kebijakan_klien);
     }
 
     public function test_exam_key_terikat_perangkat_aktif_attempt(): void

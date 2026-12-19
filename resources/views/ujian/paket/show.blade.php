@@ -18,6 +18,12 @@
                         };
                     @endphp
                     <span class="badge {{ $statusBadge }}">{{ $paket->statusLabel() }}</span>
+                    @php $kebijakanPaket = $paket->kebijakan_klien ?? 'bebas'; @endphp
+                    <span class="badge {{ $kebijakanPaket === 'bebas' ? 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300' : 'bg-indigo-100 dark:bg-indigo-900 text-indigo-700 dark:text-indigo-300' }}"
+                          title="Perangkat yang diizinkan (ubah lewat Edit Paket)">
+                        <i data-lucide="smartphone" class="w-3 h-3 inline"></i>
+                        {{ $kebijakanPaket === 'bebas' ? 'Perangkat bebas' : \Illuminate\Support\Str::before(\App\Models\Ujian::LABEL_KEBIJAKAN_KLIEN[$kebijakanPaket] ?? $kebijakanPaket, ' (') }}
+                    </span>
                 </div>
                 <p class="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
                     @if($paket->semester)Semester {{ $paket->semester->semester }} · {{ $paket->semester->tahun }} · @endif
@@ -190,7 +196,16 @@
                 <h3 class="font-bold text-slate-800 dark:text-slate-200">Edit Paket</h3>
                 <button @click="editOpen=false" class="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-400"><i data-lucide="x" class="w-4 h-4"></i></button>
             </div>
-            <form method="POST" action="{{ route('ujian.paket.update', $paket) }}" class="p-5 space-y-4">
+            {{-- Perangkat yg diizinkan BOLEH diubah saat ujian berjalan (FL 13-12-2026); kalau ada siswa
+                 sedang mengerjakan & pilihannya berubah, minta konfirmasi dulu (jquery-confirm). --}}
+            <form method="POST" action="{{ route('ujian.paket.update', $paket) }}" class="p-5 space-y-4"
+                  x-data="{ kebijakanAwal: {{ Js::from($paket->kebijakan_klien ?? 'bebas') }}, kebijakan: {{ Js::from($paket->kebijakan_klien ?? 'bebas') }}, sedang: {{ (int) ($sedangMengerjakan ?? 0) }} }"
+                  @submit="if (sedang > 0 && kebijakan !== kebijakanAwal) {
+                      $event.preventDefault();
+                      confirmAction($el, kebijakan === 'bebas'
+                          ? 'Ada <b>' + sedang + ' siswa</b> sedang mengerjakan. Aturan <b>Bebas</b> langsung berlaku: siswa bisa melanjutkan dari perangkat apa pun. Siswa yang sudah terkunci tetap perlu dibuka pengawas.'
+                          : 'Ada <b>' + sedang + ' siswa</b> sedang mengerjakan. Aturan baru langsung berlaku: siswa yang memakai perangkat yang tidak diizinkan akan <b>terkunci</b> saat menyimpan jawaban berikutnya dan harus dibuka pengawas. Lanjutkan?');
+                  }">
                 @csrf
                 <div>
                     <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">Nama Paket</label>
@@ -236,6 +251,18 @@
                             <div class="relative w-11 h-6 bg-slate-200 dark:bg-slate-600 rounded-full peer-checked:bg-[color:var(--cp)] transition after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition peer-checked:after:translate-x-5"></div>
                         </label>
                     </div>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5" for="edit_kebijakan_klien">Perangkat yang Diizinkan</label>
+                    <select id="edit_kebijakan_klien" name="kebijakan_klien" class="form-select" x-model="kebijakan">
+                        @foreach(\App\Models\Ujian::LABEL_KEBIJAKAN_KLIEN as $nilai => $label)
+                        <option value="{{ $nilai }}">{{ $label }}</option>
+                        @endforeach
+                    </select>
+                    <p class="text-xs text-slate-400 mt-1 leading-relaxed">Berlaku untuk semua ujian di paket ini dan langsung aktif, termasuk saat ujian berlangsung. Pilih <b>Bebas</b> bila ada perangkat yang bermasalah. Ujian di luar paket selalu bebas.</p>
+                    <p class="text-xs text-amber-600 dark:text-amber-400 mt-1" x-show="sedang > 0" x-cloak>
+                        <i data-lucide="alert-triangle" class="w-3 h-3 inline"></i> <span x-text="sedang"></span> siswa sedang mengerjakan ujian di paket ini.
+                    </p>
                 </div>
                 <div>
                     <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">Semester</label>

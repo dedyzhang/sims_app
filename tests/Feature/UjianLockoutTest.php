@@ -153,13 +153,19 @@ class UjianLockoutTest extends TestCase
         $this->assertDatabaseMissing('ujian_jawaban', ['id_attempt' => $this->attempt->uuid]);
     }
 
-    /** Ujian wajib aplikasi ujian Android di kelas yg sama dgn setUp; token TOKENSHELL. */
+    /**
+     * Ujian wajib aplikasi ujian Android di kelas yg sama dgn setUp; token TOKENSHELL. Perangkat diatur
+     * per PAKET (FL 13-12-2026) → ujian dimasukkan ke paket ber-kebijakan itu (tanpa wajib scan QR).
+     */
     private function ujianWajibShell(string $kebijakan = Ujian::KLIEN_SHELL_ANDROID): Ujian
     {
+        $paket = \App\Models\UjianPaket::create([
+            'nama' => 'Paket Shell Dummy', 'jenis' => 'pts', 'created_by' => $this->ujian->created_by, 'kebijakan_klien' => $kebijakan,
+        ]);
         $ujian = Ujian::create([
-            'id_pelajaran' => $this->ujian->id_pelajaran, 'created_by' => $this->ujian->created_by,
+            'id_pelajaran' => $this->ujian->id_pelajaran, 'created_by' => $this->ujian->created_by, 'id_ujian_paket' => $paket->uuid,
             'judul' => 'PTS Shell', 'jenis' => 'pts', 'target_nilai' => 'pts',
-            'durasi_menit' => 60, 'status' => 'published', 'kebijakan_klien' => $kebijakan,
+            'durasi_menit' => 60, 'status' => 'published',
         ]);
         $soal = UjianSoal::create(['id_ujian' => $ujian->uuid, 'tipe' => 'mcq', 'teks_soal' => '3+3=?', 'poin' => 10, 'urutan' => 1]);
         UjianSoalOpsi::create(['id_soal' => $soal->uuid, 'teks_opsi' => '6', 'is_benar' => true, 'urutan' => 1]);

@@ -19,7 +19,8 @@ class Ujian extends Model
     protected $fillable = [
         'id_pelajaran', 'id_materi', 'id_ujian_paket', 'created_by', 'judul', 'instruksi', 'jenis',
         'target_nilai', 'mode_skor', 'durasi_menit', 'acak_soal', 'acak_opsi', 'tampilkan_pembahasan', 'status',
-        'navigasi', 'kebijakan_klien',
+        // 'navigasi' & 'kebijakan_klien' sengaja tak lagi fillable (FL 13-12-2026): navigasi selalu bebas,
+        // perangkat diatur per paket (kebijakanKlien()). Kolomnya dibiarkan di DB.
     ];
 
     /** Kebijakan klien (fase 3-4); 'wajib_seb_ios' menyusul di fase 6. */
@@ -30,6 +31,15 @@ class Ujian extends Model
     /** Gabungan utk kelas campuran: Android SIMS (play/kiosk) ATAU SEB (iPhone/iPad). */
     public const KLIEN_TERKUNCI = 'wajib_klien_terkunci';
     public const KEBIJAKAN_KLIEN = [self::KLIEN_BEBAS, self::KLIEN_SHELL_ANDROID, self::KLIEN_KIOSK_ANDROID, self::KLIEN_SEB_IOS, self::KLIEN_TERKUNCI];
+
+    /** Label "Perangkat yang Diizinkan" (form paket ujian & info di pengaturan ujian). */
+    public const LABEL_KEBIJAKAN_KLIEN = [
+        self::KLIEN_BEBAS         => 'Bebas (browser layar penuh atau aplikasi ujian)',
+        self::KLIEN_SHELL_ANDROID => 'Wajib aplikasi ujian SIMS (Android)',
+        self::KLIEN_KIOSK_ANDROID => 'Wajib perangkat kiosk sekolah (Android)',
+        self::KLIEN_SEB_IOS       => 'Wajib Safe Exam Browser (iPhone/iPad/laptop)',
+        self::KLIEN_TERKUNCI      => 'Wajib aplikasi ujian (Android SIMS atau SEB iPhone/iPad)',
+    ];
 
     /** Mode navigasi soal (temuan uji 01). */
     public const NAVIGASI_BEBAS = 'bebas';
@@ -325,23 +335,43 @@ class Ujian extends Model
         return $kelas->every(fn (UjianKelas $uk) => $uk->dibuka_sampai && now()->gt($uk->dibuka_sampai));
     }
 
-    /** Satu arah: soal yg sudah dilewati dikunci & tak dikirim lagi ke klien (ditegakkan di server). */
+    /**
+     * Navigasi soal SELALU bebas — keputusan FL 13-12-2026: pilihan "Navigasi Soal" dihapus, siswa
+     * tetap bisa kembali ke soal sebelumnya. Kolom ujians.navigasi dibiarkan tapi tak dibaca lagi,
+     * jadi ujian lama yg tersimpan 'satu_arah' ikut bebas. Cabang satu-arah di controller/halaman
+     * kerjakan tak pernah aktif lagi.
+     */
     public function navigasiSatuArah(): bool
     {
-        return $this->navigasi === self::NAVIGASI_SATU_ARAH;
+        return false;
     }
 
-    /** Ujian mewajibkan aplikasi ujian (shell/kiosk) → tanpa Exam Key sah, isi soal tidak dikirim. */
+    /**
+     * Kebijakan perangkat yg BERLAKU utk ujian ini — diatur per PAKET ujian (keputusan FL 13-12-2026);
+     * ujian di luar paket SELALU bebas. Dibaca langsung dari paket (tanpa cache) supaya panitia bisa
+     * melonggarkan/mengganti aturan di tengah ujian bila ada perangkat bermasalah dan langsung
+     * berlaku. Kolom lama ujians.kebijakan_klien tak dibaca lagi.
+     */
+    public function kebijakanKlien(): string
+    {
+        if (! $this->id_ujian_paket) {
+            return self::KLIEN_BEBAS;
+        }
+        $kebijakan = $this->paket?->kebijakan_klien;
+
+        return in_array($kebijakan, self::KEBIJAKAN_KLIEN, true) ? $kebijakan : self::KLIEN_BEBAS;
+    }
+
     /** Kebijakan selain 'bebas': isi soal hanya utk klien terkunci terverifikasi (Exam Key). */
     public function wajibShell(): bool
     {
-        return in_array($this->kebijakan_klien, [self::KLIEN_SHELL_ANDROID, self::KLIEN_KIOSK_ANDROID, self::KLIEN_SEB_IOS, self::KLIEN_TERKUNCI], true);
+        return $this->kebijakanKlien() !== self::KLIEN_BEBAS;
     }
 
     /** Flavor Exam Key yg diterima kebijakan ini; null = semua klien terkunci (kebijakan bebas). */
     public function flavorKlienDiizinkan(): ?array
     {
-        return match ($this->kebijakan_klien) {
+        return match ($this->kebijakanKlien()) {
             self::KLIEN_SHELL_ANDROID => ['play', 'kiosk'],
             self::KLIEN_KIOSK_ANDROID => ['kiosk'],
             self::KLIEN_SEB_IOS       => ['seb'],

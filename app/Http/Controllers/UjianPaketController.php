@@ -44,6 +44,14 @@ class UjianPaketController extends Controller implements HasMiddleware
         return $paket && $paket->created_by === $user->uuid;
     }
 
+    /** Jumlah siswa yg SEDANG mengerjakan ujian mana pun di paket ini (utk konfirmasi ubah perangkat). */
+    private function jumlahSedangMengerjakan(UjianPaket $paket): int
+    {
+        return \App\Models\UjianAttempt::where('status', \App\Models\UjianAttempt::STATUS_IN_PROGRESS)
+            ->whereHas('ujianKelas.ujian', fn ($q) => $q->where('id_ujian_paket', $paket->uuid))
+            ->count();
+    }
+
     public function index(Request $request)
     {
         $user = $request->user();
@@ -71,7 +79,9 @@ class UjianPaketController extends Controller implements HasMiddleware
             'id_semester'      => 'nullable|exists:semesters,id',
             'tanggal_mulai'    => 'nullable|date',
             'tanggal_selesai'  => 'nullable|date|after_or_equal:tanggal_mulai',
+            'kebijakan_klien'  => 'nullable|in:' . implode(',', Ujian::KEBIJAKAN_KLIEN),
         ]);
+        $data['kebijakan_klien'] = $data['kebijakan_klien'] ?? Ujian::KLIEN_BEBAS;
         $data['created_by'] = $request->user()->uuid;
 
         $paket = UjianPaket::create($data);
@@ -109,7 +119,10 @@ class UjianPaketController extends Controller implements HasMiddleware
             ->when(!$this->bolehKelola($user, $paket), fn ($q) => $q->where('created_by', $user->uuid))
             ->orderByDesc('created_at')->get();
 
-        return view('ujian.paket.show', compact('paket', 'calonUjian'));
+        // Ditampilkan di modal Edit Paket: konfirmasi sebelum mengubah perangkat saat ujian berjalan.
+        $sedangMengerjakan = $this->jumlahSedangMengerjakan($paket);
+
+        return view('ujian.paket.show', compact('paket', 'calonUjian', 'sedangMengerjakan'));
     }
 
     /** Tak ada halaman edit terpisah — form edit tampil sbg modal inline di show(), POST langsung ke update(). */
@@ -125,10 +138,27 @@ class UjianPaketController extends Controller implements HasMiddleware
             'tanggal_selesai'  => 'nullable|date|after_or_equal:tanggal_mulai',
             'status'           => 'nullable|in:draft,berjalan,selesai',
             'wajib_scan_qr'    => 'nullable|boolean',
+            'kebijakan_klien'  => 'nullable|in:' . implode(',', Ujian::KEBIJAKAN_KLIEN),
         ]);
         $data['status'] = $data['status'] ?? 'draft';
         $data['wajib_scan_qr'] = $request->boolean('wajib_scan_qr');
+        // FL 13-12-2026: SENGAJA boleh diubah kapan saja, termasuk saat siswa sedang mengerjakan —
+        // panitia bisa langsung membebaskan/mengganti aturan bila ada perangkat bermasalah. Berlaku
+        // seketika utk semua ujian paket ini (Ujian::kebijakanKlien() membaca paket tanpa cache).
+        $kebijakanLama = $paket->kebijakan_klien ?? Ujian::KLIEN_BEBAS;
+        $data['kebijakan_klien'] = $data['kebijakan_klien'] ?? $kebijakanLama;
         $paket->update($data);
+
+        if ($data['kebijakan_klien'] !== $kebijakanLama) {
+            activity('ujian_paket')
+                ->causedBy($request->user())
+                ->performedOn($paket)
+                ->withProperties([
+                    'dari' => $kebijakanLama, 'ke' => $data['kebijakan_klien'],
+                    'sedang_mengerjakan' => $this->jumlahSedangMengerjakan($paket),
+                ])
+                ->log('Ubah perangkat yang diizinkan');
+        }
 
         return back()->with('success', 'Paket ujian diperbarui.');
     }

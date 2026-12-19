@@ -19,6 +19,8 @@ class UjianPaket extends Model
 
     protected $fillable = [
         'nama', 'jenis', 'id_semester', 'tanggal_mulai', 'tanggal_selesai', 'status', 'created_by', 'wajib_scan_qr',
+        // Perangkat yg diizinkan utk SEMUA ujian di paket ini (Ujian::kebijakanKlien(); FL 13-12-2026).
+        'kebijakan_klien',
     ];
 
     protected function casts(): array

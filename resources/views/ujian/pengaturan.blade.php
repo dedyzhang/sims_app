@@ -122,27 +122,18 @@
             </select>
         </div>
 
+        {{-- (FL 13-12-2026) Pilihan "Navigasi Soal" dihapus: siswa selalu bisa kembali ke soal sebelumnya.
+             "Perangkat yang Diizinkan" diatur di PAKET ujian; ujian di luar paket selalu bebas. --}}
         <div>
-            <label class="form-label" for="navigasi">Navigasi Soal</label>
-            <select id="navigasi" name="navigasi" class="form-input">
-                <option value="bebas" @selected(old('navigasi', $ujian->navigasi) === 'bebas')>Bebas (siswa bisa kembali ke soal sebelumnya)</option>
-                <option value="satu_arah" @selected(old('navigasi', $ujian->navigasi) === 'satu_arah')>Satu arah (soal yang sudah dilewati terkunci) — disarankan untuk PTS/PAS</option>
-            </select>
-            <p class="text-xs text-slate-500 mt-1">Satu arah: siswa hanya melihat satu soal; setelah menekan "Berikutnya", soal sebelumnya tidak bisa dibuka atau diubah lagi. Tidak bisa diubah selama ada siswa yang sedang mengerjakan.</p>
-            @error('navigasi')<p class="text-xs text-rose-600 mt-1">{{ $message }}</p>@enderror
-        </div>
-
-        <div>
-            <label class="form-label" for="kebijakan_klien">Perangkat yang Diizinkan</label>
-            <select id="kebijakan_klien" name="kebijakan_klien" class="form-input">
-                <option value="bebas" @selected(old('kebijakan_klien', $ujian->kebijakan_klien) === 'bebas')>Bebas (browser layar penuh atau aplikasi ujian)</option>
-                <option value="wajib_shell_android" @selected(old('kebijakan_klien', $ujian->kebijakan_klien) === 'wajib_shell_android')>Wajib aplikasi ujian SIMS (Android)</option>
-                <option value="wajib_kiosk_android" @selected(old('kebijakan_klien', $ujian->kebijakan_klien) === 'wajib_kiosk_android')>Wajib perangkat kiosk sekolah (Android) — untuk PTS/PAS formal</option>
-                <option value="wajib_seb_ios" @selected(old('kebijakan_klien', $ujian->kebijakan_klien) === 'wajib_seb_ios')>Wajib Safe Exam Browser (iPhone/iPad/laptop)</option>
-                <option value="wajib_klien_terkunci" @selected(old('kebijakan_klien', $ujian->kebijakan_klien) === 'wajib_klien_terkunci')>Wajib aplikasi ujian (Android SIMS atau SEB iPhone/iPad) — PTS/PAS kelas campuran</option>
-            </select>
-            <p class="text-xs text-slate-500 mt-1">Pada pilihan "wajib", soal tidak dikirim ke browser biasa. Tidak bisa diubah selama ada siswa yang sedang mengerjakan.</p>
-            @error('kebijakan_klien')<p class="text-xs text-rose-600 mt-1">{{ $message }}</p>@enderror
+            <p class="form-label">Perangkat yang Diizinkan</p>
+            <div class="rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 px-4 py-3 text-sm text-slate-700 dark:text-slate-200">
+                {{ \App\Models\Ujian::LABEL_KEBIJAKAN_KLIEN[$ujian->kebijakanKlien()] }}
+                @if($ujian->id_ujian_paket && $ujian->paket)
+                <p class="text-xs text-slate-500 mt-1">Mengikuti pengaturan paket ujian <b>{{ $ujian->paket->nama }}</b> (Paket Ujian → Edit Paket).</p>
+                @else
+                <p class="text-xs text-slate-500 mt-1">Ujian ini tidak masuk paket ujian, jadi perangkat selalu bebas.</p>
+                @endif
+            </div>
         </div>
 
         <div class="grid sm:grid-cols-3 gap-3 pt-1">
