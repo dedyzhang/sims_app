@@ -39,6 +39,8 @@ class SarprasNavigasiOperasionalTest extends TestCase
         $this->get($url)->assertOk()->assertSee('Hanya jadwal jatuh tempo')
             ->assertViewHas('jadwal', fn ($jadwal) => $jadwal->pluck('nama')->all() === ['Lewat', 'Hari ini']);
         $this->get(route('sarpras.dashboard'))->assertSee('href="'.$url.'"', false);
+        $this->get(route('sarpras.perbaikan.index', ['filter' => 'jatuh_tempo']))
+            ->assertOk()->assertViewHas('jadwal', fn ($jadwal) => $jadwal->pluck('nama')->all() === ['Lewat', 'Hari ini']);
     }
 
     public function test_kartu_jatuh_tempo_tidak_mengarah_ke_halaman_terlarang_untuk_staf(): void
@@ -49,8 +51,17 @@ class SarprasNavigasiOperasionalTest extends TestCase
 
         $this->assertStringNotContainsString('href="'.$jadwalUrl.'"', $html);
         $this->get($jadwalUrl)->assertForbidden(); // alasan link tidak boleh tampil untuk staf
-        $this->assertMatchesRegularExpression('~href="'.preg_quote(route('sarpras.perbaikan.index'), '~').'"[^>]*>(?:(?!</a>).)*Pemeliharaan jatuh tempo~s', $html);
-        $this->get(route('sarpras.perbaikan.index'))->assertOk();
+        $url = route('sarpras.perbaikan.index', ['filter' => 'jatuh_tempo']);
+        $this->assertMatchesRegularExpression('~href="'.preg_quote($url, '~').'"[^>]*>(?:(?!</a>).)*Pemeliharaan jatuh tempo~s', $html);
+        $this->get($url)->assertOk();
+    }
+
+    public function test_tombol_mutasi_hanya_terlihat_untuk_pengguna_yang_dapat_membukanya(): void
+    {
+        $url = route('sarpras.mutasi.index');
+        $this->get(route('sarpras.laporan.index'))->assertOk()->assertSee('href="'.$url.'"', false);
+        $guru = User::create(['username' => 'uji_mutasi_guru', 'password' => 'dummy-test-only', 'access' => 'guru']);
+        $this->actingAs($guru)->get(route('sarpras.laporan.index'))->assertOk()->assertDontSee('href="'.$url.'"', false);
     }
 
     public function test_shortcut_denah_membuka_daftar_bukan_formulir_baru(): void

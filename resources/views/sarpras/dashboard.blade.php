@@ -48,7 +48,7 @@
             'note' => $kerusakanDarurat . ' tinggi/darurat',
             'icon' => 'triangle-alert',
             'tone' => 'rose',
-            'url' => route('sarpras.kerusakan.index'),
+            'url' => route('sarpras.kerusakan.index', ['status' => 'terbuka']),
         ],
         [
             'label' => 'Persetujuan Menunggu',
@@ -64,7 +64,7 @@
             'note' => $jadwalJatuhTempo . ' jadwal jatuh tempo',
             'icon' => 'wrench',
             'tone' => 'slate',
-            'url' => route('sarpras.perbaikan.index'),
+            'url' => route('sarpras.perbaikan.index', ['status' => 'berjalan']),
         ],
     ];
 
@@ -98,7 +98,7 @@
                 <h2 class="font-extrabold text-slate-800 dark:text-slate-100">Antrean Kerja Sarpras</h2>
                 <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Urutan pekerjaan harian yang perlu diputuskan atau ditindaklanjuti.</p>
             </div>
-            <span class="badge bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">{{ collect($antreanKerja)->sum('count') }} item</span>
+            <span class="badge bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">{{ collect($antreanKerja)->sum('count') - $pinjamanCampuran }} item</span>
         </div>
         <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
             @foreach($antreanKerja as $item)
@@ -280,7 +280,7 @@
                 <div class="space-y-2.5">
                     @forelse($jadwalMendatang as $jadwal)
                         @php $overdue = $jadwal->tgl_berikutnya?->isPast() && ! $jadwal->tgl_berikutnya?->isToday(); @endphp
-                        <a href="{{ route('sarpras.perbaikan.index') }}" class="flex items-center gap-3 p-3 rounded-xl border {{ $overdue ? 'border-rose-200 dark:border-rose-900/60' : 'border-slate-100 dark:border-slate-700' }} hover:bg-slate-50 dark:hover:bg-slate-800/60 transition">
+                        <a href="{{ Gate::allows('sarpras.jadwal.kelola') ? route('sarpras.jadwal.edit', $jadwal) : route('sarpras.perbaikan.index').'#jadwal-pemeliharaan' }}" class="flex items-center gap-3 p-3 rounded-xl border {{ $overdue ? 'border-rose-200 dark:border-rose-900/60' : 'border-slate-100 dark:border-slate-700' }} hover:bg-slate-50 dark:hover:bg-slate-800/60 transition">
                             <span class="grid place-items-center w-10 h-10 rounded-xl {{ $overdue ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300' : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300' }}">
                                 <i data-lucide="calendar-clock" class="w-5 h-5"></i>
                             </span>

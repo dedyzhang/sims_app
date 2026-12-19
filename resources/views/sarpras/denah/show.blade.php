@@ -36,7 +36,7 @@
     <div class="flex flex-wrap items-center gap-2 mb-4">
         <span class="text-xs text-slate-400 mr-1">{{ $denah->gedung }} —</span>
         @foreach ($lantaiSegedung as $l)
-            <a href="{{ route('sarpras.denah.show', $l) }}"
+            <a href="{{ route('sarpras.denah.show', [$l, 'tanggal' => $tanggal]) }}"
                class="px-3 py-1 rounded-full text-sm {{ $l->id === $denah->id ? 'bg-primary text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">
                 {{ $l->lantai ? 'Lantai ' . $l->lantai : $l->nama }}
             </a>

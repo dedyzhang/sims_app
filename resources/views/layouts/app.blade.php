@@ -1045,9 +1045,7 @@
 
                 // ── Sarana & Prasarana ──
                 if ($modulOn('sarpras')) {
-                    $bolehKelolaSarpras = $isAdmin
-                        || auth()->user()?->canAccess('manage_sarpras')
-                        || auth()->user()?->can('sarpras.aset.kelola');
+                    $bolehKelolaSarpras = Gate::allows('sarpras.aset.kelola');
                     if ($bolehKelolaSarpras) {
                         $groups['sarpras'] = ['Sarana & Prasarana', 'building-2', [
                             ['sarpras.dashboard',        ['sarpras.dashboard'],                          'layout-dashboard', 'Dashboard'],
@@ -1057,7 +1055,7 @@
                             ['sarpras.kerusakan.index',  ['sarpras.kerusakan.*','sarpras.perbaikan.*','sarpras.jadwal.*'], 'wrench', 'Kerusakan & Perawatan'],
                             ['sarpras.laporan.index',    ['sarpras.laporan.*','sarpras.mutasi.*','sarpras.penghapusan.*','sarpras.pengadaan.*','sarpras.stok-opname.*'], 'file-bar-chart', 'Laporan & Administrasi'],
                         ]];
-                    } elseif (auth()->user()?->guru || in_array($access, ['kepala','kurikulum','kesiswaan','sekretaris','walikelas','guru','tendik','bendahara'], true)) {
+                    } elseif (Gate::allows('sarpras.dashboard.lihat')) {
                         $groups['sarpras'] = ['Sarana & Prasarana', 'building-2', [
                             ['sarpras.peminjaman.index', ['sarpras.peminjaman.*'],                       'hand-helping',     'Peminjaman'],
                             ['sarpras.kerusakan.index',  ['sarpras.kerusakan.*'],                        'triangle-alert',   'Lapor Kerusakan'],
@@ -1171,7 +1169,7 @@
                     ],
                     'sarpras' => [
                         'label' => 'Semua Sarpras',
-                        'core'  => ['sarpras.dashboard', 'sarpras.denah.index', 'sarpras.aset.index', 'sarpras.kerusakan.index'],
+                        'core'  => ['sarpras.dashboard', 'sarpras.denah.index', 'sarpras.aset.index', 'sarpras.kerusakan.index', 'sarpras.peminjaman.index'],
                     ],
                     'presensi' => [
                         'label' => 'Semua Absensi',

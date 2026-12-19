@@ -30,12 +30,26 @@ class KerusakanController extends Controller
         $user = auth()->user();
         $canKelola = $user->can('sarpras.kerusakan.kelola');
 
-        // Eager load pelapor + foto untuk cegah N+1.
+        // Muat relasi yang dipakai daftar untuk cegah N+1.
         // Staff hanya melihat laporan miliknya; operator melihat semua.
         $laporan = LaporanKerusakan::with(['pelapor:uuid,username', 'aset:id,nama', 'ruangan:id,kode,nama'])
             ->when(! $canKelola, fn ($q) => $q->where('pelapor_id', $user->uuid))
-            ->when($request->status, fn ($q, $s) => $q->where('status', $s))
-            ->latest()->get();
+            ->when($request->query('status') === 'terbuka', fn ($q) => $q->whereIn('status', ['dilaporkan', 'diterima']))
+            ->when(in_array($request->query('status'), ['dilaporkan', 'diterima', 'ditolak', 'selesai'], true),
+                fn ($q) => $q->where('status', $request->query('status')))
+            ->latest()->paginate(25)->withQueryString();
+
+        // Gunakan instance akun yang sama dengan layout, dan muat profil pelapor lain secara batch.
+        foreach ($laporan as $item) {
+            if ($item->pelapor_id === $user->uuid) {
+                $item->setRelation('pelapor', $user);
+            }
+        }
+        $pelaporLain = $laporan->getCollection()->pluck('pelapor')
+            ->filter(fn ($pelapor) => $pelapor && $pelapor !== $user)->keyBy('uuid');
+        $pelaporLain = new \Illuminate\Database\Eloquent\Collection($pelaporLain->values()->all());
+        $pelaporLain->loadMissing('guru:uuid,id_login,nama');
+        $pelaporLain->filter(fn ($pelapor) => ! $pelapor->guru)->loadMissing('siswa:uuid,id_login,nama');
 
         return view('sarpras.kerusakan.index', [
             'laporan' => $laporan,
@@ -136,11 +150,12 @@ class KerusakanController extends Controller
     /** Waka menerima laporan -> buat order perbaikan otomatis. */
     public function terima(Request $request, LaporanKerusakan $kerusakan): RedirectResponse
     {
-        if ($kerusakan->status !== 'dilaporkan') {
-            return back()->with('gagal', 'Laporan sudah diproses.');
-        }
-
-        DB::transaction(function () use ($request, $kerusakan) {
+        $diproses = DB::transaction(function () use ($request, $kerusakan) {
+            $aset = $kerusakan->aset_id ? Aset::whereKey($kerusakan->aset_id)->lockForUpdate()->first() : null;
+            $kerusakan = LaporanKerusakan::whereKey($kerusakan->id)->lockForUpdate()->firstOrFail();
+            if ($kerusakan->status !== 'dilaporkan') {
+                return false;
+            }
             $kerusakan->update([
                 'status' => 'diterima',
                 'ditangani_oleh' => $request->user()->getKey(),
@@ -156,11 +171,17 @@ class KerusakanController extends Controller
                 'biaya' => 0,
             ]);
 
-            // Tandai aset perlu perbaikan (bila terkait aset).
-            if ($kerusakan->aset) {
-                $kerusakan->aset->update(['status' => 'perbaikan']);
+            // Jangan menimpa status peminjaman atau status aset yang sudah dikeluarkan.
+            if ($aset?->status === 'aktif') {
+                $aset->update(['status' => 'perbaikan']);
             }
-        });
+
+            return true;
+        }, 3);
+
+        if (! $diproses) {
+            return back()->with('gagal', 'Laporan sudah diproses.');
+        }
 
         return back()->with('sukses', 'Laporan diterima & order perbaikan dibuat.');
     }
@@ -170,16 +191,29 @@ class KerusakanController extends Controller
     {
         $request->validate(['alasan_tolak' => ['required', 'string', 'max:1000']]);
 
-        if ($kerusakan->status !== 'dilaporkan') {
+        $ditolak = DB::transaction(function () use ($request, $kerusakan) {
+            $aset = $kerusakan->aset_id ? Aset::whereKey($kerusakan->aset_id)->lockForUpdate()->first() : null;
+            $kerusakan = LaporanKerusakan::whereKey($kerusakan->id)->lockForUpdate()->firstOrFail();
+            if ($kerusakan->status !== 'dilaporkan') {
+                return false;
+            }
+
+            $kerusakan->update([
+                'status' => 'ditolak',
+                'alasan_tolak' => $request->alasan_tolak,
+                'ditangani_oleh' => $request->user()->getKey(),
+                'ditangani_pada' => now(),
+            ]);
+            if ($aset?->status === 'perbaikan') {
+                \App\Sarpras\Services\StatusAsetPerbaikan::sinkronkan($aset);
+            }
+
+            return true;
+        }, 3);
+
+        if (! $ditolak) {
             return back()->with('gagal', 'Laporan sudah diproses.');
         }
-
-        $kerusakan->update([
-            'status' => 'ditolak',
-            'alasan_tolak' => $request->alasan_tolak,
-            'ditangani_oleh' => $request->user()->getKey(),
-            'ditangani_pada' => now(),
-        ]);
 
         return back()->with('sukses', 'Laporan ditolak.');
     }

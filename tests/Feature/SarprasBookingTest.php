@@ -135,6 +135,7 @@ class SarprasBookingTest extends TestCase
 
         // Form cepat: default dari jam sekarang, dan dibatasi akhir jam pelajaran.
         $this->travelTo(Carbon::parse('2026-07-01 12:20'));
+        $this->app['session.store']->forget('_old_input');
         $this->get('/sarpras/peminjaman?tab=ruangan')->assertOk()
             ->assertSee('name="jam_mulai" value="12:30"', false)
             ->assertSee('name="jam_selesai" value="13:00"', false)
@@ -203,6 +204,7 @@ class SarprasBookingTest extends TestCase
 
     public function test_setujui_dan_tolak_peminjaman_ruangan(): void
     {
+        $this->travelTo(Carbon::parse('2026-07-01 08:00'));
         $room = $this->room();
         $admin = $this->admin();
 
@@ -236,6 +238,102 @@ class SarprasBookingTest extends TestCase
             'alasan_tolak' => 'Bentrok jadwal',
         ])->assertRedirect();
         $this->assertSame('ditolak', $p2->fresh()->status);
+    }
+
+    public function test_approval_lama_menolak_slot_lewat_dan_ruangan_maintenance(): void
+    {
+        $this->travelTo(Carbon::parse('2026-07-01 10:00'));
+        $room = $this->room();
+        $admin = $this->admin();
+        foreach (['08:00' => '09:00', '10:00' => '11:00'] as $mulai => $selesai) {
+            $loan = Peminjaman::create([
+                'kode' => 'PJM-LEGACY-'.$mulai, 'peminjam_id' => $admin->uuid,
+                'ruangan_id' => $room->id, 'keperluan' => 'Pengajuan lama',
+                'mulai' => '2026-07-01 '.$mulai, 'selesai' => '2026-07-01 '.$selesai,
+                'tgl_pinjam' => '2026-07-01', 'tgl_kembali_rencana' => '2026-07-01', 'status' => 'diajukan',
+            ]);
+            if ($mulai === '10:00') {
+                $room->update(['status' => 'maintenance']);
+            }
+            $this->actingAs($admin)->post(route('sarpras.peminjaman.setujui', $loan))->assertSessionHas('gagal');
+            $this->assertSame('diajukan', $loan->fresh()->status);
+        }
+    }
+
+    public function test_pengembalian_tidak_mengaktifkan_aset_yang_sedang_diperbaiki(): void
+    {
+        $admin = $this->admin();
+        $kategori = KategoriAset::create(['kode' => 'KAT-RETURN', 'nama' => 'Elektronik']);
+        $loan = Peminjaman::create([
+            'kode' => 'PJM-RETURN', 'peminjam_id' => $admin->uuid, 'keperluan' => 'Tes pengembalian',
+            'tgl_pinjam' => '2026-07-01', 'tgl_kembali_rencana' => '2026-07-01', 'status' => 'dipinjam',
+        ]);
+        $assets = [];
+        foreach (['perbaikan', 'dipinjam', 'laporan-terbuka'] as $status) {
+            $asset = Aset::create([
+                'kode' => 'AST-RETURN-'.$status, 'nama' => $status, 'kategori_id' => $kategori->id,
+                'kondisi' => 'baik', 'status' => $status === 'laporan-terbuka' ? 'dipinjam' : $status, 'nilai_perolehan' => 0,
+            ]);
+            $loan->items()->create(['aset_id' => $asset->id, 'qty' => 1]);
+            $assets[$status] = $asset;
+        }
+        $assets['laporan-terbuka']->laporanKerusakan()->create([
+            'kode' => 'KRS-RETURN', 'pelapor_id' => $admin->uuid, 'judul' => 'Laporan belum ditangani',
+            'deskripsi' => 'Dummy', 'urgensi' => 'sedang', 'status' => 'diterima',
+        ]);
+        $this->actingAs($admin)->post(route('sarpras.peminjaman.kembalikan', $loan))->assertSessionHas('sukses');
+        $this->assertSame('dikembalikan', $loan->fresh()->status);
+        $this->assertSame('perbaikan', $assets['perbaikan']->fresh()->status);
+        $this->assertSame('aktif', $assets['dipinjam']->fresh()->status);
+        $this->assertSame('perbaikan', $assets['laporan-terbuka']->fresh()->status);
+    }
+
+    public function test_approval_lama_menggunakan_pemeriksaan_alokasi_aset_yang_sama(): void
+    {
+        $this->travelTo(Carbon::parse('2026-07-01 08:00'));
+        $admin = $this->admin();
+        $aset = Aset::create(['kode' => 'AST-PJM-LEGACY', 'nama' => 'Proyektor']);
+        $pending = Peminjaman::create([
+            'kode' => 'PJM-LEGACY-BARANG', 'peminjam_id' => $admin->uuid, 'keperluan' => 'Pinjam lama tanpa jam',
+            'tgl_pinjam' => '2026-07-01', 'tgl_kembali_rencana' => '2026-07-01', 'status' => 'diajukan',
+        ]);
+        $pending->items()->create(['aset_id' => $aset->id, 'qty' => 1]);
+        $this->actingAs($admin)->post(route('sarpras.peminjaman.store'), [
+            'aset_id' => [$aset->id], 'keperluan' => 'Pengajuan bentrok',
+            'mulai' => '2026-07-01 08:30', 'selesai' => '2026-07-01 09:00',
+        ])->assertSessionHas('gagal');
+        $this->assertSame('aktif', $aset->fresh()->status);
+        $this->post(route('sarpras.peminjaman.setujui', $pending))->assertSessionHas('sukses');
+        $this->assertSame('dipinjam', $aset->fresh()->status);
+
+        // Aset sudah dialokasikan walaupun permintaan kedua mengambil hari lain.
+        $this->post(route('sarpras.peminjaman.store'), [
+            'aset_id' => [$aset->id], 'keperluan' => 'Pengajuan setelah alokasi',
+            'mulai' => '2026-07-02 08:30', 'selesai' => '2026-07-02 09:00',
+        ])->assertSessionHas('gagal');
+        $this->assertDatabaseMissing('sarpras_peminjaman', ['keperluan' => 'Pengajuan setelah alokasi']);
+    }
+
+    public function test_timeline_memotong_slot_lintas_hari_dan_menampilkan_terlambat_sejak_jam_enam(): void
+    {
+        $room = $this->room();
+        $admin = $this->admin();
+        Peminjaman::create([
+            'kode' => 'PJM-OVERNIGHT', 'peminjam_id' => $admin->uuid, 'ruangan_id' => $room->id,
+            'keperluan' => 'Lintas hari', 'mulai' => '2026-06-30 22:00', 'selesai' => '2026-07-01 06:30',
+            'tgl_pinjam' => '2026-06-30', 'tgl_kembali_rencana' => '2026-07-01', 'status' => 'terlambat',
+        ]);
+        $this->actingAs($admin)->get('/sarpras/peminjaman?tab=ruangan&tanggal_timeline=2026-07-01')->assertOk()
+            ->assertSee('06:00 - 06:30')->assertSee('Status: Terlambat');
+    }
+
+    public function test_default_booking_terakhir_masih_valid_sebelum_batas(): void
+    {
+        $this->room();
+        $this->travelTo(Carbon::parse('2026-07-01 12:59:30'));
+        $this->actingAs($this->admin())->get('/sarpras/peminjaman?tab=ruangan')->assertOk()
+            ->assertSee('name="jam_mulai" value="12:59"', false)
+            ->assertSee('name="jam_selesai" value="13:00"', false);
     }
 
     public function test_booking_route_redirect_ke_peminjaman_ruangan(): void

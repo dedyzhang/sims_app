@@ -81,7 +81,29 @@ class SarprasDenahRecommendationTest extends TestCase
         $this->postJson(route('sarpras.ruangan.posisi', $ruang), ['pos_x' => 50, 'pos_y' => 50, 'warna' => '#fca5a5'])
             ->assertOk()->assertJsonPath('warna', '#fca5a5');
         $this->assertSame('#fca5a5', $ruang->fresh()->warna);
+        $ruang->update(['pos_x' => 72]);
+        $this->postJson(route('sarpras.ruangan.posisi', $ruang), ['warna' => '#abcdef'])
+            ->assertOk()->assertJsonPath('warna', '#abcdef');
+        $this->assertSame(72.0, (float) $ruang->fresh()->pos_x);
+        $this->postJson(route('sarpras.ruangan.posisi', $ruang), ['pos_x' => 60, 'warna' => '#abcdef'])
+            ->assertUnprocessable()->assertJsonValidationErrors('pos_y');
         $this->assertSame(3, $bookingQueries);
+    }
+
+    public function test_pindah_lantai_mempertahankan_tanggal_jadwal(): void
+    {
+        $this->travelTo(now()->setDate(2026, 12, 17)->setTime(9, 0));
+        $user = User::create(['username' => 'lantai_denah_dummy', 'password' => Hash::make('dummy-only'), 'access' => 'superadmin']);
+        $lantai1 = Denah::create(['nama' => 'Lantai Uji 1', 'gedung' => 'Gedung Uji', 'lantai' => 1]);
+        $lantai2 = Denah::create(['nama' => 'Lantai Uji 2', 'gedung' => 'Gedung Uji', 'lantai' => 2]);
+        $ruang = DenahRuangan::create(['denah_id' => $lantai2->id, 'kode' => 'R-LANTAI-2', 'nama' => 'Ruang Lantai 2', 'status' => 'tersedia']);
+        $tanggal = '2026-12-18';
+        Peminjaman::create(['kode' => 'PINJAM-LANTAI-2', 'peminjam_id' => $user->uuid, 'ruangan_id' => $ruang->id, 'keperluan' => 'Dummy', 'status' => 'dipinjam', 'mulai' => "$tanggal 10:15:00", 'selesai' => "$tanggal 11:45:00", 'tgl_pinjam' => $tanggal, 'tgl_kembali_rencana' => $tanggal]);
+
+        $urlLantai2 = route('sarpras.denah.show', [$lantai2, 'tanggal' => $tanggal]);
+        $this->actingAs($user)->get(route('sarpras.denah.show', [$lantai1, 'tanggal' => $tanggal]))
+            ->assertOk()->assertSee('href="'.$urlLantai2.'"', false);
+        $this->get($urlLantai2)->assertOk()->assertSee('10:15 – 11:45');
     }
 
     public function test_editor_denah_hanya_untuk_pengelola(): void

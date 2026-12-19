@@ -165,6 +165,33 @@ class SarprasDashboardTest extends TestCase
             ->assertSee('Log Aktivitas');
     }
 
+    public function test_dashboard_guru_hanya_menampilkan_laporan_yang_dapat_dibuka(): void
+    {
+        $guru = User::create(['username' => 'uji_dash_guru', 'password' => 'dummy-test-only', 'access' => 'guru']);
+        $admin = User::create(['username' => 'uji_dash_admin', 'password' => 'dummy-test-only', 'access' => 'superadmin']);
+        $denah = Denah::create(['nama' => 'Denah uji']);
+        $ruangan = DenahRuangan::create(['denah_id' => $denah->id, 'kode' => 'RU-1', 'nama' => 'Ruang uji']);
+        $milikGuru = LaporanKerusakan::create([
+            'kode' => 'LK-UJI-GURU', 'ruangan_id' => $ruangan->id, 'pelapor_id' => $guru->uuid,
+            'deskripsi' => 'Laporan milik guru uji', 'urgensi' => 'sedang', 'status' => 'dilaporkan',
+        ]);
+        $milikAdmin = LaporanKerusakan::create([
+            'kode' => 'LK-UJI-ADMIN', 'ruangan_id' => $ruangan->id, 'pelapor_id' => $admin->uuid,
+            'deskripsi' => 'Laporan privat admin uji', 'urgensi' => 'darurat', 'status' => 'dilaporkan',
+        ]);
+        $urlGuru = route('sarpras.kerusakan.show', $milikGuru);
+        $urlAdmin = route('sarpras.kerusakan.show', $milikAdmin);
+
+        $this->actingAs($guru)->get(route('sarpras.dashboard'))->assertOk()
+            ->assertViewHas('kerusakanTerbuka', 1)->assertViewHas('kerusakanDarurat', 0)
+            ->assertViewHas('kerusakanPerDenah', fn ($perDenah) => (int) $perDenah->get($denah->id) === 1)
+            ->assertSee('href="'.$urlGuru.'"', false)->assertDontSee('href="'.$urlAdmin.'"', false)
+            ->assertDontSee($milikAdmin->deskripsi);
+        $this->get($urlGuru)->assertOk();
+        $this->actingAs($admin)->get(route('sarpras.dashboard'))->assertOk()
+            ->assertViewHas('kerusakanTerbuka', 2)->assertSee('href="'.$urlAdmin.'"', false);
+    }
+
     public function test_stok_opname_store_membuat_item_untuk_semua_aset(): void
     {
         $sarpras = User::create([

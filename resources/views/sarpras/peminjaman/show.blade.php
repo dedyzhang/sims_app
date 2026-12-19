@@ -1,10 +1,10 @@
 @extends('sarpras.layouts.app')
 @section('title', 'Peminjaman ' . $peminjaman->kode)
 @section('sarpras_title', $peminjaman->kode)
-@section('sarpras_subtitle', 'Detail pengajuan pinjam barang' . ($peminjaman->peminjam?->name ? ' · ' . $peminjaman->peminjam->name : ''))
+@section('sarpras_subtitle', 'Detail peminjaman' . ($namaPeminjam ? ' · ' . $namaPeminjam : ''))
 
 @section('sarpras_actions')
-    <a href="{{ route('sarpras.peminjaman.index') }}" class="sarpras-google-btn inline-flex px-4 py-2 rounded-xl text-xs sm:text-sm font-bold">
+    <a href="{{ route('sarpras.peminjaman.index', ['tab' => $peminjaman->ruangan_id && $peminjaman->items->isEmpty() ? 'ruangan' : 'barang']) }}" class="sarpras-google-btn inline-flex px-4 py-2 rounded-xl text-xs sm:text-sm font-bold">
         <i data-lucide="arrow-left" class="w-4 h-4"></i> Kembali
     </a>
 @endsection
@@ -29,7 +29,7 @@
             <div>
                 <p class="text-[11px] font-extrabold uppercase tracking-wide text-slate-400">Status pengajuan</p>
                 <h2 class="text-xl font-extrabold text-slate-800 dark:text-slate-100 mt-1">{{ $peminjaman->kode }}</h2>
-                <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">{{ $peminjaman->peminjam?->name ?? '—' }}</p>
+                <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">{{ $namaPeminjam ?? '—' }}</p>
             </div>
             <span class="badge {{ $statusClass }} px-3 py-1.5 text-xs font-extrabold">{{ $statusLabel }}</span>
         </div>
@@ -45,11 +45,11 @@
             </div>
             <div>
                 <dt class="text-[11px] font-extrabold uppercase text-slate-400">Mulai</dt>
-                <dd class="mt-1 text-slate-700 dark:text-slate-200">{{ optional($peminjaman->mulai)->format('d/m/Y H:i') ?? $peminjaman->tgl_pinjam->format('d/m/Y') }}</dd>
+                <dd class="mt-1 text-slate-700 dark:text-slate-200">{{ optional($peminjaman->mulai)->format('d/m/Y H:i') ?? $peminjaman->tgl_pinjam?->format('d/m/Y') ?? '—' }}</dd>
             </div>
             <div>
                 <dt class="text-[11px] font-extrabold uppercase text-slate-400">Selesai</dt>
-                <dd class="mt-1 text-slate-700 dark:text-slate-200">{{ optional($peminjaman->selesai)->format('d/m/Y H:i') ?? $peminjaman->tgl_kembali_rencana->format('d/m/Y') }}</dd>
+                <dd class="mt-1 text-slate-700 dark:text-slate-200">{{ optional($peminjaman->selesai)->format('d/m/Y H:i') ?? $peminjaman->tgl_kembali_rencana?->format('d/m/Y') ?? '—' }}</dd>
             </div>
             <div>
                 <dt class="text-[11px] font-extrabold uppercase text-slate-400">Kembali Aktual</dt>
