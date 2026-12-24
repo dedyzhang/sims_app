@@ -209,6 +209,8 @@
     }
     .dark .google-school-art { color: #93c5fd; opacity: .9; }
     .edu-dashboard #dashGrid { gap: 1rem; }
+    /* Blok yang isinya tampil lewat panel (ringkas-angka, analisis-siswa): hanya muncul saat Atur tata letak. */
+    .edu-dashboard:not(.dash-editing) .dash-ringkas-kartu { display: none; }
     @media (min-width: 1024px) { .edu-dashboard #dashGrid { gap: 1.25rem; } }
     .edu-dashboard .dash-content > .card,
     .edu-dashboard .dash-content > div:not([class*="card-batik"]):not(.edu-hero) {
@@ -415,18 +417,9 @@
 
 @if(in_array($access, ['superadmin','admin','kepala']))
 @php
-    // Urutan blok: pakai preferensi tersimpan dulu, lalu blok baru yang belum tercatat.
-    // (DASHBOARD_BLOCKS juga memuat blok khusus per-peran lain — disaring di sini karena bukan blok admin.
-    // sarpras_* dikecualikan dari filter ini karena admin memang memakainya juga.)
-    $rolePrefixes = ['siswa_', 'guru_', 'kesiswaan_', 'kurikulum_'];
-    $accessRole = auth()->user()?->access;
-    $allBlocks = array_values(array_filter(\App\Models\UserPreference::DASHBOARD_BLOCKS, function ($b) use ($rolePrefixes, $accessRole) {
-        if ($accessRole === 'kepala' && $b === 'quicklinks') return false;
-        foreach ($rolePrefixes as $prefix) {
-            if (str_starts_with($b, $prefix)) return false;
-        }
-        return true;
-    }));
+    // Kehadiran pribadi (admin & kepala) + panel pemantauan kepala; lihat App\Support\DashboardPanel.
+    $tambahan = \App\Support\DashboardPanel::pemantau($user);
+    $allBlocks = [...\App\Support\DashboardPanel::ADMIN, ...$tambahan];
     $savedLayout = is_array($pref->dashboard_layout) ? $pref->dashboard_layout : [];
     $blockOrder  = array_values(array_unique(array_merge(
         array_values(array_intersect($savedLayout, $allBlocks)),
@@ -451,83 +444,88 @@
         'recent_tingkat'  => 'Sebaran Siswa per Tingkat',
         'recent_komposisi' => 'Komposisi Jenis Kelamin',
         'sebaran'         => 'Grafik Sebaran Kelas',
-        'quicklinks'      => 'Tautan Cepat',
+        ...array_intersect_key(\App\Support\DashboardPanel::LABEL, array_flip($tambahan)),
     ];
+    if (in_array('kesiswaan_hari_ini', $tambahan, true)) {
+        $blockLabel['kesiswaan_hari_ini'] = 'Absensi Siswa Hari Ini';
+    }
+    if (in_array('guru_presensi', $tambahan, true)) {
+        $blockLabel['guru_presensi'] = 'Hari Ini Saya';
+    }
     $spans = [
-        'ringkasan_siswa' => 'col-span-6 lg:col-span-3',
-        'ringkasan_guru'  => 'col-span-6 lg:col-span-3',
-        'ringkasan_kelas' => 'col-span-6 lg:col-span-3',
-        'ringkasan_tahun' => 'col-span-6 lg:col-span-3',
-        'presensi_hadir'   => 'col-span-6 lg:col-span-3',
-        'presensi_terlambat' => 'col-span-6 lg:col-span-3',
-        'presensi_tidak_hadir' => 'col-span-6 lg:col-span-3',
-        'presensi_belum'   => 'col-span-6 lg:col-span-3',
-        'sarpras_aset'    => 'col-span-6 lg:col-span-3',
-        'sarpras_kerusakan' => 'col-span-6 lg:col-span-3',
-        'sarpras_peminjaman' => 'col-span-6 lg:col-span-3',
-        'sarpras_pengadaan' => 'col-span-6 lg:col-span-3',
-        'recent_tingkat'  => 'col-span-12 lg:col-span-5',
-        'recent_komposisi' => 'col-span-12 lg:col-span-7',
-        'sebaran'         => 'col-span-12',
-        'quicklinks'      => 'col-span-12',
+        'ringkasan_siswa' => 'col-span-6 lg:col-span-3 dash-ringkas-kartu',
+        'ringkasan_guru'  => 'col-span-6 lg:col-span-3 dash-ringkas-kartu',
+        'ringkasan_kelas' => 'col-span-6 lg:col-span-3 dash-ringkas-kartu',
+        'ringkasan_tahun' => 'col-span-6 lg:col-span-3 dash-ringkas-kartu',
+        'presensi_hadir'   => 'col-span-6 lg:col-span-3 dash-ringkas-kartu',
+        'presensi_terlambat' => 'col-span-6 lg:col-span-3 dash-ringkas-kartu',
+        'presensi_tidak_hadir' => 'col-span-6 lg:col-span-3 dash-ringkas-kartu',
+        'presensi_belum'   => 'col-span-6 lg:col-span-3 dash-ringkas-kartu',
+        'sarpras_aset'    => 'col-span-6 lg:col-span-3 dash-ringkas-kartu',
+        'sarpras_kerusakan' => 'col-span-6 lg:col-span-3 dash-ringkas-kartu',
+        'sarpras_peminjaman' => 'col-span-6 lg:col-span-3 dash-ringkas-kartu',
+        'sarpras_pengadaan' => 'col-span-6 lg:col-span-3 dash-ringkas-kartu',
+        // 3 blok siswa tampil lewat panel Analisis Siswa (dashboard/analisis-siswa); bloknya hanya saat Atur tata letak.
+        'recent_tingkat'  => 'col-span-12 lg:col-span-5 dash-ringkas-kartu',
+        'recent_komposisi' => 'col-span-12 lg:col-span-7 dash-ringkas-kartu',
+        'sebaran'         => 'col-span-12 dash-ringkas-kartu',
+        ...array_fill_keys($tambahan, 'col-span-12 lg:col-span-4 dash-ringkas-kartu'),
     ];
+    $tambahanTampil = array_values(array_diff($tambahan, $hiddenBlocks));
+    $adaKehadiran = in_array('guru_kehadiran', $tambahanTampil, true);
+    $adaPresensi = in_array('guru_presensi', $tambahanTampil, true);
+    $kehadiranSaya = $adaKehadiran || $adaPresensi ? \App\Support\KehadiranGuru::bulanIni($user->guru) : null;
+    // Kepala: panel pemantauan di samping kalender. Admin: kalender di samping Analisis Siswa.
+    $panelKepala = array_values(array_diff($tambahanTampil, ['guru_kehadiran', 'guru_presensi']));
+    $adaAnalisis = (bool) array_diff(['recent_komposisi', 'recent_tingkat', 'sebaran'], $hiddenBlocks);
+    $kalenderDiAnalisis = $adaKehadiran && ! $panelKepala;
 @endphp
 
 <div x-data="dashLayout()" class="edu-dashboard dashboard-theme-{{ $dashboardTheme }}" :class="{ 'dash-editing': editing }">
     @include('dashboard.theme-picker')
     @include('partials.dash-greeting')
-    @if(in_array($access, ['superadmin','admin'], true) && ! empty($aiQuotaUsage))
-        @php
-            $aiRemaining = $aiQuotaUsage['total']['remaining'] ?? null;
-            $aiLimit = $aiQuotaUsage['total']['limit'] ?? null;
-            $aiPercent = $aiRemaining !== null && $aiLimit ? max(0, min(100, (int) floor(($aiRemaining / $aiLimit) * 100))) : null;
-            $aiLabel = $aiRemaining !== null ? number_format((int) $aiRemaining, 0, ',', '.').' request tersisa' : 'Sisa kuota tidak diketahui';
-        @endphp
-        <div class="card p-4 mb-5">
-            <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                <div class="min-w-0">
-                    <h2 class="font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-2"><i data-lucide="gauge" class="w-4 h-4 text-primary"></i> Generate Kuota</h2>
-                    <div class="mt-3 flex flex-wrap items-end gap-3">
-                        <div class="text-2xl font-extrabold text-slate-800 dark:text-slate-100">{{ $aiLabel }}</div>
-                        @if($aiPercent !== null)
-                            <div class="pb-1 text-xs font-medium text-slate-400">{{ $aiPercent }}% tersisa</div>
-                        @endif
-                    </div>
-                </div>
-                <div class="w-full lg:w-72">
-                    <div class="h-3 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                        <div class="h-full rounded-full bg-primary" style="width: {{ $aiPercent ?? 0 }}%"></div>
-                    </div>
-                </div>
-            </div>
-            <div class="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-                @foreach(($aiQuotaUsage['models'] ?? []) as $modelQuota)
-                    @php
-                        $modelRemaining = $modelQuota['remaining'] ?? null;
-                        $modelLimit = $modelQuota['limit'] ?? null;
-                        $modelPercent = $modelRemaining !== null && $modelLimit ? max(0, min(100, (int) floor(($modelRemaining / $modelLimit) * 100))) : 0;
-                    @endphp
-                    <div class="rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900/40">
-                        <div class="flex items-center justify-between gap-2 text-xs">
-                            {{-- Nama/penyedia model sengaja disembunyikan; cukup label netral bernomor. --}}
-                            <span class="truncate font-semibold text-slate-700 dark:text-slate-100">Kuota {{ $loop->iteration }}</span>
-                            <span class="shrink-0 text-slate-400">{{ $modelRemaining !== null ? number_format((int) $modelRemaining, 0, ',', '.').' tersisa' : 'batas tercapai' }}</span>
-                        </div>
-                        <div class="mt-2 h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                            <div class="h-full rounded-full bg-primary" style="width: {{ $modelPercent }}%"></div>
-                        </div>
-                    </div>
+    @include('dashboard.menu-hp')
+    @if($adaPresensi)
+    <div class="mb-4 lg:mb-5" x-show="!editing">@include('dashboard.blocks.guru_presensi', ['prsJudul' => 'Hari Ini Saya'])</div>
+    @endif
+    {{-- 12 kartu angka (ringkasan/presensi/sarpras) tampil sebagai panel ringkas; kartu hanya muncul saat Atur tata letak --}}
+    @if($panelKepala)
+        @include('dashboard.ringkas-angka', ['rkHanya' => ['ringkasan', 'presensi']])
+        <div data-panel-kepala class="grid grid-cols-1 gap-3 lg:gap-5 mb-4 lg:mb-5 {{ $adaKehadiran ? 'lg:grid-cols-12' : (count($panelKepala) > 1 ? 'lg:grid-cols-2' : '') }}" x-show="!editing">
+            @if($adaKehadiran)
+            <div class="min-w-0 lg:col-span-5">@include('dashboard.blocks.guru_kehadiran')</div>
+            <div class="min-w-0 flex flex-col gap-3 lg:gap-5 lg:col-span-7">
+            @endif
+                @foreach($panelKepala as $block)
+                <div class="min-w-0 flex-1">@include('dashboard.blocks.'.$block, ['khPengajuan' => false, 'tlDisiplin' => true])</div>
                 @endforeach
+            @if($adaKehadiran)
             </div>
+            @endif
         </div>
+        @include('dashboard.ringkas-angka', ['rkHanya' => ['sarpras']])
+    @else
+        @include('dashboard.ringkas-angka')
+    @endif
+    {{-- Komposisi + Siswa per Tingkat + Sebaran per Kelas dalam satu panel --}}
+    @if($kalenderDiAnalisis)
+    <div class="grid grid-cols-1 lg:grid-cols-12 lg:gap-x-5">
+        <div class="min-w-0 mb-4 lg:mb-5 {{ $adaAnalisis ? 'lg:col-span-5' : 'lg:col-span-12' }}" x-show="!editing">@include('dashboard.blocks.guru_kehadiran')</div>
+        @include('dashboard.analisis-siswa', ['anLebar' => 'lg:col-span-7'])
+    </div>
+    @else
+    @include('dashboard.analisis-siswa')
     @endif
     {{-- Grid blok yang bisa di-drag --}}
     <div id="dashGrid" class="grid grid-cols-12 gap-5" x-ref="grid">
         @foreach($blockOrder as $block)
-            @if(str_starts_with($block, 'sarpras_') && ! auth()->user()->can('sarpras.dashboard.lihat'))
+            @if(str_starts_with($block, 'sarpras_') && ! $sarpras)
                 @continue
             @endif
-            @include('partials.dash-block-item', ['block' => $block, 'spans' => $spans, 'hiddenBlocks' => $hiddenBlocks, 'blockLabel' => $blockLabel, 'kelasStats' => $kelasStats ?? null])
+            @if(str_starts_with($block, 'presensi_') && ! \App\Support\ModulAktif::aktif('absensi'))
+                @continue
+            @endif
+            @include('partials.dash-block-item', ['blokPanel' => $tambahan, 'block' => $block, 'spans' => $spans, 'hiddenBlocks' => $hiddenBlocks, 'blockLabel' => $blockLabel, 'kelasStats' => $kelasStats ?? null])
         @endforeach
     </div>
 </div>
@@ -535,7 +533,7 @@
 @include('partials.sosmed-bar')
 
 @elseif(in_array($access, ['siswa', 'orangtua']) && $siswaWidget)
-{{-- ===== Siswa & Orangtua: kartu batik + blok yang bisa disusun ulang, sama seperti admin ===== --}}
+{{-- ===== Siswa & orang tua: panel bergaya admin yang bisa disusun ulang ===== --}}
 @php
     $siswa = $siswaWidget['siswa']; $jadwals = $siswaWidget['jadwals']; $hariIni = $siswaWidget['hariIni'];
     $absensiHariIni = $siswaWidget['absensiHariIni']; $rekapAbsensi = $siswaWidget['rekapAbsensi'];
@@ -543,217 +541,75 @@
     $offsetAwal = $siswaWidget['offsetAwal']; $streakHadir = $siswaWidget['streakHadir'];
     $jenisAturan = $siswaWidget['jenisAturan']; $poin = $siswaWidget['poin']; $podium = $siswaWidget['podium'];
 
-    $allBlocks = ['siswa_jadwal', 'siswa_absensi', 'siswa_poin'];
-    if ($jenisAturan === 'poin') {
-        $allBlocks[] = 'siswa_podium';
-    }
-    $savedLayout = is_array($pref->dashboard_layout) ? $pref->dashboard_layout : [];
-    $blockOrder  = array_values(array_unique(array_merge(
-        array_values(array_intersect($savedLayout, $allBlocks)),
-        $allBlocks
-    )));
-    $hiddenBlocks = is_array($pref->dashboard_hidden)
-        ? array_values(array_intersect($pref->dashboard_hidden, $allBlocks))
-        : [];
-    $blockLabel = [
-        'siswa_jadwal'  => 'Jadwal Hari Ini',
-        'siswa_absensi' => 'Absensi',
-        'siswa_poin'    => $jenisAturan === 'poin' ? 'Poin Kedisiplinan' : 'P3 Kedisiplinan',
-        'siswa_podium'  => 'Papan Peringkat Sekolah',
-    ];
-    $spans = [
-        'siswa_jadwal'  => 'col-span-12 lg:col-span-6',
-        'siswa_absensi' => 'col-span-12 lg:col-span-6',
-        'siswa_poin'    => 'col-span-12 lg:col-span-5',
-        'siswa_podium'  => 'col-span-12 lg:col-span-7',
-    ];
+    $allBlocks = \App\Support\DashboardPanel::siswa($jenisAturan);
+    $blockOrder = \App\Support\DashboardPanel::urutkan($pref->dashboard_layout, $allBlocks);
+    $hiddenBlocks = \App\Support\DashboardPanel::tersembunyi($pref->dashboard_hidden, $allBlocks);
+    $blockLabel = \App\Support\DashboardPanel::LABEL;
+    $spans = \App\Support\DashboardPanel::lebar($blockOrder, $hiddenBlocks);
 @endphp
 
 <div x-data="dashLayout()" class="edu-dashboard dashboard-theme-{{ $dashboardTheme }}" :class="{ 'dash-editing': editing }">
     @include('dashboard.theme-picker')
     @include('partials.dash-greeting')
+    @include('dashboard.menu-hp')
 
     <div id="dashGrid" class="grid grid-cols-12 gap-5" x-ref="grid">
         @foreach($blockOrder as $block)
             @include('partials.dash-block-item', ['block' => $block, 'spans' => $spans, 'hiddenBlocks' => $hiddenBlocks, 'blockLabel' => $blockLabel])
         @endforeach
     </div>
-</div>
-
-@include('partials.sosmed-bar')
-
-@elseif(in_array($access, ['guru', 'walikelas', 'kurikulum', 'kesiswaan', 'humas', 'sarpras', 'tendik', 'bendahara']))
-{{-- ===== Guru/Walikelas/Kurikulum/Kesiswaan/Sapras/Tendik/Bendahara: kartu batik + blok sesuai kebutuhan peran, sama seperti admin ===== --}}
-@php
-    $allBlocks = match ($access) {
-        'guru', 'walikelas' => auth()->user()->guru ? ['guru_jadwal', 'guru_presensi', 'guru_agenda'] : [],
-        'kurikulum' => array_merge(auth()->user()->guru ? ['guru_jadwal', 'guru_presensi', 'guru_agenda'] : [], ['ringkasan_siswa', 'ringkasan_guru', 'ringkasan_kelas', 'ringkasan_tahun', 'kurikulum_agenda']),
-        'kesiswaan' => array_merge(auth()->user()->guru ? ['guru_jadwal', 'guru_presensi', 'guru_agenda'] : [], ['ringkasan_siswa', 'kesiswaan_pending', 'kesiswaan_absensi']),
-        'humas' => auth()->user()->guru ? ['guru_jadwal', 'guru_presensi', 'guru_agenda'] : [],
-        'sarpras' => array_merge(auth()->user()->guru ? ['guru_jadwal', 'guru_presensi', 'guru_agenda'] : [], auth()->user()->can('sarpras.dashboard.lihat') ? ['sarpras_aset', 'sarpras_kerusakan', 'sarpras_peminjaman', 'sarpras_pengadaan'] : []),
-        'tendik', 'bendahara' => auth()->user()->guru ? ['guru_presensi'] : [],
-        default => [],
-    };
-    if ($piketAktif) {
-        array_unshift($allBlocks, 'piket_guru_tidak_hadir');
-    }
-    foreach (['guru_agenda' => 'agenda', 'guru_presensi' => 'absensi'] as $widget => $module) {
-        if (in_array($widget, $allBlocks, true) && !\App\Support\ModulAktif::aktif($module)) {
-            $allBlocks = array_values(array_diff($allBlocks, [$widget]));
-        }
-    }
-    $savedLayout = is_array($pref->dashboard_layout) ? $pref->dashboard_layout : [];
-    $blockOrder  = array_values(array_unique(array_merge(
-        array_values(array_intersect($savedLayout, $allBlocks)),
-        $allBlocks
-    )));
-    $hiddenBlocks = is_array($pref->dashboard_hidden)
-        ? array_values(array_intersect($pref->dashboard_hidden, $allBlocks))
-        : [];
-    // Kedua kartu berbagi jadwal walau urutannya dibalik pengguna.
-    $shown = array_diff($allBlocks, $hiddenBlocks);
-    $guruJdwHari = now()->isoWeekday();
-    $guruJadwals = collect();
-    $showSchedule = in_array('guru_jadwal', $shown, true);
-    if ($showSchedule || ($guruJdwHari <= 6 && in_array('guru_agenda', $shown, true))) {
-        $query = \App\Models\Jadwal::where('id_guru', $user->guru->uuid)->where('hari', $guruJdwHari);
-        $guruJadwals = $showSchedule
-            ? $query->with(['kelas', 'pelajaran'])->orderBy('jam_mulai')->get()
-            : $query->whereNotNull('id_pelajaran')->get(['id_kelas', 'id_pelajaran']);
-    }
-    // Agenda hari ini dibaca sekali bila kartu Agenda tampil; dipakai juga oleh tanda per jam di Jadwal.
-    $guruAgdTerisiKeys = null;
-    if (in_array('guru_agenda', $shown, true) && $guruJdwHari <= 6 && $guruJadwals->whereNotNull('id_pelajaran')->isNotEmpty()) {
-        $guruAgdTerisiKeys = \App\Models\Agenda::where('id_guru', $user->guru->uuid)
-            ->whereDate('tanggal', now()->toDateString())->get(['id_kelas', 'id_pelajaran'])
-            ->map(fn ($a) => $a->id_kelas . '|' . $a->id_pelajaran)->unique()->values();
-    }
-    $blockLabel = [
-        'guru_jadwal'        => 'Jadwal Mengajar',
-        'guru_presensi'      => 'Absensi',
-        'guru_agenda'        => 'Agenda Hari Ini',
-        'piket_guru_tidak_hadir' => 'Ketidakhadiran Guru & Tugas (Piket)',
-        'ringkasan_siswa'    => 'Ringkasan Siswa',
-        'ringkasan_guru'     => 'Ringkasan Guru',
-        'ringkasan_kelas'    => 'Ringkasan Kelas',
-        'ringkasan_tahun'    => 'Tahun Ajaran',
-        'kurikulum_agenda'   => 'Agenda Menunggu Validasi',
-        'kesiswaan_pending'  => 'Pengajuan Menunggu',
-        'kesiswaan_absensi'  => 'Absensi Siswa Hari Ini',
-        'sarpras_aset'       => 'Total Aset',
-        'sarpras_kerusakan'  => 'Laporan Kerusakan',
-        'sarpras_peminjaman' => 'Peminjaman Aktif',
-        'sarpras_pengadaan'  => 'Pengadaan Pending',
-    ];
-    $spans = [
-        'guru_jadwal'        => 'col-span-12 lg:col-span-8 lg:row-span-2',
-        'guru_presensi'      => 'col-span-12 sm:col-span-6 lg:col-span-4',
-        'guru_agenda'        => 'col-span-12 sm:col-span-6 lg:col-span-4',
-        'piket_guru_tidak_hadir' => 'col-span-12',
-        'ringkasan_siswa'    => 'col-span-12 sm:col-span-6 lg:col-span-3',
-        'ringkasan_guru'     => 'col-span-12 sm:col-span-6 lg:col-span-3',
-        'ringkasan_kelas'    => 'col-span-12 sm:col-span-6 lg:col-span-3',
-        'ringkasan_tahun'    => 'col-span-12 sm:col-span-6 lg:col-span-3',
-        'kurikulum_agenda'   => 'col-span-12',
-        'kesiswaan_pending'  => 'col-span-12 lg:col-span-4',
-        'kesiswaan_absensi'  => 'col-span-12 lg:col-span-8',
-        'sarpras_aset'       => 'col-span-12 sm:col-span-6 lg:col-span-3',
-        'sarpras_kerusakan'  => 'col-span-12 sm:col-span-6 lg:col-span-3',
-        'sarpras_peminjaman' => 'col-span-12 sm:col-span-6 lg:col-span-3',
-        'sarpras_pengadaan'  => 'col-span-12 sm:col-span-6 lg:col-span-3',
-    ];
-@endphp
-
-<div x-data="dashLayout()" class="edu-dashboard dashboard-theme-{{ $dashboardTheme }}" :class="{ 'dash-editing': editing }">
-    @include('dashboard.theme-picker')
-    @include('partials.dash-greeting')
-
-    @if(empty($allBlocks))
-    <div class="card p-8 text-center text-slate-400">
-        <i data-lucide="layout-dashboard" class="w-10 h-10 mx-auto mb-2 opacity-30"></i>
-        <p class="text-sm font-medium">Belum ada widget untuk peran Anda.</p>
-    </div>
-    @else
-    <div id="dashGrid" class="grid grid-cols-12 gap-5" x-ref="grid">
-        @foreach($blockOrder as $block)
-            @include('partials.dash-block-item', ['block' => $block, 'spans' => $spans, 'hiddenBlocks' => $hiddenBlocks, 'blockLabel' => $blockLabel])
-        @endforeach
-    </div>
-    @endif
 </div>
 
 @include('partials.sosmed-bar')
 
 @else
-{{-- ===== Non-admin ===== --}}
-<div class="max-w-lg mx-auto mt-10">
-    <div class="card p-8 text-center relative overflow-hidden">
-        <div class="absolute -right-6 -top-6 opacity-30 pointer-events-none">
-            @php
-                $motif = $pref->motif ?? 'botanical';
-                $cp = strtolower($pref->primary_color ?? '');
-            @endphp
-            @if($motif === 'botanical')
-                @include('partials.flower', ['s'=>110,'c1'=>'var(--cp)','c2'=>'var(--ca)','o'=>'.5'])
-            @elseif($motif === 'forest')
-                @include('partials.leaf', ['s'=>100,'c'=>'var(--cp)','o'=>'.5'])
-            @elseif($motif === 'ocean')
-                <svg width="100" height="100" viewBox="0 0 120 70" style="transform: rotate(-15deg);"><g fill="var(--cp)"><path d="M15,35 C45,8 85,8 100,35 C85,62 45,62 15,35 Z"/><path d="M100,35 L120,18 L115,35 L120,52 Z"/></g></svg>
-            @elseif($motif === 'nightocean')
-                <svg width="90" height="90" viewBox="0 0 120 140" fill="none" stroke="var(--cp)" stroke-width="6" stroke-linecap="round"><circle cx="60" cy="22" r="12"/><line x1="60" y1="34" x2="60" y2="110"/><path d="M24,110 C24,84 60,84 60,110 C60,84 96,84 96,110"/><line x1="42" y1="50" x2="78" y2="50"/></svg>
-            @elseif($motif === 'rainbow')
-                <svg width="104" height="104" viewBox="0 0 104 104" fill="none" aria-hidden="true">
-                    <path d="M8 76 C28 46 50 40 96 28" stroke="#4285f4" stroke-width="13" stroke-linecap="round" opacity=".62"/>
-                    <path d="M12 86 C34 58 58 53 96 46" stroke="#34a853" stroke-width="13" stroke-linecap="round" opacity=".55"/>
-                    <path d="M20 20 L80 80" stroke="#fbbc05" stroke-width="12" stroke-linecap="round" opacity=".52"/>
-                    <path d="M74 14 L94 34 L74 54 L54 34 Z" fill="#ea4335" opacity=".5"/>
-                    <circle cx="35" cy="34" r="8" fill="var(--ca)" opacity=".75"/>
-                </svg>
-            @elseif($motif === 'robot')
-                <svg width="100" height="100" viewBox="0 0 24 24" fill="none" stroke="var(--cp)" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-            @elseif($motif === 'space')
-                <svg width="100" height="100" viewBox="0 0 24 24" fill="none" stroke="var(--cp)" stroke-width="2"><path d="M4.5 16.5c-1.5 1.25-2.5 3.5-2.5 3.5s2.25-1 3.5-2.5L18.5 4.5 19.5 5.5l-13 13M12 5l2 2M9 8l2 2M6 11l2 2M19 3l2 2"/></svg>
-            @elseif($motif === 'sunset')
-                <svg width="100" height="100" viewBox="0 0 100 100"><circle cx="50" cy="50" r="30" fill="var(--cp)" opacity=".8"/><path d="M10,70 L90,70 M20,80 L80,80 M35,90 L65,90" stroke="var(--cp)" stroke-width="4"/></svg>
-            @elseif($motif === 'minimal' && $cp === '#0f5132')
-                {{-- Zamrud Pro (Emerald Diamond) --}}
-                <svg width="100" height="100" viewBox="0 0 100 100" fill="none" stroke="var(--cp)" stroke-width="2" stroke-linejoin="round"><polygon points="50,10 90,50 50,90 10,50" opacity=".6" /><polygon points="50,25 75,50 50,75 25,50" opacity=".4" /><polygon points="50,38 62,50 50,62 38,50" fill="var(--ca)" opacity=".8" stroke="none" /><line x1="50" y1="10" x2="50" y2="25" opacity=".5"/><line x1="90" y1="50" x2="75" y2="50" opacity=".5"/><line x1="50" y1="90" x2="50" y2="75" opacity=".5"/><line x1="10" y1="50" x2="25" y2="50" opacity=".5"/></svg>
-            @elseif($motif === 'minimal' && $cp === '#3d2314')
-                {{-- Kopi Karamel (Coffee Ripples) --}}
-                <svg width="100" height="100" viewBox="0 0 100 100" fill="none" stroke="var(--cp)" stroke-dasharray="2 4" stroke-width="2.5"><circle cx="50" cy="50" r="40" opacity=".5" /><circle cx="50" cy="50" r="30" stroke-dasharray="none" opacity=".4" /><circle cx="50" cy="50" r="20" opacity=".3" /><circle cx="50" cy="50" r="10" fill="var(--ca)" opacity=".8" stroke="none" /><line x1="15" y1="15" x2="85" y2="85" stroke-width="1.5" opacity=".3"/></svg>
-            @elseif($motif === 'minimal' && $cp === '#212529')
-                {{-- Arang Pro (Charcoal Isometric Cube) --}}
-                <svg width="100" height="100" viewBox="0 0 100 100" stroke="var(--cp)" stroke-width="2" fill="none" stroke-linejoin="round"><g transform="translate(45, 45)"><polygon points="0,-25 22,-12 22,12 0,25 -22,12 -22,-12" opacity=".6"/><line x1="0" y1="25" x2="0" y2="0" opacity=".6"/><line x1="-22" y1="-12" x2="0" y2="0" opacity=".6"/><line x1="22" y1="-12" x2="0" y2="0" opacity=".6"/></g><g transform="translate(68, 62) scale(0.6)"><polygon points="0,-25 22,-12 22,12 0,25 -22,12 -22,-12" fill="var(--ca)" opacity=".8" stroke="none"/></g><g fill="var(--cps)" opacity=".4"><circle cx="20" cy="20" r="1.5"/><circle cx="40" cy="20" r="1.5"/><circle cx="60" cy="20" r="1.5"/><circle cx="80" cy="20" r="1.5"/><circle cx="20" cy="80" r="1.5"/><circle cx="40" cy="80" r="1.5"/><circle cx="60" cy="80" r="1.5"/></g></svg>
-            @else
-                {{-- Minimalis Default (#5b7a99) --}}
-                <svg width="100" height="100" viewBox="0 0 100 100" fill="none" stroke="var(--cp)" stroke-width="2"><rect x="15" y="15" width="70" height="70" rx="16" opacity=".5" /><circle cx="50" cy="50" r="24" fill="var(--ca)" stroke="none" opacity=".8" /><line x1="15" y1="50" x2="85" y2="50" opacity=".3" /></svg>
-            @endif
-        </div>
-        <div class="js-salam-icon w-16 h-16 rounded-2xl mx-auto mb-4 grid place-items-center text-white shadow-lg" data-icon-class="w-8 h-8" style="background:linear-gradient(135deg,var(--cp),var(--ca))">
-            <i data-lucide="{{ $salamIcon }}" class="w-8 h-8"></i>
-        </div>
-        <h2 class="text-xl font-extrabold text-slate-700 dark:text-slate-100"><span class="js-salam-text">{{ $salam }}</span>, {{ $nama }} 👋</h2>
-        <p class="mt-2 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 dark:text-slate-200">
-            <i data-lucide="calendar-days" class="w-4 h-4 text-slate-400"></i>
-            <span class="js-dash-date capitalize">{{ $tanggalHari }}</span>
-        </p>
-        <p class="mt-1 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 dark:text-slate-200">
-            <i data-lucide="clock" class="w-4 h-4 text-slate-400"></i>
-            <span class="js-dash-clock tabular-nums">--:--:--</span> WIB
-        </p>
-        <p class="text-sm text-slate-500 mt-1 capitalize">{{ $access }} @if($semester) • Semester {{ $semester->semester }} / {{ $semester->tahun }} @endif</p>
-        <div class="motiv-card mt-6 pt-5 border-t border-slate-100 dark:border-slate-700/60">
-            <p class="motiv-label font-bold uppercase text-primary/70">Quote of the Day</p>
-            <p class="mt-2 text-sm font-normal leading-relaxed text-slate-600 dark:text-slate-300">{{ $kataTeks }}</p>
-            @if($kataPenulis)
-                <p class="mt-1.5 text-xs font-medium text-slate-400 dark:text-slate-500">{{ $kataPenulis }}</p>
-            @endif
-        </div>
-        <p class="text-sm text-slate-400 mt-4">Gunakan menu di sidebar untuk mengakses fitur yang tersedia.</p>
-    </div>
+{{-- ===== Semua peran lain: panel bergaya admin sesuai data guru, izin, dan modul aktif (App\Support\DashboardPanel) ===== --}}
+@php
+    $allBlocks = \App\Support\DashboardPanel::staf($user);
+    $blockOrder = \App\Support\DashboardPanel::urutkan($pref?->dashboard_layout, $allBlocks);
+    $hiddenBlocks = \App\Support\DashboardPanel::tersembunyi($pref?->dashboard_hidden, $allBlocks);
+    $blockLabel = \App\Support\DashboardPanel::LABEL;
+    $spans = \App\Support\DashboardPanel::lebar($blockOrder, $hiddenBlocks);
+    $shown = array_diff($allBlocks, $hiddenBlocks);
 
-    @include('partials.sosmed-bar')
+    // Satu query sebulan dipakai panel hari ini dan kalender.
+    $kehadiranSaya = array_intersect(['guru_hari_ini', 'guru_presensi', 'guru_kehadiran'], $shown) && \App\Support\DashboardPanel::kehadiranSaya($user)
+        ? \App\Support\KehadiranGuru::bulanIni($user->guru)
+        : null;
+
+    // Panel Hari Ini Saya dan Jadwal berbagi jadwal walau urutannya dibalik pengguna.
+    $guruJdwHari = now()->isoWeekday();
+    $guruJadwals = collect();
+    $showSchedule = in_array('guru_jadwal', $shown, true);
+    $agendaAktif = in_array('guru_hari_ini', $shown, true) && \App\Support\ModulAktif::aktif('agenda');
+    if ($showSchedule || ($guruJdwHari <= 6 && $agendaAktif)) {
+        $query = \App\Models\Jadwal::where('id_guru', $user->guru->uuid)->where('hari', $guruJdwHari);
+        $guruJadwals = $showSchedule
+            ? $query->with(['kelas', 'pelajaran'])->orderBy('jam_mulai')->get()
+            : $query->whereNotNull('id_pelajaran')->get(['id_kelas', 'id_pelajaran']);
+    }
+    // Agenda hari ini dibaca sekali; dipakai juga oleh tanda per jam di Jadwal.
+    $guruAgdTerisiKeys = null;
+    if ($agendaAktif && $guruJdwHari <= 6 && $guruJadwals->whereNotNull('id_pelajaran')->isNotEmpty()) {
+        $guruAgdTerisiKeys = \App\Models\Agenda::where('id_guru', $user->guru->uuid)
+            ->whereDate('tanggal', now()->toDateString())->get(['id_kelas', 'id_pelajaran'])
+            ->map(fn ($a) => $a->id_kelas . '|' . $a->id_pelajaran)->unique()->values();
+    }
+@endphp
+
+<div x-data="dashLayout()" class="edu-dashboard dashboard-theme-{{ $dashboardTheme }}" :class="{ 'dash-editing': editing }">
+    @include('dashboard.theme-picker')
+    @include('partials.dash-greeting')
+    @include('dashboard.menu-hp')
+
+    <div id="dashGrid" class="grid grid-cols-12 gap-5" x-ref="grid">
+        @foreach($blockOrder as $block)
+            @include('partials.dash-block-item', ['block' => $block, 'spans' => $spans, 'hiddenBlocks' => $hiddenBlocks, 'blockLabel' => $blockLabel])
+        @endforeach
+    </div>
 </div>
+
+@include('partials.sosmed-bar')
 @endif
 @endsection
 
@@ -830,7 +686,6 @@
 </script>
 @endpush
 
-@if(in_array($access, ['superadmin','admin','kepala']) || (in_array($access, ['siswa', 'orangtua']) && $siswaWidget) || in_array($access, ['guru', 'walikelas', 'kurikulum', 'kesiswaan', 'humas', 'sarpras', 'tendik', 'bendahara']))
 @push('scripts')
 <script>
 function dashLayout() {
@@ -839,10 +694,20 @@ function dashLayout() {
         sortable: null,
         hidden: @json($hiddenBlocks),
         deferred: @json($hiddenBlocks),
+        // Blok yang tampil lewat panel (dashboard/ringkas-angka & analisis-siswa): panel dirender server,
+        // jadi sembunyi/tampilkan salah satunya perlu muat ulang halaman.
+        ringkasBlocks: @json(array_keys(array_filter($spans ?? [], fn ($kelas) => str_contains($kelas, 'dash-ringkas-kartu')))),
+        // Staf, siswa & orang tua: lebar panel dihitung server dari urutan yang tampil (DashboardPanel::lebar).
+        lebarDinamis: {{ in_array($access, ['superadmin', 'admin', 'kepala'], true) ? 'false' : 'true' }},
+        tersimpan: '',
         saving: false,
         collapsed: (() => { try { return JSON.parse(localStorage.getItem('dash_collapsed_blocks') || '[]'); } catch (_) { return []; } })(),
         saveUrl: '{{ route('dashboard.layout') }}',
         csrf: document.querySelector('meta[name="csrf-token"]')?.getAttribute('content'),
+
+        init() { this.tersimpan = this.susunan(); },
+
+        susunan() { return JSON.stringify(this.currentOrder().filter(b => !this.hidden.includes(b))); },
 
         toggle() {
             if (this.saving) return;
@@ -908,7 +773,8 @@ function dashLayout() {
             .then(async response => {
                 const data = await response.json();
                 if (!response.ok || data.success !== true || !Array.isArray(data.hidden)) throw new Error();
-                if (this.deferred.some(key => !data.hidden.includes(key))) {
+                const panelBerubah = this.ringkasBlocks.some(key => this.deferred.includes(key) !== data.hidden.includes(key));
+                if (panelBerubah || (this.lebarDinamis && this.tersimpan !== this.susunan()) || this.deferred.some(key => !data.hidden.includes(key))) {
                     window.location.reload();
                     return;
                 }
@@ -939,4 +805,3 @@ function dashLayout() {
 }
 </script>
 @endpush
-@endif

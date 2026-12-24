@@ -64,7 +64,7 @@ class DashboardQueryBudgetTest extends TestCase
                 $this->assertSame(1, $this->reads('orangtua'));
             }
             $this->postJson(route('dashboard.layout'), ['layout' => ['siswa_poin'],
-                'hidden' => ['siswa_absensi', 'siswa_jadwal']])->assertOk();
+                'hidden' => ['siswa_hari_ini', 'siswa_absensi', 'siswa_jadwal']])->assertOk();
             $this->startLog();
             $this->actingAs($account->fresh())->get(route('dashboard'))->assertOk()->assertDontSee('07:17');
             $this->assertSame([0, 0], [$this->reads('absensis'), $this->reads('jadwals')]);
@@ -125,21 +125,21 @@ class DashboardQueryBudgetTest extends TestCase
         Jadwal::create(['id_guru' => $guru->uuid, 'id_kelas' => $kelas->uuid, 'id_pelajaran' => $mapel->uuid,
             'hari' => 1, 'jam_ke' => 2, 'jam_mulai' => '07:40', 'jam_selesai' => '08:20']);
         \App\Models\PresensiGuru::create(['id_guru' => $guru->uuid, 'tanggal' => today()->toDateString(), 'status' => 'hadir']);
-        $blocks = ['guru_agenda', 'guru_jadwal', 'guru_presensi'];
+        $blocks = ['guru_hari_ini', 'guru_jadwal', 'guru_kehadiran'];
         $this->actingAs($user);
-        foreach ([[], ['guru_jadwal'], ['guru_agenda'], $blocks, []] as $hidden) {
+        foreach ([[], ['guru_jadwal'], ['guru_hari_ini'], $blocks, []] as $hidden) {
             $this->postJson(route('dashboard.layout'), ['layout' => array_values(array_diff($blocks, $hidden)), 'hidden' => $hidden])->assertOk();
             $this->startLog();
             $page = $this->actingAs($user->fresh())->get(route('dashboard'))->assertOk();
-            $agenda = !in_array('guru_agenda', $hidden);
+            $agenda = !in_array('guru_hari_ini', $hidden);
             $schedule = !in_array('guru_jadwal', $hidden);
             $this->assertSame((int) ($agenda || $schedule), $this->reads('jadwals'));
             $this->assertSame((int) $agenda, $this->reads('agendas'));
-            $this->assertSame((int) !in_array('guru_presensi', $hidden), $this->reads('presensi_gurus'));
+            $this->assertSame((int) (bool) array_diff(['guru_hari_ini', 'guru_kehadiran'], $hidden), $this->reads('presensi_gurus'));
             $agenda ? $page->assertSee($schedule ? 'Belum diisi: Kelas 8D' : 'Belum diisi 1 kelas') : $page->assertDontSee('Belum diisi');
             $schedule ? $page->assertSee('IPA Demo') : $page->assertDontSee('IPA Demo');
-            $page->assertDontSee('Tepat waktu');
-            $this->assertSame($schedule && $agenda ? 2 : 0, substr_count($page->getContent(), 'jadwal='.$first->uuid));
+            $page->assertDontSee('Masuk tepat waktu'); // tanpa jam masuk
+            $this->assertSame($schedule && $agenda ? 1 : 0, substr_count($page->getContent(), 'jadwal='.$first->uuid));
         }
         Setting::set('fitur_agenda_aktif', '0');
         Setting::set('fitur_absensi_aktif', '0');

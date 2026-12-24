@@ -35,13 +35,13 @@ class DashboardSiswaDisiplinLinkTest extends TestCase
                 $label = $jenis === 'poin' ? 'Poin Kedisiplinan' : 'P3 Kedisiplinan';
 
                 Setting::set(ModulAktif::settingKey('disiplin'), '0');
-                $this->get(route('dashboard'))->assertOk()->assertSeeText($label)
+                $this->get(route('dashboard'))->assertOk()->assertDontSee('aria-label="'.$label.'"', false)
                     ->assertDontSee('href="'.$detail.'"', false);
                 $this->get($detail)->assertForbidden();
 
                 Setting::set(ModulAktif::settingKey('disiplin'), '1');
-                $html = $this->get(route('dashboard'))->assertOk()->getContent();
-                $this->assertMatchesRegularExpression('~<a[^>]*href="'.preg_quote($detail, '~').'"[^>]*>\s*Lihat Detail~', $html);
+                $html = $this->get(route('dashboard'))->assertOk()->assertSee('aria-label="'.$label.'"', false)->getContent();
+                $this->assertMatchesRegularExpression('~<a[^>]*href="'.preg_quote($detail, '~').'"[^>]*>\s*Detail~', $html);
                 $this->get($detail)->assertOk();
             }
         }

@@ -1,9 +1,17 @@
-<div class="card p-6 md:p-8 h-full relative overflow-hidden">
-    <div class="absolute inset-0 opacity-5 pointer-events-none" style="background:radial-gradient(circle at 50% 0%, #f59e0b, transparent 60%)"></div>
-    <h3 class="relative font-bold text-slate-700 dark:text-slate-100 flex items-center gap-2 mb-5"><i data-lucide="trophy" class="w-4 h-4 text-amber-500"></i> Papan Peringkat Sekolah</h3>
+@include('dashboard.panel-css')
+<section class="rk-pn h-full" aria-label="Papan Peringkat Sekolah">
+    <h3 class="rk-judul">Papan Peringkat Sekolah</h3>
     @if($podium && $podium->isNotEmpty())
-    <x-podium :items="$podium" compact />
+    <div class="rk-semester">Poin kedisiplinan tertinggi</div>
+    <div class="rk-pod">
+        {{-- Tampil perak, emas, perunggu --}}
+        @foreach([1 => '🥈', 0 => '🥇', 2 => '🥉'] as $idx => $medali)
+        @if($r = $podium[$idx] ?? null)
+        <div @class(['is-satu' => $idx === 0])><span class="rk-pod-m" role="img" aria-label="Peringkat {{ $idx + 1 }}">{{ $medali }}</span><span class="rk-pod-n">{{ $r['siswa']->nama }}</span><small>{{ $r['siswa']->kelas ? $r['siswa']->kelas->tingkat . $r['siswa']->kelas->kelas : '-' }} &middot; <b>{{ $r['sisa'] }}</b> poin</small></div>
+        @else<span></span>@endif
+        @endforeach
+    </div>
     @else
-    <p class="text-sm text-slate-400 text-center py-6">Belum ada data peringkat.</p>
+    <div class="rk-kosong">Belum ada data peringkat.</div>
     @endif
-</div>
+</section>

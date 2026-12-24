@@ -616,12 +616,16 @@
     <link rel="stylesheet" href="{{ asset('css/theme-experiences.css') }}?v={{ filemtime(public_path('css/theme-experiences.css')) }}">
     <link rel="stylesheet" href="{{ asset('css/sims-net.css') }}?v={{ filemtime(public_path('css/sims-net.css')) }}">
     <style>
-        .sidebar nav .menu-glyph { width:36px; height:36px; flex:none; color:var(--menu-ink, inherit); }
-        .sidebar nav :is(.nav-link,.nav-group):has(> .menu-glyph) { min-height:52px; padding-block:8px; padding-inline:9px; gap:10px; }
+        .sidebar nav .menu-glyph { width:30px; height:30px; flex:none; color:var(--menu-ink, inherit); }
+        .sidebar nav :is(.nav-link,.nav-group):has(> .menu-glyph) { min-height:44px; padding-block:5px; padding-inline:9px; gap:9px; }
         .sidebar nav :is(.nav-link,.nav-group) > span.truncate { white-space:normal; overflow-wrap:anywhere; min-width:0; line-height:1.3; }
         .sidebar.is-mini nav .nav-link { padding-inline:0; gap:0; }
-        .sidebar:not(.is-mini) nav .nav-sublink .menu-glyph { width:24px; height:24px; }
-        .sidebar:not(.is-mini) nav .nav-sublink:has(> .menu-glyph) { min-height:44px; padding-inline:6px; gap:8px; }
+        .sidebar:not(.is-mini) nav .nav-sublink .menu-glyph { width:20px; height:20px; }
+        .sidebar:not(.is-mini) nav .nav-sublink:has(> .menu-glyph) { min-height:38px; padding-inline:6px; gap:8px; }
+        .sidebar nav :is(.nav-link,.nav-group) > span.text-sm { font-size:13px; }
+        .sidebar nav .nav-sublink > span { font-size:12.5px; }
+        /* Layar sentuh: baris submenu tetap cukup tinggi untuk jari. */
+        @media (max-width:1023px) { .sidebar:not(.is-mini) nav .nav-sublink:has(> .menu-glyph) { min-height:44px; } }
         body[data-ui-theme="macos"] .sidebar { --menu-ink:{{ $isSidebarDark ? '#ffb695' : '#a84124' }}; }
         body[data-ui-theme="fluent"] .sidebar { --menu-ink:{{ $isSidebarDark ? '#80dafe' : '#135e99' }}; }
         body[data-ui-theme="macos-minimal"] .sidebar { --menu-ink:{{ $isSidebarDark ? '#94e2b8' : '#206a48' }}; }

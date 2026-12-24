@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Http\Controllers\Concerns\InteractsWithAi;
 use App\Models\Absensi;
 use App\Models\Guru;
 use App\Models\Jadwal;
@@ -17,14 +16,12 @@ use App\Sarpras\Models\Peminjaman;
 use App\Sarpras\Models\Pengadaan;
 use App\Sarpras\Support\Rupiah;
 use App\Services\Piket\PiketSyncService;
+use App\Support\DashboardPanel;
 use App\Support\ModulAktif;
-use App\Support\UserRole;
 use Illuminate\Http\Request;
 
 class DashboardController extends Controller
 {
-    use InteractsWithAi;
-
     public function __construct(private PiketSyncService $piketSync) {}
 
     public function index()
@@ -46,6 +43,7 @@ class DashboardController extends Controller
             $tickerStats = \App\Support\TickerStats::raw();
             $totalGuru = $tickerStats['guru'];
             if (in_array($user->access, ['superadmin', 'admin', 'kepala'], true)
+                && ModulAktif::aktif('absensi')
                 && array_diff(['presensi_hadir', 'presensi_terlambat', 'presensi_tidak_hadir', 'presensi_belum'], $hidden)) {
                 $rowsPresensiHariIni = \App\Models\PresensiGuru::whereDate('tanggal', now()->toDateString())->get();
             }
@@ -66,22 +64,25 @@ class DashboardController extends Controller
         }
 
         $sosmed = $this->sosmedLinks();
-        $aiQuotaUsage = in_array($user->access, ['superadmin', 'admin'], true) ? $this->aiPublicQuotaUsage() : null;
 
-        // Data tambahan hanya untuk blok Sarpras yang tampil dan diizinkan.
+        // Data tambahan hanya untuk panel Sarpras yang tampil dan diizinkan.
         $sarpras = null;
-        $sarprasRoles = ['superadmin', 'admin', 'kepala', 'sarpras'];
-        if (UserRole::matches((string) $user->access, ...$sarprasRoles) && $user->can('sarpras.dashboard.lihat')) {
+        $perluSarpras = in_array($user->access, ['superadmin', 'admin', 'kepala'], true)
+            ? ModulAktif::aktif('sarpras') && $user->can('sarpras.dashboard.lihat')
+            : in_array('sarpras_panel', array_diff($panelStaf = DashboardPanel::staf($user), DashboardPanel::tersembunyi($hidden, $panelStaf)), true);
+        if ($perluSarpras) {
+            // Pilihan sembunyikan per kartu hanya milik admin/kepala; peran lain melihat panelnya utuh.
+            $lihat = fn (string $blok): bool => ! in_array($user->access, ['superadmin', 'admin', 'kepala'], true) || $visible($blok);
             $tickerStats = \App\Support\TickerStats::raw();
             $sarpras = [
                 'totalAset'        => $tickerStats['aset'],
-                'nilaiTotalRp'     => $visible('sarpras_aset') ? Rupiah::format(Aset::sum('nilai_perolehan')) : null,
+                'nilaiTotalRp'     => $lihat('sarpras_aset') ? Rupiah::format(Aset::sum('nilai_perolehan')) : null,
                 'kerusakanTerbuka' => $tickerStats['kerusakan'],
-                'kerusakanDarurat' => $visible('sarpras_kerusakan') ? LaporanKerusakan::whereIn('status', ['dilaporkan', 'diterima'])->whereIn('urgensi', ['tinggi', 'darurat'])->count() : null,
+                'kerusakanDarurat' => $lihat('sarpras_kerusakan') ? LaporanKerusakan::whereIn('status', ['dilaporkan', 'diterima'])->whereIn('urgensi', ['tinggi', 'darurat'])->count() : null,
                 'peminjamanAktif'  => $tickerStats['peminjaman'],
-                'peminjamanMenunggu' => $visible('sarpras_peminjaman') ? Peminjaman::where('status', 'diajukan')->count() : null,
-                'pengadaanPending' => $visible('sarpras_pengadaan') ? Pengadaan::where('status', 'diajukan')->count() : null,
-                'pengadaanDisetujui' => $visible('sarpras_pengadaan') ? Pengadaan::where('status', 'disetujui')->count() : null,
+                'peminjamanMenunggu' => $lihat('sarpras_peminjaman') ? Peminjaman::where('status', 'diajukan')->count() : null,
+                'pengadaanPending' => $lihat('sarpras_pengadaan') ? Pengadaan::where('status', 'diajukan')->count() : null,
+                'pengadaanDisetujui' => $lihat('sarpras_pengadaan') ? Pengadaan::where('status', 'disetujui')->count() : null,
             ];
         }
 
@@ -91,27 +92,13 @@ class DashboardController extends Controller
             default    => null,
         };
 
-        // ── Data Piket (Bila user adalah guru piket hari ini) ──
-        $piketGuruTidakHadir = collect();
-        $piketAktif = ModulAktif::aktif('piket')
-            && $user->guru
-            && \App\Models\JadwalPiket::isPiketAktif($user->guru->uuid);
-        if ($piketAktif) {
-            $tanggalPiket = now()->toDateString();
-            $this->piketSync->syncHariIni($tanggalPiket);
-
-            $piketGuruTidakHadir = !$visible('piket_guru_tidak_hadir') ? collect() : \App\Models\GuruTidakHadir::with([
-                'guru:uuid,nama',
-                'penugasanPengganti.jadwal.pelajaran',
-                'penugasanPengganti.jadwal.kelas',
-                'penugasanPengganti.tugasKelas',
-                'penugasanPengganti.guruPengganti:uuid,nama'
-            ])
-            ->whereDate('tanggal', now()->toDateString())
-            ->get();
+        // Guru piket yang membuka dashboard menyinkronkan guru tidak hadir + penugasannya hari ini.
+        // Panelnya sudah tidak ada di dashboard, tetapi ini SATU-SATUNYA pemanggil sinkronisasi — jangan dihapus.
+        if (ModulAktif::aktif('piket') && $user->guru && \App\Models\JadwalPiket::isPiketAktif($user->guru->uuid)) {
+            $this->piketSync->syncHariIni(now()->toDateString());
         }
 
-        return view('dashboard', compact('user', 'semester', 'pref', 'stats', 'sosmed', 'siswaWidget', 'sarpras', 'aiQuotaUsage', 'piketAktif', 'piketGuruTidakHadir', 'rowsPresensiHariIni', 'totalGuru', 'kelasStats'));
+        return view('dashboard', compact('user', 'semester', 'pref', 'stats', 'sosmed', 'siswaWidget', 'sarpras', 'rowsPresensiHariIni', 'totalGuru', 'kelasStats'));
     }
 
     /** Data widget dashboard khusus siswa: jadwal hari ini, poin/P3, absensi, podium sekolah. */
@@ -121,14 +108,18 @@ class DashboardController extends Controller
             return null;
         }
 
+        $jenisAturan = Setting::get('jenis_aturan', 'p3');
+        // Panel yang modulnya mati atau disembunyikan pengguna tidak perlu dibaca datanya.
+        $tampil = array_diff(DashboardPanel::siswa($jenisAturan), $hidden);
+
         $hariIni = (int) now()->isoWeekday(); // 1=Senin ... 7=Minggu
-        $jadwals = in_array('siswa_jadwal', $hidden, true) ? collect() : Jadwal::with(['pelajaran', 'guru'])
+        $jadwals = !in_array('siswa_jadwal', $tampil, true) ? collect() : Jadwal::with(['pelajaran', 'guru'])
             ->where('id_kelas', $siswa->id_kelas)
             ->where('hari', $hariIni)
             ->orderBy('jam_mulai')
             ->get();
 
-        $showAttendance = !in_array('siswa_absensi', $hidden, true);
+        $showAttendance = (bool) array_intersect(['siswa_hari_ini', 'siswa_absensi'], $tampil);
         // $absensiBulan (bulan berjalan) & $riwayat60 (60 hari terakhir, dipakai utk streak di
         // bawah) rentangnya tumpang-tindih — dulu 2 query terpisah menarik data yg sama 2x. Kini
         // 1 query rentang gabungan [min(awalBulan, 60hariLalu) .. akhirBulan], lalu di-filter jadi
@@ -190,11 +181,10 @@ class DashboardController extends Controller
             $cursor->subDay();
         }
 
-        $jenisAturan = Setting::get('jenis_aturan', 'p3');
-        $poin = in_array('siswa_poin', $hidden, true) ? null : ($jenisAturan === 'poin'
+        $poin = !in_array('siswa_poin', $tampil, true) ? null : ($jenisAturan === 'poin'
             ? PoinController::hitung($siswa->uuid)
             : P3Controller::totalsFor($siswa->uuid));
-        $podium = $jenisAturan === 'poin' && !in_array('siswa_podium', $hidden, true) ? PoinController::top3Sekolah() : null;
+        $podium = in_array('siswa_podium', $tampil, true) ? PoinController::top3Sekolah() : null;
 
         return compact(
             'siswa', 'jadwals', 'hariIni', 'absensiHariIni', 'rekapAbsensi', 'persenHadir',

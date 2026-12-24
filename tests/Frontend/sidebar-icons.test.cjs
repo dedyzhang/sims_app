@@ -23,14 +23,14 @@ test('Each theme covers the sidebar menu, without external SVG dependencies', ()
     assert.match(layout, /sims-theme-changed/);
 });
 
-test('Main and mini icons stay at 36px, expanded submenus at 24px', () => {
+test('Main and mini icons stay at 30px, expanded submenus at 20px', () => {
     function dimensions(selector) {
         const rule = layout.split(selector + ' {')[1]?.split('}')[0];
         assert.ok(rule, selector);
         return ['width', 'height'].map(key => rule.match(new RegExp(`\\b${key}:\\s*(\\d+)px`))?.[1]);
     }
-    assert.deepEqual(dimensions('.sidebar nav .menu-glyph'), ['36', '36']);
-    assert.deepEqual(dimensions('.sidebar:not(.is-mini) nav .nav-sublink .menu-glyph'), ['24', '24']);
+    assert.deepEqual(dimensions('.sidebar nav .menu-glyph'), ['30', '30']);
+    assert.deepEqual(dimensions('.sidebar:not(.is-mini) nav .nav-sublink .menu-glyph'), ['20', '20']);
 });
 
 test('Profile credits all five icon sources', () => {

@@ -4,7 +4,7 @@
 .edu-hero .sims-welcome::after{content:'';position:absolute;inset:auto 0 0;height:5px;background:linear-gradient(90deg,#1e3a8a 0 24%,#fbbc05 24% 38%,transparent 38%);pointer-events:none}
 .edu-dashboard .card.edu-hero .google-accent-bar{background:linear-gradient(90deg,#1e3a8a 0 66%,#fff 66% 68%,#fbbc05 68%)}
 /* Banner 3:1 dikunci; teks hanya di area kosong kiri (±32%) agar tidak menyentuh siswa. */
-.sims-welcome .campus-scene{position:absolute;inset:0;z-index:-1;width:100%;height:100%;object-fit:cover;object-position:left center}
+.sims-welcome .campus-scene{position:absolute;inset:0;z-index:-1;width:100%;height:100%;object-fit:cover;object-position:right center}
 .sims-welcome .welcome-copy{box-sizing:border-box;display:flex;flex-direction:column;justify-content:flex-start;gap:clamp(5px,1cqw,10px);width:32%;height:33.333cqw;padding:clamp(10px,2.6cqw,34px) 0 0 3.2%;background:linear-gradient(90deg,#fff 70%,#fff0)}
 .sims-welcome .welcome-copy h1{margin:0;color:#17346c!important;font-size:clamp(15px,2.9cqw,34px);font-weight:800;line-height:1.15;letter-spacing:-.025em}
 .sims-welcome .welcome-name{display:block;color:#1d4ed8}
@@ -16,7 +16,9 @@
     .edu-hero .sims-welcome::after{inset:0 0 auto;height:4px;background:linear-gradient(90deg,#1e3a8a 70%,#fbbc05 70%)}
     .sims-welcome .welcome-copy h1{font-size:clamp(20px,5.2cqw,30px)}
     .sims-welcome .welcome-quote blockquote{font-size:13.5px}
-    .sims-welcome .campus-scene{position:static;display:block;width:100%;height:auto;aspect-ratio:2/1;object-fit:cover;object-position:68% center;mask-image:linear-gradient(transparent,#000 22%)}
+    .sims-welcome .campus-scene{position:static;display:block;width:100%;height:auto;aspect-ratio:2/1;object-fit:cover;object-position:center;mask-image:linear-gradient(transparent,#000 22%)}
+    /* Jendela laptop yang disempitkan (pakai mouse) tetap rata kanan; HP di tengah. */
+    @media (hover:hover) and (pointer:fine){.sims-welcome .campus-scene{object-position:right center}}
 }
 </style>
 @endpush

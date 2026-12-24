@@ -149,6 +149,19 @@ class ProfileController extends Controller
         return response()->json(['success' => true, 'dashboard_theme' => $preference->dashboard_theme]);
     }
 
+    public function updateMenuTampilan(Request $request)
+    {
+        $data = $request->validate(['menu_tampilan' => 'required|in:'.implode(',', UserPreference::MENU_TAMPILAN)]);
+        $user = $request->user();
+        $preference = $user->preference()->firstOrNew(['user_uuid' => $user->uuid]);
+        if (! $preference->exists) {
+            $preference->fill(UserPreference::defaults());
+        }
+        $preference->fill($data)->save();
+
+        return response()->json(['success' => true, 'menu_tampilan' => $preference->menu_tampilan]);
+    }
+
     public function setStyle(Request $request)
     {
         $request->validate(['ui_style' => 'required|in:soft,corporate']);

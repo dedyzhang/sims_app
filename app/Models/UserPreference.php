@@ -22,10 +22,18 @@ class UserPreference extends Model
         'user_uuid', 'primary_color', 'secondary_color', 'accent_color',
         'sidebar_style', 'sidebar_bg', 'sidebar_text',
         'theme_mode', 'motif', 'ui_style', 'dashboard_theme', 'font_size', 'compact_mode', 'dashboard_widgets',
-        'dashboard_layout', 'dashboard_hidden',
+        'dashboard_layout', 'dashboard_hidden', 'menu_tampilan',
     ];
 
-    /** Urutan kanonik blok dashboard (default sebelum di-drag). */
+    /** Cara tampil panel Menu dashboard HP; null di database = 'favorit'. */
+    public const MENU_TAMPILAN = ['folder', 'favorit', 'semua'];
+
+    /**
+     * Urutan kanonik blok dashboard (default sebelum di-drag).
+     * Blok yang tak dirender lagi (quicklinks, guru_agenda, piket_guru_tidak_hadir, kesiswaan_pending,
+     * kesiswaan_absensi, kurikulum_agenda) tetap di daftar agar simpan tata letak dari halaman lama
+     * yang masih terbuka tidak ditolak validasi. Siapa melihat apa: App\Support\DashboardPanel.
+     */
     public const DASHBOARD_BLOCKS = [
         'ringkasan_siswa', 'ringkasan_guru', 'ringkasan_kelas', 'ringkasan_tahun',
         'presensi_hadir', 'presensi_terlambat', 'presensi_tidak_hadir', 'presensi_belum',
@@ -35,6 +43,8 @@ class UserPreference extends Model
         'guru_jadwal', 'guru_presensi', 'guru_agenda', 'piket_guru_tidak_hadir',
         'kesiswaan_pending', 'kesiswaan_absensi',
         'kurikulum_agenda',
+        'guru_hari_ini', 'guru_kehadiran', 'guru_kelas', 'ringkasan_sekolah', 'tindak_lanjut',
+        'kesiswaan_hari_ini', 'sarpras_panel', 'siswa_hari_ini',
     ];
 
     protected function casts(): array

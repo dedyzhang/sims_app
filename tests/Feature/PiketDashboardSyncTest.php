@@ -20,7 +20,7 @@ class PiketDashboardSyncTest extends TestCase
         $this->bangunSekolah();
     }
 
-    public function test_dashboard_guru_piket_menyinkronkan_presensi_ke_widget(): void
+    public function test_dashboard_guru_piket_menyinkronkan_guru_tidak_hadir_tanpa_panel_piket(): void
     {
         Carbon::setTestNow(Carbon::parse('2026-08-10 08:00:00')); // Senin
         $hari = 1;
@@ -43,7 +43,7 @@ class PiketDashboardSyncTest extends TestCase
             ->assertOk()
             ->getContent();
 
-        $this->assertStringContainsString('Pak Budi', $html);
+        $this->assertStringNotContainsString('data-block="piket_guru_tidak_hadir"', $html);
         $this->assertDatabaseHas('guru_tidak_hadir', [
             'id_guru' => $this->wali7b->guru->uuid,
             'sumber' => 'otomatis_presensi',

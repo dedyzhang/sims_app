@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-const view = fs.readFileSync('resources/views/dashboard/blocks/guru_jadwal.blade.php', 'utf8');
+const view = fs.readFileSync('resources/views/dashboard/daftar-jadwal.blade.php', 'utf8');
 test('Teaching status follows WIB rather than device time and stops at the end minute', () => {
     const body = view.match(/x-data="([^"]+)"/)[1];
     const state = vm.runInNewContext('(' + body + ')');

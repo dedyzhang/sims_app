@@ -432,6 +432,7 @@ Route::middleware(['auth', EnsureFaceRegistered::class])->group(function () {
         Route::get('/profile/tampilan', 'preferenceEdit')->name('profile.preference');
         Route::match(['put','post'], '/profile/tampilan', 'preferenceUpdate')->name('profile.preference.update');
         Route::patch('/profile/tampilan', 'updateDashboardTheme')->name('profile.preference.dashboard-theme');
+        Route::patch('/profile/tampilan/menu', 'updateMenuTampilan')->name('profile.preference.menu-tampilan');
         Route::get('/profile/tampilan/reset', 'preferenceReset')->name('profile.preference.reset');
         Route::post('/profile/gaya', 'setStyle')->name('profile.style');
     });

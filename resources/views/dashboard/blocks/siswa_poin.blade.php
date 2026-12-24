@@ -1,15 +1,11 @@
-<div class="card p-5 h-full flex flex-col">
-    <div class="flex items-center justify-between flex-wrap gap-4">
-        <div>
-            <h3 class="font-bold text-slate-700 dark:text-slate-100 flex items-center gap-2"><i data-lucide="shield-check" class="w-4 h-4 text-primary"></i> {{ $jenisAturan === 'poin' ? 'Poin Kedisiplinan' : 'P3 Kedisiplinan' }}</h3>
-            <p class="text-xs text-slate-400 mt-0.5">{{ $jenisAturan === 'poin' ? 'Basis 100, dikurangi tiap pelanggaran' : 'Pelanggaran, Prestasi & Partisipasi' }}</p>
-        </div>
-        @if(\App\Support\ModulAktif::aktif('disiplin'))
-        <a href="{{ route($jenisAturan === 'poin' ? 'poin.self' : 'p3.self') }}" class="text-xs font-semibold text-primary hover:underline flex items-center gap-1 flex-shrink-0">Lihat Detail <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i></a>
-        @endif
+@include('dashboard.panel-css')
+<section class="rk-pn h-full" aria-label="{{ $jenisAturan === 'poin' ? 'Poin Kedisiplinan' : 'P3 Kedisiplinan' }}">
+    <div class="rk-head">
+        <div class="min-w-0"><h3 class="rk-judul">{{ $jenisAturan === 'poin' ? 'Poin Kedisiplinan' : 'P3 Kedisiplinan' }}</h3><div class="rk-semester">{{ $jenisAturan === 'poin' ? 'Basis 100, dikurangi tiap pelanggaran' : 'Pelanggaran, Prestasi & Partisipasi' }}</div></div>
+        <a href="{{ route($jenisAturan === 'poin' ? 'poin.self' : 'p3.self') }}" class="rk-lihat">Detail &rarr;</a>
     </div>
 
-    <div class="mt-4 flex-1 flex flex-col">
+    <div class="mt-3 flex-1 flex flex-col">
         @if($jenisAturan === 'poin')
         @php
             $sisa = $poin['sisa'];
@@ -49,7 +45,7 @@
         </div>
 
         <div class="mt-5 pt-4 border-t border-slate-100 dark:border-slate-700 flex-1">
-            <p class="text-xs font-semibold text-slate-400 mb-2.5">Riwayat Terbaru</p>
+            <p class="rk-sub">Riwayat Terbaru</p>
             @if(count($recent))
             <div class="space-y-2">
                 @foreach($recent as $hari)
@@ -90,15 +86,14 @@
         @php
             $p3Meta = ['prestasi' => ['Prestasi', 'emerald', 'award'], 'partisipasi' => ['Partisipasi', 'blue', 'handshake'], 'pelanggaran' => ['Pelanggaran', 'rose', 'triangle-alert']];
         @endphp
-        <div class="grid grid-cols-3 gap-1.5 sm:gap-3">
+        <div class="rk-sel" style="--n:3">
             @foreach($p3Meta as $key => [$label, $w, $icon])
-            <div class="min-w-0 text-center px-1 py-3 sm:px-3 rounded-xl bg-{{ $w }}-50 dark:bg-{{ $w }}-900/20">
-                <i data-lucide="{{ $icon }}" class="w-4 h-4 mx-auto text-{{ $w }}-600 dark:text-{{ $w }}-300 mb-1"></i>
-                <p class="text-xl font-extrabold text-{{ $w }}-600 dark:text-{{ $w }}-300">{{ $poin[$key] }}</p>
-                <p class="text-[11px] text-slate-500 dark:text-slate-400 [overflow-wrap:anywhere]">{{ $label }}</p>
+            <div>
+                <div class="rk-h"><i data-lucide="{{ $icon }}" class="w-3.5 h-3.5 flex-none rk-{{ $w }}" aria-hidden="true"></i>{{ $label }}</div>
+                <div class="rk-v rk-{{ $w }}">{{ $poin[$key] }}</div>
             </div>
             @endforeach
         </div>
         @endif
     </div>
-</div>
+</section>
