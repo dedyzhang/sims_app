@@ -260,10 +260,10 @@
             }
             const started = Date.now();
             const options = { enableHighAccuracy: true, maximumAge: 0, timeout: timeout };
-            let best = null, id = null, done = false;
+            let best = null, lastResort = null, first = null, id = null, done = false;
             const timer = setTimeout(function () { finish({code: 3}); }, timeout);
             function cancel() {
-                best = null;
+                best = lastResort = null;
                 finish({code: 2});
             }
             function finish(err) {
@@ -272,22 +272,36 @@
                 clearTimeout(timer);
                 if (id != null) gps.clearWatch(id);
                 if (global.removeEventListener) global.removeEventListener('pagehide', cancel);
-                if (best && (!err || err.code !== 1)) resolve(best);
+                const fix = best || lastResort;
+                if (fix && (!err || err.code !== 1)) resolve(fix);
                 else reject(new Error(pesanGagal(err)));
             }
             function sample(position) {
                 if (done) return;
                 const {latitude: lat, longitude: lng, accuracy} = position.coords;
-                if (!Number.isFinite(position.timestamp) || position.timestamp < started - 1000 ||
-                    !Number.isFinite(accuracy) || accuracy <= 0 || !Number.isFinite(lat) ||
+                if (!Number.isFinite(accuracy) || accuracy <= 0 || !Number.isFinite(lat) ||
                     !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return;
+                // Jam HP bisa berbeda dari jam GPS. Sampel juga dianggap baru bila waktunya maju
+                // seiring pencarian. Selain itu simpan sebagai pilihan terakhir, jangan dibuang.
+                const ts = position.timestamp, now = Date.now();
+                const fresh = ts >= started - 1000 ||
+                    (first && ts > first.ts && ts - first.ts <= now - first.at + 1000);
+                if (!first) first = { ts: ts, at: now };
+                if (!fresh) {
+                    lastResort = {lat, lng, accuracy};
+                    return;
+                }
                 if (!best || accuracy <= best.accuracy) best = {lat, lng, accuracy};
                 if (accuracy <= 25) finish();
             }
             if (global.addEventListener) global.addEventListener('pagehide', cancel);
             try {
                 if (gps.watchPosition && gps.clearWatch) {
-                    id = gps.watchPosition(sample, finish, options);
+                    id = gps.watchPosition(sample, function (err) {
+                        // Gangguan sesaat: tunggu posisi baru sampai batas waktu.
+                        if (err && err.code === 2 && lastResort && !best) return;
+                        finish(err);
+                    }, options);
                     if (done && id != null) gps.clearWatch(id);
                 } else {
                     gps.getCurrentPosition(function (p) { sample(p); finish({code: 2}); }, finish, options);
@@ -302,7 +316,17 @@
         return accuracy > 50 ? 'Akurasi terbatas. Coba Perbarui di tempat terbuka. ' : '';
     }
 
+    // Tautan biasa (Maps URLs): gratis, tanpa API key. Koordinat baru terkirim saat tautan ditekan.
+    function googleMapsUrl(lat, lng) {
+        const valid = function (v, max) {
+            return v != null && String(v).trim() !== '' && Number.isFinite(Number(v)) && Math.abs(Number(v)) <= max;
+        };
+        if (!valid(lat, 90) || !valid(lng, 180)) return null;
+        return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(Number(lat) + ',' + Number(lng));
+    }
+
     global.SimsGeo = {
+        googleMapsUrl: googleMapsUrl,
         readAttendance: readAttendance,
         accuracyHint: accuracyHint,
         defaults: DEFAULTS,

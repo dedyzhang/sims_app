@@ -892,6 +892,9 @@
                     </div>
                 </div>
 
+                <a x-show="SimsGeo.googleMapsUrl(lat, lng)" x-cloak :href="SimsGeo.googleMapsUrl(lat, lng)" target="_blank" rel="noopener noreferrer"
+                    class="inline-flex items-center gap-1.5 py-2 text-sm text-primary font-semibold"><span x-ignore><i data-lucide="external-link" class="w-4 h-4"></i></span> Cek pin utama di Google Maps</a>
+
                 <div class="rounded-xl border border-slate-200 dark:border-slate-700 p-4 space-y-3">
                     <div class="flex items-center justify-between gap-2 flex-wrap">
                         <div>
@@ -929,6 +932,8 @@
                             <div class="sm:col-span-2">
                                 <button type="button" @click="removePoint(idx)" class="w-full py-2.5 rounded-lg text-xs font-bold text-rose-600 border border-rose-200 hover:bg-rose-50">Hapus</button>
                             </div>
+                            <a x-show="SimsGeo.googleMapsUrl(p.lat, p.lng)" :href="SimsGeo.googleMapsUrl(p.lat, p.lng)" target="_blank" rel="noopener noreferrer"
+                                class="sm:col-span-12 py-1 text-sm text-primary font-semibold">Cek titik ini di Google Maps</a>
                         </div>
                     </template>
                 </div>

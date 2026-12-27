@@ -122,3 +122,51 @@ test('inisialisasi ulang tidak menggandakan permintaan konfigurasi atau interval
     assert.equal(calls,1);
     assert.equal(polls,1);
 });
+
+test('tautan Google Maps memakai koordinat sah tanpa API key',()=>{
+    const {geo} = setup();
+    const url = 'https://www.google.com/maps/search/?api=1&query=';
+    assert.equal(geo.googleMapsUrl('-6.2','106.816666'),url+'-6.2%2C106.816666');
+    assert.equal(geo.googleMapsUrl(0,104),url+'0%2C104');
+    for (const [lat,lng] of [['',''],[null,null],[undefined,104],['abc',104],[91,104],[1,181],['1&x=2',104],[' ',104]]) {
+        assert.equal(geo.googleMapsUrl(lat,lng),null);
+    }
+});
+
+test('jam HP lebih cepat 5 menit tidak membuang posisi GPS yang benar',async()=>{
+    const {gps,geo} = setup();
+    const skew = 300000;
+    gps.clearWatch = ()=>{};
+    // Sensor terus berdetak: sampel kedua terbukti baru walau jam HP keliru.
+    gps.watchPosition = ok=>{
+        ok(pos(1,12,skew));
+        setTimeout(()=>ok(pos(1.0001,10,skew)),20);
+        return 1;
+    };
+    const mulai = Date.now();
+    assert.equal((await geo.readAttendance(true,2000)).accuracy,10);
+    assert.ok(Date.now()-mulai < 1000);
+    // Hanya satu sampel: dipakai sebagai pilihan terakhir saat waktu habis.
+    gps.watchPosition = ok=>{ok(pos(1,12,skew)); return 1;};
+    assert.equal((await geo.readAttendance(true,30)).accuracy,12);
+    // Dua sampel lama yang datang sekaligus tidak dianggap posisi baru.
+    gps.watchPosition = ok=>{ok(pos(1.01,5,45000)); ok(pos(1.01,5,40000)); setTimeout(()=>ok(pos(1,20)),10); return 1;};
+    assert.equal((await geo.readAttendance(true,500)).accuracy,20);
+});
+
+test('gangguan sesaat tidak menghentikan pencarian saat baru ada posisi lama',async()=>{
+    const {gps,geo} = setup();
+    gps.clearWatch = ()=>{};
+    gps.watchPosition = (ok,fail)=>{
+        ok(pos(1.01,12,45000));
+        fail({code:2});
+        setTimeout(()=>ok(pos(1,12)),20);
+        return 1;
+    };
+    assert.equal((await geo.readAttendance(true,1000)).lat,1);
+    // Tanpa posisi sama sekali, pesan gagal tetap langsung muncul.
+    gps.watchPosition = (ok,fail)=>{fail({code:2}); return 1;};
+    const mulai = Date.now();
+    await assert.rejects(geo.readAttendance(true,1000),/belum ditemukan/);
+    assert.ok(Date.now()-mulai < 500);
+});

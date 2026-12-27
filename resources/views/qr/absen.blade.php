@@ -85,6 +85,8 @@
                     <span x-show="accuracy!==null" class="text-xs text-slate-400">akurasi GPS ±<span x-text="Math.round(accuracy)"></span> m</span>
                 </div>
             </template>
+            <a x-show="lat!==null" x-cloak :href="SimsGeo.googleMapsUrl(lat, lng)" target="_blank" rel="noopener noreferrer"
+                class="inline-flex items-center gap-1.5 px-1 py-2 text-sm text-primary font-semibold"><span x-ignore><i data-lucide="external-link" class="w-4 h-4"></i></span> Buka posisi saya di Google Maps</a>
         </div>
         <template x-if="!geoWajib">
             <div class="card p-3 text-sm text-slate-500 dark:text-slate-400 flex items-center gap-2"><i data-lucide="map-pin-off" class="w-4 h-4 flex-shrink-0"></i> Pelacakan lokasi GPS dimatikan admin.</div>
