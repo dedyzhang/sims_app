@@ -992,6 +992,12 @@
                         </span>
                     </label>
                 </div>
+                <label class="flex items-start gap-2 text-sm font-medium cursor-pointer">
+                    <input type="checkbox" name="qr_geo_v2" value="1" @checked(($settings['qr_geo_v2'] ?? '0') === '1') class="accent-[color:var(--cp)] w-4 h-4 mt-0.5 shrink-0">
+                    <span>Gunakan GPS Presensi Baru
+                        <span class="block text-xs font-normal text-slate-600 dark:text-slate-300 mt-0.5">Saat GPS wajib, cari posisi terbaru untuk absen dan izin pulang QR. Untuk kembali ke cara lama, hilangkan centang ini, simpan, lalu muat ulang halaman presensi. Biarkan GPS wajib tetap aktif.</span>
+                    </span>
+                </label>
                 <button type="submit" class="btn-primary px-5 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2"><span x-ignore><i data-lucide="save" class="w-4 h-4"></i></span> Simpan Lokasi</button>
             </form>
 

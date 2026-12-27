@@ -96,9 +96,22 @@
             @endif
 
             @if($bolehQr)
-            <div x-show="metodeIzin==='qr'" x-data="izinPulangQr({{ json_encode(['lat' => $qrLat, 'lng' => $qrLng, 'radius' => $qrRadius, 'geoWajib' => $geoWajib]) }})" class="space-y-3">
-                {{-- ===== Jalur QR (metode absensi aktif = Barcode/QR / keduanya) ===== --}}
-                @if($geoWajib && (!$qrLat || !$qrLng))
+            @php
+                $gpsBaru = \App\Support\Geofence::gpsBaru();
+                $qrPoints = $gpsBaru ? \App\Support\Geofence::schoolPoints() : [];
+                $qrConfig = [
+                    'lat' => $qrLat, 'lng' => $qrLng, 'radius' => $qrRadius, 'geoWajib' => $geoWajib,
+                    'gpsBaru' => $gpsBaru, 'points' => $qrPoints,
+                    'rush' => $gpsBaru ? [
+                        'start' => \App\Support\Geofence::normalizeRushHm((string) \App\Models\Setting::get('absen_rush_start', '06:30')),
+                        'end' => \App\Support\Geofence::normalizeRushHm((string) \App\Models\Setting::get('absen_rush_end', '07:45')),
+                        'meters' => (float) \App\Models\Setting::get('absen_rush_bonus', 100),
+                        'serverTime' => now()->format('H:i:s'),
+                    ] : null,
+                ];
+            @endphp
+            <div x-show="metodeIzin==='qr'" x-data="izinPulangQr(@js($qrConfig))" class="space-y-3">
+                @if($geoWajib && ($gpsBaru ? !$qrPoints : (!$qrLat || !$qrLng)))
                 <p class="text-sm text-slate-500 dark:text-slate-400">Lokasi sekolah belum diatur admin, jadi izin pulang via QR belum bisa dipakai. Hubungi admin.</p>
                 @else
                 <template x-if="!scannedToken">
@@ -248,6 +261,19 @@ function izinPulangQr(cfg){
     return {
         schoolLat: cfg.lat ? parseFloat(cfg.lat) : null,
         schoolLng: cfg.lng ? parseFloat(cfg.lng) : null,
+        gpsBaru: cfg.gpsBaru === true, points: cfg.points || [], rushBonus: 0,
+        rush: cfg.rush, openedAt: Date.now(),
+        // Ikuti jam sekolah selama halaman terbuka, tanpa polling. Server tetap memvalidasi.
+        currentBonus(){
+            if(!this.rush) return this.rushBonus;
+            const {start, end, meters, serverTime} = this.rush;
+            if(!start || !end || meters <= 0) return 0;
+            const clock = Date.parse('2000-01-01T' + serverTime + 'Z') + (Date.now() - this.openedAt);
+            const hm = new Date(clock).toISOString().slice(11,16);
+            const active = start <= end ? (hm >= start && hm <= end) : (hm >= start || hm <= end);
+            return active ? meters : 0;
+        },
+        get hasZone(){ return this.gpsBaru ? this.points.length > 0 : !!this.schoolLat; },
         radius: cfg.radius,
         geoWajib: cfg.geoWajib !== false,
         softTolerance: (window.SimsGeo && SimsGeo.defaults.softToleranceM) || 50,
@@ -258,12 +284,12 @@ function izinPulangQr(cfg){
         get dalamArea(){
             if(!this.geoWajib) return true;
             if(this.distMeters===null) return false;
-            return SimsGeo.withinRadius(this.distMeters, this.radius);
+            return SimsGeo.withinRadius(this.distMeters, this.radius, this.softTolerance, this.gpsBaru ? this.rushBonus : 0);
         },
 
         init(){
             if(!this.geoWajib){ this.status = ''; return; }
-            this.status = this.schoolLat ? 'Tekan "Perbarui" untuk membaca lokasi Anda.' : 'Lokasi sekolah belum diatur admin.';
+            this.status = this.hasZone ? 'Tekan "Perbarui" untuk membaca lokasi Anda.' : 'Lokasi sekolah belum diatur admin.';
         },
         haversine(la1,ln1,la2,ln2){
             const R=6371000, dLa=(la2-la1)*Math.PI/180, dLn=(ln2-ln1)*Math.PI/180;
@@ -273,6 +299,17 @@ function izinPulangQr(cfg){
         applyFix(fix){
             this.lat = fix.lat; this.lng = fix.lng;
             this.accuracy = (typeof fix.accuracy === 'number' && isFinite(fix.accuracy)) ? fix.accuracy : null;
+            if(this.gpsBaru){
+                this.rushBonus = this.currentBonus();
+                const zone = SimsGeo.nearestMatch(this.lat, this.lng, this.points, this.rushBonus, true);
+                if(!zone) throw new Error('Titik sekolah belum tersedia.');
+                this.distMeters = zone.dist;
+                this.dist = Math.round(zone.dist);
+                this.radius = zone.radius;
+                this.status = SimsGeo.accuracyHint(this.accuracy) + this.dist + ' m dari ' + zone.label +
+                    ' (±' + Math.round(this.accuracy) + ' m). ' + (zone.ok ? 'Siap pindai QR.' : 'Di luar area sekolah.');
+                return;
+            }
             this.distMeters = this.haversine(this.schoolLat, this.schoolLng, this.lat, this.lng);
             this.dist = Math.round(this.distMeters);
             const accTxt = this.accuracy!==null ? (' (±'+Math.round(this.accuracy)+' m)') : '';
@@ -282,12 +319,16 @@ function izinPulangQr(cfg){
                 this.status = 'Anda berada '+this.dist+' m dari sekolah (batas '+(this.radius + this.softTolerance)+' m).'+accTxt;
             }
         },
+        readPosition(timeout){
+            if(this.gpsBaru) this.lat = this.lng = this.dist = this.distMeters = this.accuracy = null;
+            return SimsGeo.readAttendance(this.gpsBaru, timeout);
+        },
         async locate(){
-            if(!this.schoolLat || this.locating || this.sending) return;
+            if(!this.geoWajib || !this.hasZone || this.locating || this.sending || this.scanning) return;
             this.locating = true;
             this.status = 'Sedang membaca lokasi Anda…';
             try {
-                const fix = await SimsGeo.getLocationOnce({ timeout: 10000 });
+                const fix = await this.readPosition(10000);
                 this.applyFix(fix);
             } catch(err){
                 this.status = (err && err.message) || SimsGeo.pesanGagal(err);
@@ -297,7 +338,7 @@ function izinPulangQr(cfg){
         startScan(){
             if(this.locating || this.sending) return;
             if(this.geoWajib){
-                if(!this.lat){ this.locate(); showToast('Mengambil lokasi dulu, coba lagi sebentar','info'); return; }
+                if(this.lat == null){ this.locate(); showToast('Mengambil lokasi dulu, coba lagi sebentar','info'); return; }
                 if(!this.dalamArea){
                     showToast('Anda di luar area sekolah. Mendekat ke lokasi sekolah dulu.','error'); return;
                 }
@@ -324,10 +365,10 @@ function izinPulangQr(cfg){
             try {
                 if(this.geoWajib){
                     // Fresh GPS saat submit — jangan pakai koordinat lama dari locate().
-                    const fix = await SimsGeo.getLocationOnce({ timeout: 8000 });
+                    const fix = await this.readPosition(8000);
                     this.applyFix(fix);
                     if(!this.dalamArea){
-                        this.msg = 'Anda di luar area sekolah (batas '+(this.radius + this.softTolerance)+' m).';
+                        this.msg = 'Anda di luar area sekolah (batas '+SimsGeo.effectiveRadius(this.radius, this.softTolerance, this.rushBonus)+' m).';
                         this.msgErr = true;
                         showToast(this.msg, 'error');
                         this.sending=false;

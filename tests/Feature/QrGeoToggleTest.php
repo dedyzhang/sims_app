@@ -53,6 +53,55 @@ class QrGeoToggleTest extends TestCase
         return substr(hash_hmac('sha256', 'qrabsen|'.now()->toDateString(), (string) config('app.key')), 0, 12);
     }
 
+    public function test_gps_baru_bisa_dikembalikan_tanpa_melepas_wajib_lokasi(): void
+    {
+        $token = $this->setupQr();
+        [$siswa] = $this->siswaUser();
+        $admin = $this->admin();
+        $data = [
+            'sekolah_lat' => '-6.2', 'sekolah_lng' => '106.8', 'absen_radius' => 300,
+            'qr_geo_wajib' => '1', 'qr_absensi_aktif' => '1', 'absen_rush_bonus' => 0,
+            'sekolah_geo_points' => json_encode([['label' => 'B', 'lat' => -6.1973, 'lng' => 106.8, 'radius' => 100]]),
+        ];
+        $this->actingAs($siswa)->get('/absen-qr')->assertOk()->assertSee('gpsBaru:false', false);
+        foreach ([true, false] as $baru) {
+            $this->actingAs($admin)->post(route('setting.lokasiQr'), $data + ($baru ? ['qr_geo_v2' => '1'] : []))
+                ->assertRedirect()->assertSessionHasNoErrors();
+            $this->assertTrue(Geofence::wajib());
+            $this->assertSame($baru ? '1' : '0', Setting::get('qr_geo_v2'));
+            $this->actingAs($siswa)->get('/absen-qr')->assertOk()->assertSee('gpsBaru:'.($baru ? 'true' : 'false'), false);
+            $this->assertSame($baru ? 'B' : 'Utama', Geofence::evaluate(-6.198, 106.8)['label']);
+            $this->postJson('/absen-qr', ['token' => $token, 'lat' => -6.3, 'lng' => 106.8, 'accuracy' => 8])
+                ->assertStatus(422)->assertJsonStructure(['jarak']);
+        }
+    }
+
+    public function test_gps_baru_mencatat_titik_tambahan_siswa_dan_guru(): void
+    {
+        \Illuminate\Support\Facades\Notification::fake();
+        $token = $this->setupQr();
+        Setting::set('qr_geo_v2', '1');
+        Setting::set('sekolah_geo_points', json_encode([['label' => 'B', 'lat' => -6.19, 'lng' => 106.81, 'radius' => 100]]));
+        $fix = ['token' => $token, 'lat' => -6.19, 'lng' => 106.81, 'accuracy' => 8];
+        [$siswa] = $this->siswaUser();
+        $this->actingAs($siswa)->postJson('/absen-qr', $fix)->assertOk()->assertJsonPath('jarak', 0);
+        foreach (['reguler', 'izin'] as $i => $mode) {
+            $user = User::create(['username' => 'gps_'.$mode, 'password' => Hash::make('x'), 'access' => 'guru']);
+            $guru = \App\Models\Guru::create([
+                'id_login' => $user->uuid, 'nama' => 'Guru GPS', 'nik' => '8910'.$i, 'jk' => 'L',
+                'face_descriptor' => [array_fill(0, 64, 0.1)],
+            ]);
+            $this->actingAs($user)->postJson('/absen-qr', $fix)->assertOk()->assertJsonPath('jarak', 0);
+            $this->get('/presensi-guru/saya')->assertOk();
+            $url = $mode === 'izin' ? route('presensi-guru.izinPulang.qrStore') : '/absen-qr';
+            $this->postJson($url, $fix + ['mode' => 'pulang', 'alasan' => 'Uji lokal'])->assertOk();
+            $row = \App\Models\PresensiGuru::where('id_guru', $guru->uuid)->sole();
+            $this->assertNotNull($row->jam_pulang);
+            $this->assertEquals(8, $row->geo_accuracy_pulang);
+            $this->assertEquals(0, $row->geo_jarak_pulang);
+        }
+    }
+
     public function test_default_geo_wajib_aktif(): void
     {
         $this->assertTrue(Geofence::wajib());
