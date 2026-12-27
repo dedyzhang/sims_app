@@ -879,11 +879,12 @@
                 <div class="grid sm:grid-cols-3 gap-3">
                     <div>
                         <label class="form-label">Latitude (utama)</label>
-                        <input type="text" name="sekolah_lat" x-model="lat" class="form-input font-mono" placeholder="-0.917">
+                        <input type="text" name="sekolah_lat" x-model="lat" class="form-input font-mono" placeholder="Salin dari Google Maps">
+                        <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Tanda minus hanya untuk lokasi di selatan khatulistiwa.</p>
                     </div>
                     <div>
                         <label class="form-label">Longitude (utama)</label>
-                        <input type="text" name="sekolah_lng" x-model="lng" class="form-input font-mono" placeholder="104.46">
+                        <input type="text" name="sekolah_lng" x-model="lng" class="form-input font-mono" placeholder="Salin dari Google Maps">
                     </div>
                     <div>
                         <label class="form-label">Radius utama (meter)</label>
@@ -891,6 +892,9 @@
                         <p class="text-[11px] text-slate-400 mt-1">Default 200 m. Titik tambahan bisa punya radius sendiri.</p>
                     </div>
                 </div>
+
+                <a x-show="SimsGeo.googleMapsUrl(lat, lng)" x-cloak :href="SimsGeo.googleMapsUrl(lat, lng)" target="_blank" rel="noopener noreferrer"
+                    class="inline-flex items-center gap-1.5 py-2 text-sm text-primary font-semibold"><span x-ignore><i data-lucide="external-link" class="w-4 h-4"></i></span> Cek pin utama di Google Maps</a>
 
                 <div class="rounded-xl border border-slate-200 dark:border-slate-700 p-4 space-y-3">
                     <div class="flex items-center justify-between gap-2 flex-wrap">
@@ -929,6 +933,8 @@
                             <div class="sm:col-span-2">
                                 <button type="button" @click="removePoint(idx)" class="w-full py-2.5 rounded-lg text-xs font-bold text-rose-600 border border-rose-200 hover:bg-rose-50">Hapus</button>
                             </div>
+                            <a x-show="SimsGeo.googleMapsUrl(p.lat, p.lng)" :href="SimsGeo.googleMapsUrl(p.lat, p.lng)" target="_blank" rel="noopener noreferrer"
+                                class="sm:col-span-12 py-1 text-sm text-primary font-semibold">Cek titik ini di Google Maps</a>
                         </div>
                     </template>
                 </div>
@@ -992,6 +998,12 @@
                         </span>
                     </label>
                 </div>
+                <label class="flex items-start gap-2 text-sm font-medium cursor-pointer">
+                    <input type="checkbox" name="qr_geo_v2" value="1" @checked(($settings['qr_geo_v2'] ?? '0') === '1') class="accent-[color:var(--cp)] w-4 h-4 mt-0.5 shrink-0">
+                    <span>Gunakan GPS Presensi Baru
+                        <span class="block text-xs font-normal text-slate-600 dark:text-slate-300 mt-0.5">Saat GPS wajib, cari posisi terbaru untuk absen dan izin pulang QR. Untuk kembali ke cara lama, hilangkan centang ini, simpan, lalu muat ulang halaman presensi. Biarkan GPS wajib tetap aktif.</span>
+                    </span>
+                </label>
                 <button type="submit" class="btn-primary px-5 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2"><span x-ignore><i data-lucide="save" class="w-4 h-4"></i></span> Simpan Lokasi</button>
             </form>
 

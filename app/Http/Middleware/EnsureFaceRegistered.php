@@ -20,7 +20,7 @@ class EnsureFaceRegistered
         'logout', 'auth.home',
         'ganti.password', 'ganti.password.post', 'ganti.username', 'ganti.pin', 'ganti.pin.post',
         'profile.style',
-        'absen.qr', 'absen.qr.mark',   // absen QR boleh tanpa wajib daftar wajah
+        'absen.qr', 'absen.qr.geoConfig', 'absen.qr.mark',   // absen QR boleh tanpa wajib daftar wajah
         'notifications.fcmToken.store', 'notifications.fcmToken.destroy',
         'fcm.token.store', 'fcm.token.destroy',   // alias legacy APK Android
     ];

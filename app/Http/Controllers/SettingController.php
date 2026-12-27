@@ -255,6 +255,7 @@ class SettingController extends Controller
             'sekolah_lng' => 'nullable|numeric|between:-180,180',
             'absen_radius' => 'required|integer|min:10|max:5000',
             'qr_absensi_mode' => 'nullable|in:harian,tetap',
+            'qr_geo_v2' => 'sometimes|boolean',
             'sekolah_geo_points' => 'nullable|string|max:8000',
             'absen_rush_bonus' => 'nullable|integer|min:0|max:500',
             'absen_rush_start' => ['nullable', 'regex:/^\d{2}:\d{2}(:\d{2})?$/'],
@@ -314,6 +315,11 @@ class SettingController extends Controller
         // Sekolah boleh matikan pelacakan GPS sepenuhnya (preferensi masing2 sekolah) — kalau
         // nonaktif, absen QR tak lagi meminta izin lokasi & server tak menolak berdasar jarak.
         Setting::set('qr_geo_wajib', $request->boolean('qr_geo_wajib') ? '1' : '0');
+
+        $gpsBaru = $request->boolean('qr_geo_v2') ? '1' : '0';
+        if (Setting::get('qr_geo_v2', '0') !== $gpsBaru) {
+            Setting::set('qr_geo_v2', $gpsBaru);
+        }
 
         $msg = 'Lokasi & QR absensi disimpan.';
         if ($skipped > 0) {

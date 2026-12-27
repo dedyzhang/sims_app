@@ -28,6 +28,11 @@ class Geofence
         return Setting::get('qr_geo_wajib', '1') == '1';
     }
 
+    public static function gpsBaru(): bool
+    {
+        return self::wajib() && Setting::get('qr_geo_v2', '0') === '1';
+    }
+
     /** Jarak dua koordinat (meter) — Haversine. */
     public static function distanceMeters(float $lat1, float $lng1, float $lat2, float $lng2): float
     {
@@ -193,6 +198,7 @@ class Geofence
         }
 
         $bonus = self::rushBonusMeters($now);
+        $nearest = self::gpsBaru();
         $best = null;
 
         foreach ($points as $point) {
@@ -212,7 +218,9 @@ class Geofence
 
             if ($best === null
                 || ($candidate['ok'] && !$best['ok'])
-                || ($candidate['ok'] === $best['ok'] && $candidate['_slack'] > $best['_slack'])
+                || ($candidate['ok'] === $best['ok'] && ($nearest
+                    ? $dist < $best['dist']
+                    : $candidate['_slack'] > $best['_slack']))
             ) {
                 $best = $candidate;
             }

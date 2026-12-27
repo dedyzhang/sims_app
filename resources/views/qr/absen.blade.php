@@ -19,8 +19,9 @@
     rushBonus:{{ (float) ($rushBonus ?? 0) }},
     aktif:{{ $aktif ? 'true':'false' }},
     isGuru:{{ ($isGuru ?? false) ? 'true':'false' }},
+    gpsBaru:{{ \App\Support\Geofence::gpsBaru() ? 'true':'false' }},
     geoWajib:{{ $geoWajib ? 'true':'false' }}
-})" x-init="init()">
+})">
 
     <div>
         <h1 class="page-title">Absen QR</h1>
@@ -84,6 +85,8 @@
                     <span x-show="accuracy!==null" class="text-xs text-slate-400">akurasi GPS ±<span x-text="Math.round(accuracy)"></span> m</span>
                 </div>
             </template>
+            <a x-show="lat!==null" x-cloak :href="SimsGeo.googleMapsUrl(lat, lng)" target="_blank" rel="noopener noreferrer"
+                class="inline-flex items-center gap-1.5 px-1 py-2 text-sm text-primary font-semibold"><span x-ignore><i data-lucide="external-link" class="w-4 h-4"></i></span> Buka posisi saya di Google Maps</a>
         </div>
         <template x-if="!geoWajib">
             <div class="card p-3 text-sm text-slate-500 dark:text-slate-400 flex items-center gap-2"><i data-lucide="map-pin-off" class="w-4 h-4 flex-shrink-0"></i> Pelacakan lokasi GPS dimatikan admin.</div>
@@ -124,6 +127,7 @@ function qrAbsen(cfg){
     return {
         schoolLat: cfg.lat ? parseFloat(cfg.lat) : null,
         schoolLng: cfg.lng ? parseFloat(cfg.lng) : null,
+        gpsBaru: cfg.gpsBaru === true,
         radius: cfg.radius, aktif: cfg.aktif, isGuru: cfg.isGuru || false, mode:'masuk',
         geoWajib: cfg.geoWajib !== false,
         points: Array.isArray(cfg.points) ? cfg.points : [],
@@ -145,7 +149,10 @@ function qrAbsen(cfg){
             return SimsGeo.withinRadius(this.distMeters, r, this.softTolerance, this.rushBonus);
         },
 
+        initialized:false,
         init(){
+            if(this.initialized) return;
+            this.initialized = true;
             if(!this.geoWajib){
                 this.$nextTick(()=> lucide.createIcons());
                 return;
@@ -209,7 +216,7 @@ function qrAbsen(cfg){
         applyFix(fix){
             this.lat = fix.lat; this.lng = fix.lng;
             this.accuracy = (typeof fix.accuracy === 'number' && isFinite(fix.accuracy)) ? fix.accuracy : null;
-            const match = SimsGeo.nearestMatch(this.lat, this.lng, this.zonePoints(), this.rushBonus);
+            const match = SimsGeo.nearestMatch(this.lat, this.lng, this.zonePoints(), this.rushBonus, this.gpsBaru);
             if(match){
                 this.distMeters = match.dist;
                 this.dist = Math.round(match.dist);
@@ -224,15 +231,24 @@ function qrAbsen(cfg){
             } else {
                 this.status = 'Anda berada di luar area sekolah.'+accTxt;
             }
+            if(this.gpsBaru) this.status = SimsGeo.accuracyHint(this.accuracy) + this.status;
             this.$nextTick(()=> this.renderMap());
         },
+        clearPosition(){
+            this.lat = this.lng = this.accuracy = null;
+            this.dist = this.distMeters = this.nearestLabel = this.nearestRadius = null;
+            if(this.map && this.uMarker) this.map.removeLayer(this.uMarker);
+            if(this.map && this.uAccuracy) this.map.removeLayer(this.uAccuracy);
+            this.uMarker = this.uAccuracy = null;
+        },
         async locate(){
-            if(this.locating || this.loading || this.scanning) return;
+            if(!this.geoWajib || this.locating || this.loading || this.scanning) return;
+            if(this.gpsBaru) this.clearPosition();
             this.locating = true;
             this.status = 'Sedang membaca lokasi Anda…';
             try {
                 await this.refreshGeoConfig(true);
-                const fix = await SimsGeo.getLocationOnce({ timeout: 12000 });
+                const fix = await SimsGeo.readAttendance(this.gpsBaru, 12000);
                 this.applyFix(fix);
             } catch(err){
                 // Invalidate stale fix so badge tidak tetap "siap absen" setelah gagal.
@@ -288,7 +304,7 @@ function qrAbsen(cfg){
             this.primeSpeech();
             if(this.loading || this.locating) return;
             if(this.geoWajib){
-                if(!this.lat){ this.locate(); showToast('Mengambil lokasi dulu, coba lagi sebentar','info'); return; }
+                if(this.lat == null){ this.locate(); showToast('Mengambil lokasi dulu, coba lagi sebentar','info'); return; }
                 if(!this.dalamArea){
                     showToast('Anda di luar area sekolah. Mendekat ke lokasi sekolah dulu.','error'); return;
                 }
@@ -311,8 +327,9 @@ function qrAbsen(cfg){
             this.status = this.geoWajib ? 'Membaca lokasi & memverifikasi QR…' : 'Memverifikasi QR…';
             try {
                 if(this.geoWajib){
+                    if(this.gpsBaru) this.clearPosition();
                     await this.refreshGeoConfig(true);
-                    const fix = await SimsGeo.getLocationOnce({ timeout: 12000 });
+                    const fix = await SimsGeo.readAttendance(this.gpsBaru, 12000);
                     this.applyFix(fix);
                     if(!this.dalamArea){
                         showToast('Anda di luar area sekolah (batas '+Math.round(this.effectiveBound)+' m).','error');
@@ -334,6 +351,7 @@ function qrAbsen(cfg){
                 this.renderMap();
                 if(d.ok){ showToast(d.message); this.speak(d.label, d.nama); } else showToast(d.message,'error');
             } catch(err){
+                if(this.gpsBaru && this.lat === null) this.status = err?.message || SimsGeo.pesanGagal(err);
                 showToast((err && err.message) || SimsGeo.pesanGagal(err),'error');
             }
             this.loading=false;
