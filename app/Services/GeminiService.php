@@ -8,6 +8,7 @@ use App\Exceptions\AiRateLimitedException;
 use App\Support\TeacherGenerationText;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -257,6 +258,7 @@ class GeminiService
 
         $timeout = (int) ($options['timeout'] ?? config('ai.long_timeout', 120));
         $lastQuotaError = null;
+        $modelFailures = [];
         $allModelsHitDailyQuota = true;
 
         foreach ($modelChain as $model) {
@@ -301,8 +303,12 @@ class GeminiService
                 continue;
             }
 
-            if ($response->status() >= 500) {
-                throw new AiProviderUnavailableException($this->normalizeError($response->status(), $response->json()));
+            // Model ini sibuk (5xx) atau sudah dicabut Google (404): coba model berikutnya.
+            if ($response->serverError() || $response->notFound()) {
+                $modelFailures[$response->status()] = $this->skipUnavailableModel($model, $response);
+                $allModelsHitDailyQuota = $allModelsHitDailyQuota && $response->notFound();
+
+                continue;
             }
 
             throw new RuntimeException($this->normalizeError($response->status(), $response->json()));
@@ -314,7 +320,7 @@ class GeminiService
             throw new AiProviderUnavailableException($this->freeTierQuotaMessage());
         }
 
-        throw new AiProviderUnavailableException($lastQuotaError ?? 'Gagal membaca teks dari PDF.');
+        throw $this->modelChainFailure($modelFailures, $lastQuotaError, 'Gagal membaca teks dari PDF.');
     }
 
     /**
@@ -377,6 +383,7 @@ class GeminiService
 
         $timeout = (int) ($options['timeout'] ?? config('ai.ocr.timeout', 60));
         $lastQuotaError = null;
+        $modelFailures = [];
         $allModelsHitDailyQuota = true;
 
         foreach ($modelChain as $model) {
@@ -421,8 +428,12 @@ class GeminiService
                 continue;
             }
 
-            if ($response->status() >= 500) {
-                throw new AiProviderUnavailableException($this->normalizeError($response->status(), $response->json()));
+            // Model ini sibuk (5xx) atau sudah dicabut Google (404): coba model berikutnya.
+            if ($response->serverError() || $response->notFound()) {
+                $modelFailures[$response->status()] = $this->skipUnavailableModel($model, $response);
+                $allModelsHitDailyQuota = $allModelsHitDailyQuota && $response->notFound();
+
+                continue;
             }
 
             throw new RuntimeException($this->normalizeError($response->status(), $response->json()));
@@ -434,7 +445,7 @@ class GeminiService
             throw new AiProviderUnavailableException($this->freeTierQuotaMessage());
         }
 
-        throw new AiProviderUnavailableException($lastQuotaError ?? 'Gagal membaca teks dari foto.');
+        throw $this->modelChainFailure($modelFailures, $lastQuotaError, 'Gagal membaca teks dari foto.');
     }
 
     /**
@@ -802,12 +813,25 @@ class GeminiService
         $this->ensureFreeTierQuotaIsOpen($modelChain, $apiKey);
 
         $lastQuotaError = null;
+        $modelFailures = [];
         $allModelsHitDailyQuota = true;
 
         // Kuota free tier Gemini dihitung PER MODEL PER HARI (mis. gemini-3.5-flash hanya
         // 20 request/hari). Bila model utama habis, pindah ke model cadangan yang punya
         // jatah sendiri — jauh lebih baik daripada melempar "kuota penuh" ke guru.
         foreach ($modelChain as $model) {
+            // `deadline` (detik Unix): batas total semua model, termasuk sambungan otomatis.
+            $timeout = (int) ($options['timeout'] ?? config('ai.timeout'));
+            if (! empty($options['deadline'])) {
+                $timeout = min($timeout, (int) $options['deadline'] - now()->getTimestamp());
+                if ($timeout < 5) {
+                    $modelFailures[504] = 'AI terlalu lama menjawab. Coba lagi beberapa menit.';
+                    $allModelsHitDailyQuota = false;
+
+                    break;
+                }
+            }
+
             $body = [
                 'systemInstruction' => ['parts' => [['text' => $system]]],
                 'contents' => $contents,
@@ -829,7 +853,7 @@ class GeminiService
             $this->extendExecutionTime($options);
 
             try {
-                $response = Http::timeout($options['timeout'] ?? config('ai.timeout'))
+                $response = Http::timeout($timeout)
                     // `when`: JANGAN ulangi permintaan yang ditolak (429/4xx) — tiap percobaan
                     // memotong kuota harian, jadi retry justru mempercepat kuota habis.
                     // Yang layak diulang hanya kegagalan transien: koneksi putus & error 5xx.
@@ -843,6 +867,16 @@ class GeminiService
                     ->acceptJson()
                     ->post(rtrim(config('ai.base_url'), '/')."/models/{$model}:generateContent", $body);
             } catch (\Throwable $e) {
+                // Model ini diam sampai batas waktu: coba model berikutnya. Koneksi putus tidak
+                // dialihkan, karena model lain di server yang sama pun tidak terjangkau.
+                if (! empty($options['switch_on_timeout']) && $this->isTimeout($e)) {
+                    Log::warning('Model Gemini terlalu lama menjawab, mencoba model berikutnya bila ada.', ['model' => $model]);
+                    $modelFailures[504] = 'AI terlalu lama menjawab. Coba lagi beberapa menit.';
+                    $allModelsHitDailyQuota = false;
+
+                    continue;
+                }
+
                 throw new AiProviderUnavailableException('Gagal menghubungi layanan AI. Coba lagi beberapa saat.');
             }
 
@@ -859,9 +893,12 @@ class GeminiService
                 continue;
             }
 
-            // Layanan sedang bermasalah (5xx) — layak dialihkan ke provider cadangan.
-            if ($response->status() >= 500) {
-                throw new AiProviderUnavailableException($this->normalizeError($response->status(), $response->json()));
+            // Model ini sibuk (5xx) atau sudah dicabut Google (404): coba model berikutnya.
+            if ($response->serverError() || $response->notFound()) {
+                $modelFailures[$response->status()] = $this->skipUnavailableModel($model, $response);
+                $allModelsHitDailyQuota = $allModelsHitDailyQuota && $response->notFound();
+
+                continue;
             }
 
             throw new RuntimeException($this->normalizeError($response->status(), $response->json()));
@@ -874,7 +911,7 @@ class GeminiService
             throw new AiDailyQuotaExhaustedException($this->freeTierQuotaMessage());
         }
 
-        throw new AiProviderUnavailableException($lastQuotaError ?? 'Terjadi kesalahan saat memproses permintaan AI.');
+        throw $this->modelChainFailure($modelFailures, $lastQuotaError, 'Terjadi kesalahan saat memproses permintaan AI.');
     }
 
     /**
@@ -1671,6 +1708,11 @@ class GeminiService
     }
 
     /** Layak diulang hanya bila gangguan sesaat (koneksi/5xx), bukan penolakan (4xx). */
+    private function isTimeout(\Throwable $e): bool
+    {
+        return $e instanceof ConnectionException && str_contains($e->getMessage(), 'cURL error 28');
+    }
+
     private function isTransient(\Throwable $e): bool
     {
         if ($e instanceof ConnectionException) {
@@ -2112,6 +2154,34 @@ class GeminiService
         return '';
     }
 
+    /** Catat model yang dilewati (tanpa key maupun isi permintaan) dan kembalikan pesannya. */
+    private function skipUnavailableModel(string $model, Response $response): string
+    {
+        Log::warning('Model Gemini dilewati, mencoba model berikutnya bila ada.', [
+            'model' => $model,
+            'http_status' => $response->status(),
+        ]);
+
+        return $this->normalizeError($response->status(), $response->json());
+    }
+
+    /**
+     * Kegagalan setelah seluruh rantai model dicoba. "Sibuk" didahulukan karena mencoba lagi
+     * masuk akal; bila semuanya dicabut (404), itu salah konfigurasi dan bukan alasan pindah provider.
+     *
+     * @param  array<int, string>  $modelFailures  pesan per status HTTP
+     */
+    private function modelChainFailure(array $modelFailures, ?string $quotaError, string $default): RuntimeException
+    {
+        $missing = $modelFailures[404] ?? null;
+        unset($modelFailures[404]);
+        $message = $modelFailures[503] ?? array_values($modelFailures)[0] ?? $quotaError;
+
+        return $message === null && $missing !== null
+            ? new RuntimeException($missing)
+            : new AiProviderUnavailableException($message ?? $default);
+    }
+
     /** Terjemahkan status HTTP Gemini jadi pesan Bahasa Indonesia yang aman. */
     private function normalizeError(int $status, ?array $json): string
     {
@@ -2129,6 +2199,8 @@ class GeminiService
             $status === 400 => 'Permintaan ke AI tidak valid.'.($detail ? " ({$detail})" : ''),
             $status === 401,
             $status === 403 => 'Konfigurasi AI bermasalah (kredensial ditolak).',
+            $status === 404 => 'Model AI yang dipakai sudah tidak tersedia lagi. Minta admin memperbarui pengaturan model AI.',
+            $status === 503 => 'Server Google sedang sibuk. Coba lagi beberapa menit.',
             $status >= 500 => 'Layanan AI sedang gangguan. Coba lagi nanti.',
             default => 'Terjadi kesalahan saat memproses permintaan AI.',
         };

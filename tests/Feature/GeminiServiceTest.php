@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Exceptions\AiProviderUnavailableException;
 use App\Services\GeminiService;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
@@ -649,5 +651,155 @@ class GeminiServiceTest extends TestCase
             return ($cfg['thinkingConfig']['thinkingLevel'] ?? null) === 'low'
                 && ($cfg['maxOutputTokens'] ?? null) === 8192;
         });
+    }
+
+    /** Server Google sibuk pada satu model (503): coba model cadangan, jangan langsung menyerah. */
+    public function test_model_sibuk_pindah_ke_model_cadangan(): void
+    {
+        config()->set('ai.model', 'gemini-3.5-flash');
+        config()->set('ai.fallback_models', ['gemini-3.1-flash-lite']);
+        Http::fake([
+            '*gemini-3.5-flash*' => Http::response($this->modelSibuk(), 503),
+            '*gemini-3.1-flash-lite*' => Http::response($this->jawabanSukses('Usulan cadangan')),
+        ]);
+
+        foreach (['server' => [], 'guru' => ['api_key' => 'kunci-guru', 'retries' => 1]] as $opsi) {
+            $hasil = app(GeminiService::class)->generate('Buat usulan', $opsi);
+            $this->assertSame('Usulan cadangan', $hasil['text']);
+            $this->assertSame('gemini-3.1-flash-lite', $hasil['model']);
+        }
+    }
+
+    /** Model yang sudah dicabut Google (404) dilewati, tidak menghentikan rantai. */
+    public function test_model_yang_sudah_tidak_tersedia_dilewati(): void
+    {
+        config()->set('ai.model', 'gemini-lama');
+        config()->set('ai.fallback_models', ['gemini-3.1-flash-lite']);
+        Http::fake([
+            '*gemini-lama*' => Http::response(['error' => ['message' => 'no longer available']], 404),
+            '*gemini-3.1-flash-lite*' => Http::response($this->jawabanSukses('Tetap jalan')),
+        ]);
+
+        $this->assertSame('Tetap jalan', app(GeminiService::class)->generate('Buat usulan', ['api_key' => 'kunci-guru'])['text']);
+    }
+
+    /** Semua sibuk, termasuk bila ada model cadangan yang sudah dicabut: pesannya tetap "sibuk". */
+    public function test_semua_model_sibuk_memberi_pesan_yang_jelas(): void
+    {
+        config()->set('ai.model', 'gemini-3.5-flash');
+        config()->set('ai.fallback_models', ['gemini-2.5-flash', 'gemini-lama']);
+        Http::fake([
+            '*gemini-lama*' => Http::response(['error' => ['message' => 'no longer available']], 404),
+            '*' => Http::response($this->modelSibuk(), 503),
+        ]);
+
+        $this->expectException(AiProviderUnavailableException::class);
+        $this->expectExceptionMessage('Server Google sedang sibuk. Coba lagi beberapa menit.');
+        app(GeminiService::class)->generate('Buat usulan', ['api_key' => 'kunci-guru', 'retries' => 1]);
+    }
+
+    /** Model yang diam sampai batas waktu dilewati, hanya bila pemanggil memintanya. */
+    public function test_model_yang_lambat_pindah_ke_model_cadangan(): void
+    {
+        config()->set('ai.model', 'gemini-3.5-flash');
+        config()->set('ai.fallback_models', ['gemini-3.1-flash-lite']);
+        Http::fake(fn ($request) => str_contains($request->url(), 'gemini-3.5-flash')
+            ? throw new ConnectionException('cURL error 28: Operation timed out after 60001 milliseconds')
+            : Http::response($this->jawabanSukses('Usulan cadangan')));
+        $opsi = ['api_key' => 'kunci-guru', 'retries' => 1];
+
+        $hasil = app(GeminiService::class)->generate('Buat usulan', $opsi + ['switch_on_timeout' => true]);
+        $this->assertSame(['Usulan cadangan', 'gemini-3.1-flash-lite'], [$hasil['text'], $hasil['model']]);
+
+        $this->expectExceptionMessage('Gagal menghubungi layanan AI.');
+        app(GeminiService::class)->generate('Buat usulan', $opsi);
+    }
+
+    public function test_semua_model_lambat_memberi_pesan_yang_jelas(): void
+    {
+        config()->set('ai.fallback_models', ['gemini-3.1-flash-lite']);
+        $dicoba = 0;
+        Http::fake(function () use (&$dicoba) {
+            $dicoba++;
+            throw new ConnectionException('cURL error 28: Operation timed out');
+        });
+
+        try {
+            app(GeminiService::class)->generate('Buat usulan', ['api_key' => 'kunci-guru', 'retries' => 1, 'switch_on_timeout' => true]);
+            $this->fail('Seharusnya gagal.');
+        } catch (AiProviderUnavailableException $e) {
+            $this->assertSame('AI terlalu lama menjawab. Coba lagi beberapa menit.', $e->getMessage());
+            $this->assertSame(2, $dicoba);
+        }
+    }
+
+    /** Internet putus: tidak ada gunanya mencoba model lain di server yang sama. */
+    public function test_koneksi_putus_tidak_mencoba_model_lain(): void
+    {
+        config()->set('ai.fallback_models', ['gemini-3.1-flash-lite']);
+        $dicoba = 0;
+        Http::fake(function () use (&$dicoba) {
+            $dicoba++;
+            throw new ConnectionException('cURL error 6: Could not resolve host');
+        });
+
+        try {
+            app(GeminiService::class)->generate('Buat usulan', ['api_key' => 'kunci-guru', 'retries' => 1, 'switch_on_timeout' => true]);
+            $this->fail('Seharusnya gagal.');
+        } catch (AiProviderUnavailableException) {
+            $this->assertSame(1, $dicoba);
+        }
+    }
+
+    /** Hanya model yang dicabut: salah konfigurasi, jadi tidak dialihkan diam-diam ke provider lain. */
+    public function test_semua_model_dicabut_dilaporkan_sebagai_salah_konfigurasi(): void
+    {
+        config()->set('ai.fallback_providers', ['openrouter']);
+        Http::fake(['https://generativelanguage.googleapis.com/*' => Http::response(['error' => ['message' => 'not found']], 404)]);
+
+        try {
+            app(GeminiService::class)->generate('Buat usulan');
+            $this->fail('Seharusnya gagal.');
+        } catch (RuntimeException $e) {
+            $this->assertNotInstanceOf(AiProviderUnavailableException::class, $e);
+            $this->assertStringContainsString('tidak tersedia lagi', $e->getMessage());
+            Http::assertNotSent(fn ($request) => str_contains($request->url(), 'openrouter.ai'));
+        }
+    }
+
+    /** Model dicabut tidak boleh menghalangi pindah ke kunci sekolah saat kuota kunci guru habis. */
+    public function test_model_dicabut_tidak_menghalangi_kunci_sekolah(): void
+    {
+        config()->set('ai.model', 'gemini-3.5-flash');
+        config()->set('ai.fallback_models', ['gemini-lama']);
+        Http::fake(fn ($request) => match (true) {
+            str_contains($request->url(), 'gemini-lama') => Http::response(['error' => ['message' => 'no longer available']], 404),
+            str_contains($request->url(), 'kunci-guru') => Http::response($this->kuotaHarianHabis(), 429),
+            default => Http::response($this->jawabanSukses('Kunci sekolah')),
+        });
+
+        $hasil = app(GeminiService::class)->generate('Buat usulan', ['api_key' => 'kunci-guru']);
+        $this->assertSame('Kunci sekolah', $hasil['text']);
+        $this->assertTrue($hasil['used_school_key']);
+    }
+
+    /** Baca foto dan PDF memakai rantai model yang sama. */
+    public function test_baca_foto_dan_pdf_ikut_pindah_model_saat_sibuk(): void
+    {
+        config()->set('ai.model', 'gemini-3.5-flash');
+        config()->set('ai.fallback_models', ['gemini-3.1-flash-lite']);
+        Http::fake([
+            '*gemini-3.5-flash*' => Http::response($this->modelSibuk(), 503),
+            '*gemini-3.1-flash-lite*' => Http::response($this->jawabanSukses('Isi halaman')),
+        ]);
+        $ai = app(GeminiService::class);
+
+        $this->assertSame('Isi halaman', $ai->visionText([['binary' => 'x', 'mime' => 'image/png']])['text']);
+        $this->assertSame('Isi halaman', $ai->documentText([['binary' => '%PDF-1.4', 'mime' => 'application/pdf']])['text']);
+    }
+
+    private function modelSibuk(): array
+    {
+        return ['error' => ['code' => 503, 'status' => 'UNAVAILABLE', 'message' => 'This model is currently experiencing high demand.']];
     }
 }

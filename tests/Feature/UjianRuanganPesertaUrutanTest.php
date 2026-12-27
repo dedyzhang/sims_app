@@ -18,8 +18,8 @@ class UjianRuanganPesertaUrutanTest extends TestCase
 
     public function test_peserta_ruangan_diurutkan_per_kelas_dan_abjad_nama(): void
     {
-        $guru = User::create(['username' => 'guru_paket', 'password' => Hash::make('rahasia123'), 'access' => 'guru']);
-        $paket = UjianPaket::create(['created_by' => $guru->uuid, 'nama' => 'PAS Gasal']);
+        $admin = User::create(['username' => 'admin_paket', 'password' => Hash::make('rahasia123'), 'access' => 'admin']);
+        $paket = UjianPaket::create(['created_by' => $admin->uuid, 'nama' => 'PAS Gasal']);
         $ruangan = UjianRuangan::create(['id_ujian_paket' => $paket->uuid, 'nama' => 'Ruang 1']);
 
         $kelas8A = Kelas::create(['tingkat' => 8, 'kelas' => 'A']);
@@ -37,7 +37,7 @@ class UjianRuanganPesertaUrutanTest extends TestCase
         $ruangan->peserta()->create(['id_siswa' => $s3->uuid]);
         $ruangan->peserta()->create(['id_siswa' => $s4->uuid]);
 
-        $res = $this->actingAs($guru)->get(route('ujian.paket.ruangan.show', [$paket, $ruangan]));
+        $res = $this->actingAs($admin)->get(route('ujian.paket.ruangan.show', [$paket, $ruangan]));
         $res->assertOk();
 
         // Urutan yang diharapkan:

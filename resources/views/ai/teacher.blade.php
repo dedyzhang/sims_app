@@ -2,6 +2,7 @@
 @section('title', 'Asisten Guru')
 
 @section('content')
+@php $faseAwalCp = collect($standardCps ?? [])->flatten(1)->first()['fase'] ?? 'D/VII-IX'; @endphp
 <style>
     /*
      * Generator Soal | Hasil | History.
@@ -2192,9 +2193,9 @@
                     <div class="flex items-center justify-between gap-2 mb-1">
                         <label class="form-label m-0">Mata Pelajaran <span class="text-rose-500">*</span></label>
                         <button type="button" @click="loadStandardCpForSelectedMapel(true)"
-                                x-show="tpatp.mapel"
+                                x-show="findStandardCp(tpatp.mapel)"
                                 class="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline">
-                            <i data-lucide="sparkles" class="w-3 h-3"></i> Muat CP Kemendikbud
+                            <i data-lucide="sparkles" class="w-3 h-3"></i> Muat CP resmi
                         </button>
                     </div>
                     <select x-model="tpatp.mapel" @change="onTpAtpMapelChange()" class="form-input">
@@ -2207,13 +2208,33 @@
                     <div x-show="tpatp.mapel === '__custom__' || (!pelajarans.some(p => p.nama === tpatp.mapel) && tpatp.mapel)" class="mt-2">
                         <input type="text" x-model="tpatp.custom_mapel" @input="tpatp.mapel = tpatp.custom_mapel" @change="onTpAtpMapelChange()" placeholder="Ketik nama mata pelajaran…" class="form-input">
                     </div>
+                    <template x-if="standardMapel(tpatp.mapel)?.pilihan">
+                        <div class="mt-2" role="group" :aria-label="standardMapel(tpatp.mapel).label">
+                            <p class="text-[11px] text-slate-500 dark:text-slate-400 mb-1" x-text="'Pilih ' + standardMapel(tpatp.mapel).label.toLowerCase() + ' supaya CP resminya terisi:'"></p>
+                            <div class="flex flex-wrap gap-1.5">
+                                <template x-for="(v, k) in standardMapel(tpatp.mapel).pilihan" :key="k">
+                                    <button type="button" @click="pilihCp(k)" :aria-pressed="cpTerpilih() === k" x-text="v.nama"
+                                            class="px-2.5 py-1 rounded-lg text-[11px] font-medium border transition"
+                                            :class="cpTerpilih() === k ? 'border-primary bg-primary/10 text-primary font-bold' : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:border-primary'"></button>
+                                </template>
+                            </div>
+                        </div>
+                    </template>
+                    <p x-show="tpatp.mapel && tpatp.mapel !== '__custom__' && !standardMapel(tpatp.mapel)" x-cloak class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Mapel ini tidak ada di daftar CP resmi. Isi sendiri elemen dan CP-nya.</p>
                 </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                         <label class="form-label">Fase / Jenjang Kelas</label>
-                        <input type="text" x-model="tpatp.fase_kelas" placeholder="D/VII-IX" class="form-input">
-                        <p class="text-[10px] text-slate-400 mt-0.5">Default SMP: Fase D (Kelas 7 - 9).</p>
+                        <input type="text" :value="tpatp.fase_kelas" @change="gantiFase($event.target.value)" :placeholder="faseAwal()" class="form-input">
+                        <div x-show="Object.keys(standardCps).length > 1" x-cloak class="flex flex-wrap gap-1.5 mt-1.5" role="group" aria-label="Pilih fase">
+                            <template x-for="f in Object.keys(standardCps)" :key="f">
+                                <button type="button" @click="gantiFase(faseAwal(f))" :aria-pressed="faseCp() === f" x-text="'Fase ' + f"
+                                        class="px-2.5 py-1 rounded-lg text-[11px] font-medium border transition"
+                                        :class="faseCp() === f ? 'border-primary bg-primary/10 text-primary font-bold' : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300'"></button>
+                            </template>
+                        </div>
+                        <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">CP resmi mengikuti fase ini.</p>
                     </div>
                     <div>
                         <label class="form-label">Tahun Pelajaran</label>
@@ -2248,13 +2269,13 @@
                     <div class="flex items-center justify-between gap-2 mb-1">
                         <label class="form-label m-0">Capaian Pembelajaran (CP) <span class="text-rose-500">*</span></label>
                         <button type="button" @click="loadStandardCpForSelectedMapel(true)"
-                                x-show="tpatp.mapel"
+                                x-show="findStandardCp(tpatp.mapel)"
                                 class="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline">
                             <i data-lucide="rotate-ccw" class="w-3 h-3"></i> Reset ke CP Resmi
                         </button>
                     </div>
                     <textarea x-model="tpatp.cp" rows="5" class="form-input text-xs leading-relaxed"
-                              placeholder="Tempel atau ketik Capaian Pembelajaran (CP) Fase D di sini… (atau klik 'Muat CP Kemendikbud' di atas)"></textarea>
+                              placeholder="Tempel atau ketik Capaian Pembelajaran (CP) di sini… (atau klik 'Muat CP resmi' di atas)"></textarea>
                     <p class="text-[11px] text-slate-400 mt-1">
                         TP dan ATP akan diturunkan secara runtut &amp; operasional langsung dari CP ini (setiap lingkup materi terdiri dari minimal 2 dan maksimal 4 butir TP).
                     </p>
@@ -3524,7 +3545,7 @@
                 { key: 'audio', label: 'Media Suara', icon: 'audio-lines' },
             ],
             pelajarans: @json($pelajarans ?? []),
-            standardCps: @json($standardCps ?? []),
+            standardCps: @json((object) ($standardCps ?? [])),
             tpatpDocuments: @js($tpatpDocuments ?? []),
             historyOpenSeq: 0,
             historyDetailPending: {},
@@ -3569,7 +3590,8 @@
                 mode: 'both',
                 mapel: '',
                 custom_mapel: '',
-                fase_kelas: 'D/VII-IX',
+                cp_pilihan: '',
+                fase_kelas: @js($faseAwalCp),
                 tahun: '2026-2027',
                 elemen: '',
                 cp: '',
@@ -4918,7 +4940,7 @@
                 } else if (tool === 'tpatp') {
                     form.append('mode', this.tpatp.mode || 'both');
                     form.append('mapel', this.tpatp.mapel || '');
-                    form.append('fase_kelas', this.tpatp.fase_kelas || 'D/VII-IX');
+                    form.append('fase_kelas', this.tpatp.fase_kelas || this.faseAwal());
                     form.append('tahun', this.tpatp.tahun || '');
                     form.append('elemen', this.tpatp.elemen || '');
                     form.append('cp', this.tpatp.cp || '');
@@ -5160,7 +5182,7 @@
                 } else if (tool === 'tpatp') {
                     form.append('mode', this.tpatp.mode || 'both');
                     form.append('mapel', this.tpatp.mapel || '');
-                    form.append('fase_kelas', this.tpatp.fase_kelas || 'D/VII-IX');
+                    form.append('fase_kelas', this.tpatp.fase_kelas || this.faseAwal());
                     form.append('tahun', this.tpatp.tahun || '');
                     form.append('elemen', this.tpatp.elemen || '');
                     form.append('cp', this.tpatp.cp || '');
@@ -5498,85 +5520,43 @@
             canSubmitTpAtp() {
                 return (this.tpatp.mapel || '').trim() !== '' && (this.tpatp.cp || '').trim() !== '';
             },
+            // Pola pencocokan datang dari App\Support\StandardCurriculumCp, sama dengan yang dipakai server.
+            standardMapel(mapelName) {
+                const raw = String(mapelName || '').trim();
+                if (!raw || raw === '__custom__') return null;
+                return Object.values(this.standardCps[this.faseCp()] || {}).find(m => new RegExp(m.pola, 'i').test(raw)) || null;
+            },
+            faseAwal(f) {
+                const fase = f || Object.keys(this.standardCps)[0];
+                return Object.values(this.standardCps[fase] || {})[0]?.fase || '';
+            },
+            // Huruf fase dari isian "D/VII-IX" atau "Fase D".
+            faseCp() {
+                const cocok = String(this.tpatp.fase_kelas || '').match(/^\s*(?:fase\s*)?([A-F])\b/i);
+                return cocok ? cocok[1].toUpperCase() : Object.keys(this.standardCps)[0];
+            },
+            // CP ikut berganti, kecuali sudah diubah guru.
+            gantiFase(teks) {
+                const lama = this.findStandardCp(this.tpatp.mapel)?.cp_utama || '';
+                const asli = !this.tpatp.cp || this.tpatp.cp === lama;
+                const fase = this.faseCp();
+                this.tpatp.fase_kelas = teks;
+                if (asli && this.faseCp() !== fase) this.loadStandardCpForSelectedMapel(true);
+            },
+            // Cabang seni / prakarya / agama yang sudah disebut di nama mapel atau dipilih guru.
+            cpTerpilih() {
+                const opsi = this.standardMapel(this.tpatp.mapel)?.pilihan;
+                if (!opsi) return '';
+                const cocok = Object.keys(opsi).filter(k => new RegExp(opsi[k].pola, 'i').test(this.tpatp.mapel));
+                return opsi[this.tpatp.cp_pilihan] ? this.tpatp.cp_pilihan : (cocok.length === 1 ? cocok[0] : '');
+            },
+            pilihCp(k) {
+                this.tpatp.cp_pilihan = k;
+                this.loadStandardCpForSelectedMapel(true);
+            },
             findStandardCp(mapelName) {
-                if (!mapelName || mapelName === '__custom__') return null;
-                const raw = String(mapelName).trim();
-                if (!raw) return null;
-                const q = raw.toLowerCase();
-                const cps = this.standardCps || {};
-
-                // 1. Cocokkan key langsung (misal 'mtk', 'ips', 'ipa', dsb)
-                if (cps[q]) return cps[q];
-
-                // 2. Cocokkan kode persis (misal 'MTK', 'IPA', 'BDM')
-                for (const key in cps) {
-                    const item = cps[key];
-                    if (item && item.kode && item.kode.toLowerCase() === q) {
-                        return item;
-                    }
-                }
-
-                // 3. Cocokkan nama persis atau saling mengandung (substring)
-                for (const key in cps) {
-                    const item = cps[key];
-                    if (!item || !item.nama) continue;
-                    const nama = item.nama.toLowerCase();
-                    if (nama === q || q.includes(nama) || nama.includes(q)) {
-                        return item;
-                    }
-                }
-
-                // 4. Heuristik kata kunci (disinkronkan dengan StandardCurriculumCp::find di backend)
-                const keywords = [
-                    { kw: 'mate', key: 'mtk' },
-                    { kw: 'mtk', key: 'mtk' },
-                    { kw: 'sosial', key: 'ips' },
-                    { kw: 'ips', key: 'ips' },
-                    { kw: 'alam', key: 'ipa' },
-                    { kw: 'ipa', key: 'ipa' },
-                    { kw: 'sains', key: 'ipa' },
-                    { kw: 'indo', key: 'bin' },
-                    { kw: 'ingg', key: 'ing' },
-                    { kw: 'panca', key: 'pp' },
-                    { kw: 'ppkn', key: 'pp' },
-                    { kw: 'pkn', key: 'pp' },
-                    { kw: 'kewarganegaraan', key: 'pp' },
-                    { kw: 'infor', key: 'inf' },
-                    { kw: 'komputer', key: 'inf' },
-                    { kw: 'tik', key: 'inf' },
-                    { kw: 'seni', key: 'sb' },
-                    { kw: 'musik', key: 'sb' },
-                    { kw: 'rupa', key: 'sb' },
-                    { kw: 'tari', key: 'sb' },
-                    { kw: 'teater', key: 'sb' },
-                    { kw: 'jasmani', key: 'pjok' },
-                    { kw: 'olahraga', key: 'pjok' },
-                    { kw: 'pjok', key: 'pjok' },
-                    { kw: 'penjas', key: 'pjok' },
-                    { kw: 'agama', key: 'agm' },
-                    { kw: 'islam', key: 'agm' },
-                    { kw: 'kristen', key: 'agm' },
-                    { kw: 'katolik', key: 'agm' },
-                    { kw: 'hindu', key: 'agm' },
-                    { kw: 'buddha', key: 'agm' },
-                    { kw: 'budi pekerti', key: 'agm' },
-                    { kw: 'melayu', key: 'bdm' },
-                    { kw: 'bmr', key: 'bdm' },
-                    { kw: 'mandarin', key: 'mdr' },
-                    { kw: 'tionghoa', key: 'mdr' },
-                    { kw: 'koding', key: 'kka' },
-                    { kw: 'coding', key: 'kka' },
-                    { kw: 'ai', key: 'kka' },
-                    { kw: 'prakarya', key: 'pra' },
-                ];
-
-                for (const entry of keywords) {
-                    if (q.includes(entry.kw) && cps[entry.key]) {
-                        return cps[entry.key];
-                    }
-                }
-
-                return null;
+                const m = this.standardMapel(mapelName);
+                return m && m.pilihan ? (m.pilihan[this.cpTerpilih()] || null) : m;
             },
             currentStandardCpElemenList() {
                 const found = this.findStandardCp(this.tpatp.mapel);
@@ -5591,6 +5571,7 @@
             },
             onTpAtpMapelChange() {
                 const mapelName = this.tpatp.mapel;
+                this.tpatp.cp_pilihan = '';
                 if (!mapelName) {
                     this.tpatp.elemen = '';
                     this.tpatp.cp = '';
@@ -6480,6 +6461,7 @@
                 if (item.type === 'tpatp' && item.metadata) {
                     this.tpatp.fase_kelas = item.metadata.fase_kelas || '';
                     if (item.metadata.mode) this.tpatp.mode = item.metadata.mode;
+                    this.tpatp.cp_pilihan = '';
                     if (item.metadata.mapel) this.tpatp.mapel = item.metadata.mapel;
                     if (item.metadata.tahun) this.tpatp.tahun = item.metadata.tahun;
                     if (item.metadata.elemen) this.tpatp.elemen = item.metadata.elemen;

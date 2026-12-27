@@ -5,17 +5,28 @@ namespace App\Http\Controllers;
 use App\Http\Controllers\Concerns\InteractsWithAi;
 use App\Models\AiTeacherHistory;
 use App\Models\Pelajaran;
+use App\Models\PerangkatOnline;
 use App\Models\RpmDigital;
 use App\Services\GeminiService;
 use App\Support\DocumentText;
+use App\Support\GiliranAi;
 use App\Support\LearningDocument;
 use App\Support\LearningDocxBuilder;
+use App\Support\MingguEfektif;
+use App\Support\ModulAktif;
+use App\Support\PerangkatDocx;
+use App\Support\PerangkatHitung;
+use App\Support\PerangkatPdf;
+use App\Support\RpmCetak;
+use App\Support\RpmSusun;
 use App\Support\SchoolLetterhead;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
 use RuntimeException;
@@ -35,60 +46,43 @@ class RpmDigitalController extends Controller
     ) {}
 
     /**
-     * Tampilkan daftar dokumen RPM Digital tersimpan.
+     * Daftar RPM: per materi dari Perangkat Ajar milik guru ini, lalu RPM lainnya.
      */
     public function index(Request $request): View
     {
         $this->authorize('viewAny', RpmDigital::class);
 
         $user = $request->user();
-        $isManager = $user->isAdmin() || in_array($user->access, ['kepala', 'kurikulum'], true);
+        // Halaman ini hanya berisi RPM milik sendiri, untuk semua peran (keputusan FL).
+        $punya = $user->guru ? PerangkatOnline::with(['pelajaran', 'materi'])->where('id_guru', $user->guru->uuid)->orderByDesc('tahun')->orderBy('tingkat')->get() : collect();
+        $tahun = MingguEfektif::tahunAktif();
+        $pilih = $punya->firstWhere('uuid', $request->input('perangkat')) ?? $punya->firstWhere('tahun', $tahun) ?? $punya->first();
 
-        $query = RpmDigital::with('user');
+        $pilih?->materi->load('tp');
 
-        // Jika bukan manajer / kepala / kurikulum, hanya tampilkan dokumen miliknya sendiri
-        if (! $isManager || $request->input('scope') === 'mine') {
-            $query->where('user_uuid', $user->uuid);
-        }
-
-        if ($search = $request->input('search')) {
-            $query->search($search);
-        }
-
-        if ($mapel = $request->input('mapel')) {
-            $query->where('mapel', $mapel);
-        }
-
-        if ($kelas = $request->input('kelas')) {
-            $query->where('kelas', $kelas);
-        }
-
-        if ($sourceType = $request->input('source_type')) {
-            $query->where('source_type', $sourceType);
-        }
-
-        $rpms = $query->latest()->paginate(12)->withQueryString();
-
-        // Statistik ringkas
-        $totalCount = RpmDigital::count();
-        $myCount = RpmDigital::where('user_uuid', $user->uuid)->count();
-        $aiCount = RpmDigital::where('source_type', 'ai_direct')->count();
-        $pdfCount = RpmDigital::where('source_type', 'pdf_upload')->count();
-        $historyCount = RpmDigital::where('source_type', 'asisten_guru')->count();
-
-        $mapelOptions = RpmDigital::distinct()->pluck('mapel')->filter()->values();
+        $dasar = RpmDigital::where('user_uuid', $user->uuid)
+            // Yang sudah tampil di daftar per materi tidak ditulis dua kali.
+            ->where(fn ($q) => $q->whereNull('id_materi')->orWhereNotIn('id_materi', $punya->flatMap->materi->pluck('uuid')));
+        $saringan = (clone $dasar)->distinct()->toBase()->get(['mapel', 'kelas', 'source_type']);
+        $rpms = (clone $dasar)
+            ->select(['uuid', 'user_uuid', 'title', 'mapel', 'kelas', 'semester', 'alokasi_waktu', 'source_type', 'created_at'])
+            ->search($request->input('search'))
+            ->when($request->input('mapel'), fn ($q, $v) => $q->where('mapel', $v))
+            ->when($request->input('kelas'), fn ($q, $v) => $q->where('kelas', $v))
+            ->when($request->input('source_type'), fn ($q, $v) => $q->where('source_type', $v))
+            ->latest()->paginate(15)->withQueryString();
 
         return view('rpm.index', [
             'rpms' => $rpms,
-            'isManager' => $isManager,
-            'stats' => [
-                'total' => $totalCount,
-                'mine' => $myCount,
-                'ai' => $aiCount,
-                'pdf' => $pdfCount,
-                'history' => $historyCount,
-            ],
-            'mapelOptions' => $mapelOptions,
+            'punya' => $punya,
+            'p' => $pilih,
+            'kode' => $pilih ? (new PerangkatHitung($pilih))->kode() : [],
+            'ada' => $pilih ? RpmSusun::perMateri($pilih) : collect(),
+            'mapelOptions' => $saringan->pluck('mapel')->filter()->unique()->sort()->values(),
+            'kelasOptions' => $saringan->pluck('kelas')->filter()->unique()->sort(SORT_NATURAL)->values(),
+            'sumberOptions' => $saringan->pluck('source_type')->unique()->values()->map(fn ($x) => ['id' => $x, 'nama' => (new RpmDigital(['source_type' => $x]))->sourceTypeLabel()]),
+            'ai' => ModulAktif::aktif('asisten_guru'),
+            'punyaKunciAi' => $user->hasGeminiApiKey(),
         ]);
     }
 
@@ -140,6 +134,10 @@ class RpmDigitalController extends Controller
         $user = $request->user();
         $action = 'rpm_digital_generate';
 
+        $giliran = GiliranAi::ambil($user->uuid);
+        if ($giliran instanceof JsonResponse) {
+            return $giliran;
+        }
         if ($limited = $this->aiRateLimited($action, $user->uuid)) {
             return $limited;
         }
@@ -173,7 +171,10 @@ class RpmDigitalController extends Controller
                 'max_output_tokens' => 4096,
                 'api_key' => $user->plainGeminiApiKey(),
                 'thinking_level' => 'low',
-                'timeout' => 90,
+                'timeout' => (int) config('ai.switch_timeout', 60),
+                'switch_on_timeout' => true,
+                'deadline' => GiliranAi::tenggat(),
+                'retries' => 1,
             ]);
         } catch (RuntimeException $e) {
             $this->logAiUsage($user->uuid, $action, config('ai.model'), 0, 0, 'error');
@@ -229,6 +230,10 @@ class RpmDigitalController extends Controller
         $user = $request->user();
         $action = 'rpm_digital_generate_pdf';
 
+        $giliran = GiliranAi::ambil($user->uuid);
+        if ($giliran instanceof JsonResponse) {
+            return $giliran;
+        }
         if ($limited = $this->aiRateLimited($action, $user->uuid)) {
             return $limited;
         }
@@ -295,7 +300,10 @@ class RpmDigitalController extends Controller
                     'max_output_tokens' => 4096,
                     'api_key' => $user->plainGeminiApiKey(),
                     'thinking_level' => 'low',
-                    'timeout' => 90,
+                    'timeout' => (int) config('ai.switch_timeout', 60),
+                    'switch_on_timeout' => true,
+                    'deadline' => GiliranAi::tenggat(),
+                    'retries' => 1,
                 ]);
             } catch (RuntimeException $e) {
                 $this->logAiUsage($user->uuid, $action, config('ai.model'), 0, 0, 'error');
@@ -411,6 +419,9 @@ class RpmDigitalController extends Controller
     public function show(RpmDigital $rpm): View
     {
         $this->authorize('view', $rpm);
+        if ($rpm->susunan) {
+            return app(RpmPerangkatController::class)->halaman(request(), $rpm);
+        }
 
         $doc = $rpm->parsedDocument();
         $identity = $rpm->extractIdentity();
@@ -458,9 +469,12 @@ class RpmDigitalController extends Controller
     /**
      * Halaman edit RPM Digital.
      */
-    public function edit(RpmDigital $rpm): View
+    public function edit(RpmDigital $rpm): View|RedirectResponse
     {
         $this->authorize('update', $rpm);
+        if ($rpm->susunan) {
+            return redirect()->route('rpm.show', $rpm); // isiannya diubah langsung di halamannya
+        }
 
         $pelajarans = Pelajaran::orderBy('urutan')->get(['uuid', 'nama', 'kode']);
         $doc = $rpm->parsedDocument();
@@ -478,6 +492,7 @@ class RpmDigitalController extends Controller
     public function update(Request $request, RpmDigital $rpm): RedirectResponse
     {
         $this->authorize('update', $rpm);
+        abort_if((bool) $rpm->susunan, 404); // lewat RpmPerangkatController
 
         $data = $request->validate([
             'title' => ['required', 'string', 'max:255'],
@@ -515,6 +530,7 @@ class RpmDigitalController extends Controller
         DB::transaction(function () use ($rpm) {
             $rpm->delete();
         });
+        Storage::disk('local')->deleteDirectory(RpmSusun::folderBerkas($rpm->uuid));
 
         return redirect()->route('rpm.index')
             ->with('success', 'Dokumen RPM Digital berhasil dihapus.');
@@ -526,6 +542,9 @@ class RpmDigitalController extends Controller
     public function exportPdf(RpmDigital $rpm)
     {
         $this->authorize('view', $rpm);
+        if ($rpm->susunan) {
+            return $this->unduhSusunan($rpm, 'pdf');
+        }
 
         $doc = $rpm->parsedDocument();
         $title = $rpm->title;
@@ -549,6 +568,9 @@ class RpmDigitalController extends Controller
     public function exportWord(RpmDigital $rpm)
     {
         $this->authorize('view', $rpm);
+        if ($rpm->susunan) {
+            return $this->unduhSusunan($rpm, 'docx');
+        }
 
         $doc = $rpm->parsedDocument();
         $title = $rpm->title;
@@ -574,6 +596,23 @@ class RpmDigitalController extends Controller
         );
     }
 
+    private function unduhSusunan(RpmDigital $rpm, string $format): Response|RedirectResponse
+    {
+        try {
+            $lembar = RpmCetak::lembar($rpm);
+        } catch (RuntimeException $e) {
+            return redirect()->route('rpm.show', $rpm)->with('error', $e->getMessage());
+        }
+        if ($format === 'pdf' && PerangkatPdf::adaHurufKhusus($lembar)) {
+            return redirect()->route('rpm.show', $rpm)->with('error', 'PDF belum bisa memuat huruf Mandarin, Arab, atau huruf khusus lain. Pilih Word, lalu simpan sebagai PDF dari Word.');
+        }
+
+        return response($format === 'pdf' ? PerangkatPdf::buat($lembar) : PerangkatDocx::buat($lembar), 200, $this->attachmentHeaders(
+            trim((string) preg_replace('/[^A-Za-z0-9 ()\-]+/', ' ', Str::ascii($rpm->title))).'.'.$format,
+            $format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        ));
+    }
+
     /**
      * Fallback penyusunan file Word sederhana bila dokumen tidak berformat tabel formal.
      */
@@ -595,7 +634,7 @@ class RpmDigitalController extends Controller
 
         $body = "<w:p><w:pPr><w:jc w:val=\"center\"/><w:spacing w:after=\"200\"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val=\"32\"/></w:rPr><w:t>{$escapedTitle}</w:t></w:r></w:p>{$paragraphs}";
 
-        return \App\Support\LearningDocxBuilder::writeDocxPackage($path, \App\Support\LearningDocxBuilder::documentXmlFor($body));
+        return LearningDocxBuilder::writeDocxPackage($path, LearningDocxBuilder::documentXmlFor($body));
     }
 
     /**

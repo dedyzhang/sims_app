@@ -21,6 +21,7 @@ class UjianRuanganTest extends TestCase
 {
     use RefreshDatabase;
 
+    private User $admin;
     private User $guruA;
     private User $guruB;
     private UjianPaket $paket;
@@ -32,6 +33,7 @@ class UjianRuanganTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->admin = User::create(['username' => 'admin_ruangan', 'password' => Hash::make('rahasia123'), 'access' => 'admin']);
         $this->guruA = User::create(['username' => 'guru_ruangan_a', 'password' => Hash::make('rahasia123'), 'access' => 'guru']);
         Guru::create(['id_login' => $this->guruA->uuid, 'nama' => 'Guru Ruangan A', 'nik' => '3333333333', 'jk' => 'L', 'face_descriptor' => [0.1, 0.2]]);
 
@@ -51,9 +53,9 @@ class UjianRuanganTest extends TestCase
         $this->siswa2 = Siswa::create(['id_login' => $siswa2User->uuid, 'id_kelas' => $this->kelas8a->uuid, 'nama' => 'Siswa Ruangan 2', 'nis' => '8101', 'jk' => 'L', 'face_descriptor' => [0.1, 0.2]]);
     }
 
-    public function test_pembuat_paket_bisa_membuat_ruangan(): void
+    public function test_admin_bisa_membuat_ruangan(): void
     {
-        $res = $this->actingAs($this->guruA)->post(route('ujian.paket.ruangan.store', $this->paket), [
+        $res = $this->actingAs($this->admin)->post(route('ujian.paket.ruangan.store', $this->paket), [
             'nama' => 'Ruang 1', 'kapasitas' => 20,
         ]);
         $res->assertRedirect();
@@ -71,7 +73,7 @@ class UjianRuanganTest extends TestCase
     {
         $ruangan = UjianRuangan::create(['id_ujian_paket' => $this->paket->uuid, 'nama' => 'Ruang 1']);
 
-        $this->actingAs($this->guruA)->post(route('ujian.paket.ruangan.peserta', [$this->paket, $ruangan]), [
+        $this->actingAs($this->admin)->post(route('ujian.paket.ruangan.peserta', [$this->paket, $ruangan]), [
             'id_siswa' => [$this->siswa1->uuid, $this->siswa2->uuid],
         ])->assertRedirect();
 
@@ -83,7 +85,7 @@ class UjianRuanganTest extends TestCase
         );
 
         $peserta1 = $ruangan->peserta->firstWhere('id_siswa', $this->siswa1->uuid);
-        $this->actingAs($this->guruA)
+        $this->actingAs($this->admin)
             ->delete(route('ujian.paket.ruangan.peserta.destroy', [$this->paket, $ruangan, $peserta1]))
             ->assertRedirect();
         $this->assertCount(1, $ruangan->fresh()->peserta);
@@ -93,8 +95,8 @@ class UjianRuanganTest extends TestCase
     {
         $ruangan = UjianRuangan::create(['id_ujian_paket' => $this->paket->uuid, 'nama' => 'Ruang 1']);
 
-        $this->actingAs($this->guruA)->post(route('ujian.paket.ruangan.peserta', [$this->paket, $ruangan]), ['id_siswa' => [$this->siswa1->uuid]]);
-        $this->actingAs($this->guruA)->post(route('ujian.paket.ruangan.peserta', [$this->paket, $ruangan]), ['id_siswa' => [$this->siswa1->uuid]]);
+        $this->actingAs($this->admin)->post(route('ujian.paket.ruangan.peserta', [$this->paket, $ruangan]), ['id_siswa' => [$this->siswa1->uuid]]);
+        $this->actingAs($this->admin)->post(route('ujian.paket.ruangan.peserta', [$this->paket, $ruangan]), ['id_siswa' => [$this->siswa1->uuid]]);
 
         $this->assertCount(1, $ruangan->fresh()->peserta);
     }
@@ -111,9 +113,9 @@ class UjianRuanganTest extends TestCase
     public function test_halaman_show_ruangan_render_tanpa_error_dan_tampilkan_qr(): void
     {
         $ruangan = UjianRuangan::create(['id_ujian_paket' => $this->paket->uuid, 'nama' => 'Ruang 1']);
-        $this->actingAs($this->guruA)->post(route('ujian.paket.ruangan.peserta', [$this->paket, $ruangan]), ['id_siswa' => [$this->siswa1->uuid]]);
+        $this->actingAs($this->admin)->post(route('ujian.paket.ruangan.peserta', [$this->paket, $ruangan]), ['id_siswa' => [$this->siswa1->uuid]]);
 
-        $this->actingAs($this->guruA)->get(route('ujian.paket.ruangan.show', [$this->paket, $ruangan]))
+        $this->actingAs($this->admin)->get(route('ujian.paket.ruangan.show', [$this->paket, $ruangan]))
             ->assertOk()
             ->assertSee($this->siswa1->nama)
             ->assertSee(route('ujian.ruangan.scan', $ruangan));
@@ -123,7 +125,7 @@ class UjianRuanganTest extends TestCase
     {
         $ruangan = UjianRuangan::create(['id_ujian_paket' => $this->paket->uuid, 'nama' => 'Ruang 1', 'kapasitas' => 25]);
 
-        $this->actingAs($this->guruA)->get(route('ujian.paket.ruangan.cetak', [$this->paket, $ruangan]))
+        $this->actingAs($this->admin)->get(route('ujian.paket.ruangan.cetak', [$this->paket, $ruangan]))
             ->assertOk()
             ->assertSee($ruangan->nama)
             ->assertSee($this->paket->nama)
@@ -141,12 +143,12 @@ class UjianRuanganTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_pembuat_paket_bisa_menghapus_ruangan(): void
+    public function test_admin_bisa_menghapus_ruangan(): void
     {
         $ruangan = UjianRuangan::create(['id_ujian_paket' => $this->paket->uuid, 'nama' => 'Ruang 1']);
         $ruangan->peserta()->create(['id_siswa' => $this->siswa1->uuid]);
 
-        $res = $this->actingAs($this->guruA)
+        $res = $this->actingAs($this->admin)
             ->delete(route('ujian.paket.ruangan.destroy', [$this->paket, $ruangan]));
 
         $res->assertRedirect(route('ujian.paket.show', $this->paket));

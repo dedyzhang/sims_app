@@ -849,17 +849,6 @@
                         $akademik[] = ['cetak.rapor.index', ['cetak.*'], 'printer', 'Cetak Rapor'];
                     }
 
-                    if ($isAdmin || auth()->user()?->canAccess('manage_perangkat')) {
-                        $akademik[] = ['perangkat.index', ['perangkat.index', 'perangkat.show'], 'folder-check', 'Perangkat Ajar'];
-                    } elseif (auth()->user()?->guru) {
-                        $akademik[] = ['perangkat.self', ['perangkat.self', 'perangkat.show'], 'folder-check', 'Perangkat Ajar Saya'];
-                    }
-
-                    // RPM Digital: menu tersendiri di Akademik, terpisah dari Asisten Guru
-                    if (\App\Support\UserRole::matches($access, 'guru', 'walikelas', 'kepala', 'kurikulum', 'kesiswaan', 'humas', 'sarpras', 'sapras', 'admin', 'superadmin')) {
-                        $akademik[] = ['rpm.index', ['rpm.*'], 'scroll-text', 'RPM Digital'];
-                    }
-
                     if (auth()->user()?->siswa || $access === 'orangtua') {
                         $akademik[] = ['nilai.self', ['nilai.self'], 'chart-column', 'Nilai Saya'];
                     }
@@ -876,6 +865,32 @@
 
                 if (!empty($akademik)) {
                     $groups['akademik'] = ['Akademik', 'book-open-check', $akademik];
+                }
+
+                // ── Perangkat Ajar ── semua dokumen perencanaan guru dalam satu grup
+                if ($modulOn('akademik')) {
+                    $perangkatItems = [];
+                    $pantauPerangkat = $isAdmin || auth()->user()?->canAccess('manage_perangkat');
+                    if ($pantauPerangkat || auth()->user()?->guru || auth()->user()?->canAccess('sahkan_perangkat')) {
+                        $perangkatItems[] = ['kalpen.index', ['kalpen.*'], 'calendar-days', 'Kalender Pendidikan'];
+                    }
+                    if (auth()->user()?->guru) {
+                        $perangkatItems[] = ['susun.index', ['susun.*'], 'notebook-pen', 'Susun Perangkat'];
+                    }
+                    if (auth()->user() && \App\Models\PerangkatOnline::pemeriksa(auth()->user())) {
+                        $perangkatItems[] = ['pengesahan.index', ['pengesahan.*'], 'clipboard-check', 'Pengesahan Perangkat'];
+                    }
+                    if ($pantauPerangkat) {
+                        $perangkatItems[] = ['perangkat.index', ['perangkat.index', 'perangkat.show'], 'folder-check', 'Berkas Perangkat Guru'];
+                    } elseif (auth()->user()?->guru) {
+                        $perangkatItems[] = ['perangkat.self', ['perangkat.self', 'perangkat.show'], 'folder-check', 'Berkas Perangkat Saya'];
+                    }
+                    if (\App\Support\UserRole::matches($access, 'guru', 'walikelas', 'kepala', 'kurikulum', 'kesiswaan', 'humas', 'sarpras', 'sapras', 'admin', 'superadmin')) {
+                        $perangkatItems[] = ['rpm.index', ['rpm.*'], 'scroll-text', 'RPM Digital'];
+                    }
+                    if (!empty($perangkatItems)) {
+                        $groups['perangkat'] = ['Perangkat Ajar', 'folder-check', $perangkatItems];
+                    }
                 }
 
                 // ── Analisis Data (Fase 4) — narasi data untuk pimpinan/staf ──

@@ -21,11 +21,12 @@
             </template>
             <template x-if="!pvImg">
                 <div class="relative">
+                    {{-- Halaman yang sudah jadi di atas, tanda memuat di bawahnya. --}}
+                    <div x-ref="pdfBox" class="py-2 min-w-min"></div>
                     <div x-show="pvLoading" class="py-16 text-center text-slate-400 text-sm flex flex-col items-center gap-2">
                         <i data-lucide="loader-2" class="w-6 h-6 animate-spin"></i> Memuat PDF...
                     </div>
                     <div x-show="pvErr" x-cloak class="py-16 text-center text-rose-500 text-sm">Gagal memuat PDF. Coba unduh langsung.</div>
-                    <div x-ref="pdfBox" class="py-2 min-w-min"></div>
                 </div>
             </template>
         </div>
@@ -37,53 +38,96 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script>
     function filePreviewModal() {
+        // Di luar data Alpine: objek pdf.js rusak bila dibungkus proxy reaktif.
+        let halaman = [], pengamat = null, dokumen = null, jeda = null;
+        const buang = () => {
+            clearTimeout(jeda);
+            pengamat?.disconnect();
+            halaman.forEach((h) => h.tugas?.cancel());
+            dokumen?.destroy();
+            halaman = []; pengamat = dokumen = null;
+        };
         return {
             pvUrl: null, pvDl: null, pvName: '', pvImg: false, pvLoading: false, pvErr: false,
-            pvZoom: 1, pvCanvases: [],
+            pvZoom: 1, pvKe: 0,
             open(url, dl, name, isImg) {
                 this.pvUrl = url; this.pvDl = dl; this.pvName = name; this.pvImg = isImg; this.pvErr = false;
-                this.pvZoom = 1; this.pvCanvases = [];
+                this.pvZoom = 1;
                 if (isImg) return;
                 this.pvLoading = true;
                 this.$nextTick(() => this.renderPdf(url));
             },
-            close() { this.pvUrl = null; this.pvCanvases = []; if (this.$refs.pdfBox) this.$refs.pdfBox.innerHTML = ''; },
-            zoomIn() { this.pvZoom = Math.min(3, +(this.pvZoom + 0.25).toFixed(2)); this.applyZoom(); },
-            zoomOut() { this.pvZoom = Math.max(0.5, +(this.pvZoom - 0.25).toFixed(2)); this.applyZoom(); },
-            applyZoom() {
-                this.pvCanvases.forEach((c) => { c.style.width = (c.dataset.baseWidth * this.pvZoom) + 'px'; });
+            close() { this.pvKe++; this.pvUrl = null; buang(); if (this.$refs.pdfBox) this.$refs.pdfBox.innerHTML = ''; },
+            zoomIn() { this.setZoom(Math.min(3, +(this.pvZoom + 0.25).toFixed(2))); },
+            zoomOut() { this.setZoom(Math.max(0.5, +(this.pvZoom - 0.25).toFixed(2))); },
+            setZoom(z) {
+                const gulir = this.$refs.pdfBox?.closest('.overflow-auto'), kali = z / this.pvZoom;
+                this.pvZoom = z;
+                if (! halaman.length) return;
+                halaman.forEach((h) => this.ukur(h));
+                gulir.scrollTop *= kali; // tetap di halaman yang sedang dibaca
+                clearTimeout(jeda);
+                jeda = setTimeout(() => halaman.forEach((h) => h.dekat && this.lukis(h)), 150);
+            },
+            ukur(h) {
+                h.el.style.width = (h.lebar * this.pvZoom) + 'px';
+                h.el.style.height = (h.tinggi * this.pvZoom) + 'px';
+            },
+            // Digambar ulang sesuai perbesarannya supaya tulisan tetap tajam, paling besar 12 juta piksel per halaman.
+            async lukis(h) {
+                h.tugas?.cancel();
+                const [w, t] = [h.lebar * this.pvZoom, h.tinggi * this.pvZoom];
+                const rapat = Math.min(2 * Math.min(window.devicePixelRatio || 1, 2), Math.sqrt(12e6 / (w * t)));
+                const viewport = h.page.getViewport({ scale: w * rapat / h.asli });
+                const canvas = document.createElement('canvas');
+                canvas.width = viewport.width; canvas.height = viewport.height;
+                canvas.className = 'block w-full h-full rounded';
+                const tugas = h.tugas = h.page.render({ canvasContext: canvas.getContext('2d'), viewport });
+                try {
+                    await tugas.promise;
+                    if (h.tugas === tugas && h.dekat) h.el.replaceChildren(canvas);
+                } catch (e) {
+                    if (e?.name !== 'RenderingCancelledException') throw e;
+                }
             },
             async renderPdf(url) {
+                // Nomor bukaan: file yang ditutup lalu dibuka lagi sebelum selesai dimuat tidak tampil dobel.
+                const ke = ++this.pvKe;
                 const box = this.$refs.pdfBox;
                 box.innerHTML = '';
-                this.pvCanvases = [];
+                buang();
                 try {
                     if (window.pdfjsLib && !window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
                         window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
                     }
                     const pdf = await window.pdfjsLib.getDocument(url).promise;
-                    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-                    const headroom = 2; 
+                    if (this.pvKe !== ke) return pdf.destroy();
+                    dokumen = pdf;
+                    // Hanya halaman di sekitar layar yang digambar; yang sudah jauh dilepas supaya memori tidak penuh.
+                    pengamat = new IntersectionObserver((daftar) => daftar.forEach((x) => {
+                        const h = halaman.find((y) => y.el === x.target);
+                        if (! h || h.dekat === x.isIntersecting) return;
+                        h.dekat = x.isIntersecting;
+                        if (h.dekat) return this.lukis(h);
+                        h.tugas?.cancel();
+                        h.el.replaceChildren();
+                    }), { root: box.closest('.overflow-auto'), rootMargin: '800px' });
+                    const muat = box.clientWidth - 8;
                     for (let n = 1; n <= pdf.numPages; n++) {
-                        if (this.pvUrl !== url) return; 
                         const page = await pdf.getPage(n);
-                        const unscaled = page.getViewport({ scale: 1 });
-                        const fitScale = Math.max(0.4, (box.clientWidth - 8) / unscaled.width);
-                        const renderScale = fitScale * dpr * headroom;
-                        const viewport = page.getViewport({ scale: renderScale });
-                        const canvas = document.createElement('canvas');
-                        canvas.width = viewport.width; canvas.height = viewport.height;
-                        const baseWidth = viewport.width / dpr / headroom; 
-                        canvas.dataset.baseWidth = baseWidth;
-                        canvas.style.width = baseWidth + 'px';
-                        canvas.className = 'mx-auto block mb-2 rounded shadow bg-white';
-                        box.appendChild(canvas);
-                        this.pvCanvases.push(canvas);
-                        await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+                        if (this.pvKe !== ke) return;
+                        const asli = page.getViewport({ scale: 1 });
+                        const skala = Math.max(0.4, muat / asli.width);
+                        const h = { page, el: document.createElement('div'), asli: asli.width, lebar: asli.width * skala, tinggi: asli.height * skala, dekat: false, tugas: null };
+                        h.el.className = 'mx-auto mb-2 rounded shadow bg-white';
+                        this.ukur(h);
+                        halaman.push(h);
+                        box.appendChild(h.el);
+                        pengamat.observe(h.el);
                     }
                     this.pvLoading = false;
                 } catch (e) {
-                    this.pvLoading = false; this.pvErr = true;
+                    if (this.pvKe === ke) { this.pvLoading = false; this.pvErr = true; }
                 }
             },
         };

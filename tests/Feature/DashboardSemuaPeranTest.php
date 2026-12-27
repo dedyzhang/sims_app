@@ -103,6 +103,30 @@ class DashboardSemuaPeranTest extends TestCase
         $this->assertStringNotContainsString('guru_kelas', implode($this->blok($html)));
     }
 
+    /** Total panel absensi = siswa AKTIF (punya kelas atau belum), sama untuk semua peran; alumni tak ikut. */
+    public function test_total_panel_absensi_sama_untuk_semua_peran(): void
+    {
+        $kelas = Kelas::create(['tingkat' => 8, 'kelas' => 'D']);
+        foreach (['kelas' => $kelas->uuid, 'baru1' => null, 'baru2' => null, 'alumni' => null, 'kemarin' => $kelas->uuid] as $nis => $idKelas) {
+            $s = Siswa::create(['id_login' => $this->akun('siswa')->uuid, 'id_kelas' => $idKelas, 'nama' => 'Murid '.$nis, 'nis' => 'TT-'.$nis, 'jk' => 'L',
+                'status' => $nis === 'alumni' ? 'lulus' : 'aktif']);
+            if ($nis !== 'alumni') {
+                Absensi::create(['id_siswa' => $s->uuid, 'id_kelas' => $idKelas, 'status' => 'hadir',
+                    'tanggal' => $nis === 'kemarin' ? today()->subDay()->toDateString() : today()->toDateString()]);
+            }
+        }
+        // Baris yang tersimpan beserta jam (SQLite) tetap terhitung hari ini.
+        \Illuminate\Support\Facades\DB::table('absensis')->where('id_siswa', Siswa::where('nis', 'TT-baru1')->value('uuid'))->update(['tanggal' => today()->toDateString().' 00:00:00']);
+
+        foreach (['kesiswaan', 'guru'] as $peran) {
+            $this->izin($peran, 'manage_absensi');
+            \App\Support\TickerStats::clear();
+            $html = $this->html($this->akun($peran, guru: true));
+            $this->assertStringContainsString('<b class="rk-hadir">3</b><span class="rk-dari">/ 4</span>', $html, $peran);
+            $this->assertStringContainsString('4 siswa aktif', $html, $peran);
+        }
+    }
+
     public function test_akun_tanpa_data_guru_hanya_menu_dan_tetap_bisa_atur_tema(): void
     {
         foreach (['tendik', 'guru', 'sekretaris'] as $access) {

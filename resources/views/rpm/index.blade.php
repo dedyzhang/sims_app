@@ -1,290 +1,152 @@
 @extends('layouts.app')
-@section('title', 'RPM Digital (Rencana Pembelajaran Mendalam)')
+@section('title', 'RPM Digital')
+@include('perangkat-online.gaya')
+@include('perangkat-online.gaya-daftar')
+@include('perangkat-online.alat')
+
+@php
+    $romawi = \App\Models\PerangkatOnline::ROMAWI;
+    $namaSem = [1 => 'ganjil', 2 => 'genap'];
+    $materi = $p ? $p->materi->map(function ($m) use ($ada, $kode) {
+        $r = $ada->get($m->uuid);
+        $tp = $m->tp->map(fn ($t) => ['id' => $t->uuid, 'kode' => $kode[$t->uuid] ?? '', 'tujuan' => trim((string) $t->tujuan), 'jp' => (int) $t->jp, 'siap' => \App\Support\RpmSusun::siap($t)])->values();
+
+        return [
+            'id' => $m->uuid, 'nama' => trim($m->nama), 'semester' => $m->semester, 'tp' => $tp, 'jp' => $tp->sum('jp'),
+            'siap' => trim($m->nama) !== '' && $tp->contains('siap', true),
+            'url' => $r ? route('rpm.show', $r) : null,
+            'kurang' => $r ? \App\Support\RpmSusun::kurang($r->susunan) : null,
+            'banyak' => $r ? count($r->susunan['pertemuan']) : 0,
+        ];
+    })->values() : collect();
+    $menyaring = request()->hasAny(['search', 'mapel', 'kelas', 'source_type']);
+    $data = $p ? ['materi' => $materi, 'per' => \App\Support\RpmSusun::perAwal($p), 'mapel' => $p->pelajaran?->nama.', kelas '.$p->romawi(), 'url' => route('rpm.materi.store')] : null;
+@endphp
 
 @section('content')
-<div class="space-y-6">
-    {{-- Header & Aksi Utama --}}
-    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-            <div class="flex items-center gap-2">
-                <span class="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-primary/10 text-primary">
-                    <i data-lucide="scroll-text" class="w-5 h-5"></i>
-                </span>
-                <h1 class="page-title">RPM Digital</h1>
-        @include('partials.lapor-ai', ['fitur' => 'RPM Digital'])
-            </div>
-            <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">
-                Perencanaan Pembelajaran Mendalam resmi sekolah: susun via AI, upload PDF buku teks, atau ambil dari riwayat Asisten Guru.
-            </p>
+<div class="space-y-5">
+    <div class="flex items-start justify-between gap-3 flex-wrap">
+        <div class="min-w-0">
+            <h1 class="page-title">RPM Digital</h1>
+            <p class="text-sm text-slate-500 dark:text-slate-400 mt-0.5">Rencana Pembelajaran Mendalam. @include('partials.lapor-ai', ['fitur' => 'RPM Digital'])</p>
         </div>
-
-        <div class="flex items-center gap-2">
-            <a href="{{ route('rpm.create') }}" class="btn-primary px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 shadow-sm shadow-primary/20">
-                <i data-lucide="plus-circle" class="w-4 h-4"></i>
-                <span>Buat RPM Digital</span>
-            </a>
-        </div>
+        @if($p)
+        <a href="{{ route('rpm.create') }}" class="sp-btn">Buat dengan cara lain</a>
+        @else
+        <a href="{{ route('rpm.create') }}" class="btn-primary sp-utama inline-flex items-center px-5 rounded-xl text-sm font-bold">Buat RPM Digital</a>
+        @endif
     </div>
 
-    {{-- Flash Message --}}
-    @if(session('success'))
-    <div class="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-sm flex items-center gap-3">
-        <i data-lucide="check-circle-2" class="w-5 h-5 text-emerald-600 dark:text-emerald-400 flex-shrink-0"></i>
-        <span>{{ session('success') }}</span>
-    </div>
-    @endif
-    @if(session('error'))
-    <div class="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-sm flex items-center gap-3">
-        <i data-lucide="alert-circle" class="w-5 h-5 text-rose-600 dark:text-rose-400 flex-shrink-0"></i>
-        <span>{{ session('error') }}</span>
-    </div>
-    @endif
-
-    {{-- Statistik Ringkas --}}
-    <div class="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
-        <div class="card p-4 flex items-center gap-3.5">
-            <div class="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 grid place-items-center flex-shrink-0">
-                <i data-lucide="files" class="w-5 h-5"></i>
+    @if($p)
+    <section class="card sp-lebar overflow-hidden" x-data="rpmDaftar(@js($data))" aria-labelledby="rpmMateriJudul">
+        <div class="sp-kepala flex-wrap">
+            <div class="min-w-0">
+                <h2 id="rpmMateriJudul" class="text-lg font-bold text-slate-800 dark:text-slate-100">Satu RPM untuk satu materi</h2>
+                <p class="text-sm text-slate-600 dark:text-slate-300">{{ $materi->whereNotNull('url')->count() }} dari {{ $materi->count() }} materi sudah punya RPM. Tujuan dan JP diambil dari Perangkat Ajar.</p>
             </div>
-            <div>
-                <p class="text-xs font-medium text-slate-500 dark:text-slate-400">Total Tersimpan</p>
-                <p class="text-xl font-bold text-slate-800 dark:text-slate-100">{{ $stats['total'] }}</p>
-            </div>
-        </div>
-
-        <div class="card p-4 flex items-center gap-3.5">
-            <div class="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 grid place-items-center flex-shrink-0">
-                <i data-lucide="sparkles" class="w-5 h-5"></i>
-            </div>
-            <div>
-                <p class="text-xs font-medium text-slate-500 dark:text-slate-400">Murni AI</p>
-                <p class="text-xl font-bold text-slate-800 dark:text-slate-100">{{ $stats['ai'] }}</p>
-            </div>
-        </div>
-
-        <div class="card p-4 flex items-center gap-3.5">
-            <div class="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 grid place-items-center flex-shrink-0">
-                <i data-lucide="file-up" class="w-5 h-5"></i>
-            </div>
-            <div>
-                <p class="text-xs font-medium text-slate-500 dark:text-slate-400">Upload PDF</p>
-                <p class="text-xl font-bold text-slate-800 dark:text-slate-100">{{ $stats['pdf'] }}</p>
-            </div>
-        </div>
-
-        <div class="card p-4 flex items-center gap-3.5">
-            <div class="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 grid place-items-center flex-shrink-0">
-                <i data-lucide="history" class="w-5 h-5"></i>
-            </div>
-            <div>
-                <p class="text-xs font-medium text-slate-500 dark:text-slate-400">Dari Asisten Guru</p>
-                <p class="text-xl font-bold text-slate-800 dark:text-slate-100">{{ $stats['history'] }}</p>
-            </div>
-        </div>
-    </div>
-
-    {{-- Filter Pencarian --}}
-    <div class="card p-4 sm:p-5">
-        <form method="GET" action="{{ route('rpm.index') }}" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
-            <div class="lg:col-span-2">
-                <label class="form-label text-xs">Cari Judul / Topik</label>
-                <div class="relative">
-                    <i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i>
-                    <input type="text" name="search" value="{{ request('search') }}" placeholder="Ketik topik atau materi..." class="form-input pl-9 text-xs">
-                </div>
-            </div>
-
-            <div>
-                <label class="form-label text-xs">Mata Pelajaran</label>
-                <select name="mapel" class="form-select text-xs">
-                    <option value="">Semua Mapel</option>
-                    @foreach($mapelOptions as $m)
-                        <option value="{{ $m }}" @selected(request('mapel') === $m)>{{ $m }}</option>
-                    @endforeach
+            <form method="GET" action="{{ route('rpm.index') }}">
+                <label class="sp-label" for="rpmPerangkat">Perangkat ajar</label>
+                <select id="rpmPerangkat" name="perangkat" class="form-select mt-1" onchange="this.form.submit()">
+                    @foreach($punya as $x)<option value="{{ $x->uuid }}" @selected($x->is($p))>{{ $x->pelajaran?->nama ?? 'Mapel terhapus' }}, kelas {{ $x->romawi() }}{{ $punya->pluck('tahun')->unique()->count() > 1 ? ', '.$x->tahun : '' }}</option>@endforeach
                 </select>
+                <noscript><button class="sp-btn mt-1">Tampilkan</button></noscript>
+            </form>
+        </div>
+        @forelse($materi->groupBy('semester') as $s => $isi)
+        <h3 class="rpm-sem">Semester {{ $namaSem[$s] }}</h3>
+        @foreach($isi as $m)
+        <div class="rpm-baris">
+            <div class="min-w-0">
+                <p class="font-semibold text-slate-800 dark:text-slate-100 break-words">{{ $m['nama'] ?: 'Materi belum diberi nama' }}</p>
+                <p class="sp-bantu">{{ count($m['tp']) }} tujuan, {{ $m['jp'] }} JP</p>
             </div>
-
-            <div>
-                <label class="form-label text-xs">Kelas</label>
-                <select name="kelas" class="form-select text-xs">
-                    <option value="">Semua Kelas</option>
-                    <option value="VII" @selected(request('kelas') === 'VII')>Kelas VII</option>
-                    <option value="VIII" @selected(request('kelas') === 'VIII')>Kelas VIII</option>
-                    <option value="IX" @selected(request('kelas') === 'IX')>Kelas IX</option>
-                </select>
-            </div>
-
-            <div>
-                <label class="form-label text-xs">Sumber Pembuatan</label>
-                <select name="source_type" class="form-select text-xs">
-                    <option value="">Semua Sumber</option>
-                    <option value="ai_direct" @selected(request('source_type') === 'ai_direct')>Murni AI</option>
-                    <option value="pdf_upload" @selected(request('source_type') === 'pdf_upload')>Upload PDF Pelajaran</option>
-                    <option value="asisten_guru" @selected(request('source_type') === 'asisten_guru')>Asisten Guru</option>
-                </select>
-            </div>
-
-            @if($isManager)
-            <div class="sm:col-span-2 lg:col-span-5 flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
-                <div class="flex items-center gap-2">
-                    <a href="{{ route('rpm.index', array_merge(request()->except('scope', 'page'), ['scope' => 'all'])) }}"
-                       class="px-3 py-1.5 rounded-lg text-xs font-semibold border {{ request('scope', 'all') === 'all' ? 'bg-primary text-white border-primary' : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700' }}">
-                        Semua Dokumen Sekolah ({{ $stats['total'] }})
-                    </a>
-                    <a href="{{ route('rpm.index', array_merge(request()->except('scope', 'page'), ['scope' => 'mine'])) }}"
-                       class="px-3 py-1.5 rounded-lg text-xs font-semibold border {{ request('scope') === 'mine' ? 'bg-primary text-white border-primary' : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700' }}">
-                        Dokumen Saya ({{ $stats['mine'] }})
-                    </a>
-                </div>
-
-                <div class="flex items-center gap-2">
-                    @if(request()->hasAny(['search', 'mapel', 'kelas', 'source_type', 'scope']))
-                        <a href="{{ route('rpm.index') }}" class="btn-ghost px-3 py-1.5 text-xs text-slate-500 hover:text-slate-700 dark:hover:text-slate-300">
-                            Reset Filter
-                        </a>
-                    @endif
-                    <button type="submit" class="btn-primary px-4 py-1.5 text-xs rounded-lg font-semibold flex items-center gap-1.5">
-                        <i data-lucide="filter" class="w-3.5 h-3.5"></i>
-                        <span>Terapkan</span>
-                    </button>
-                </div>
-            </div>
+            @if($m['url'])
+            <span class="sp-chip {{ $m['kurang']['ada'] ? 'sp-kurang' : 'sp-ok' }}">{{ ! $m['kurang']['ada'] ? 'Sudah lengkap' : ($m['kurang']['pertemuan'] ? $m['kurang']['pertemuan'].' dari '.$m['banyak'].' pertemuan belum diisi' : 'Belum lengkap') }}</span>
+            <a href="{{ $m['url'] }}" class="sp-btn" aria-label="Buka RPM {{ $m['nama'] }}">Buka</a>
             @else
-            <div class="sm:col-span-2 lg:col-span-5 flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                @if(request()->hasAny(['search', 'mapel', 'kelas', 'source_type']))
-                    <a href="{{ route('rpm.index') }}" class="btn-ghost px-3 py-1.5 text-xs text-slate-500 hover:text-slate-700 dark:hover:text-slate-300">
-                        Reset Filter
-                    </a>
-                @endif
-                <button type="submit" class="btn-primary px-4 py-1.5 text-xs rounded-lg font-semibold flex items-center gap-1.5">
-                    <i data-lucide="filter" class="w-3.5 h-3.5"></i>
-                    <span>Terapkan Filter</span>
-                </button>
-            </div>
+            <span class="sp-chip">Belum ada</span>
+            @if($m['siap'])
+            <button type="button" class="sp-btn" @click="buat(@js($m['id']))" aria-label="Buat RPM {{ $m['nama'] }}">Buat RPM</button>
+            @else
+            <a href="{{ route('susun.edit', ['perangkat' => $p, 'bagian' => 'tujuan', 'semester' => $s]) }}" class="sp-btn" aria-label="Lengkapi tujuan materi {{ $m['nama'] }} di Perangkat Ajar">Lengkapi tujuan</a>
             @endif
-        </form>
-    </div>
-
-    {{-- Daftar Dokumen RPM --}}
-    @if($rpms->isEmpty())
-    <div class="card p-12 text-center text-slate-400 dark:text-slate-500">
-        <div class="w-16 h-16 rounded-2xl bg-slate-100 dark:bg-slate-800 mx-auto grid place-items-center mb-4 text-slate-300 dark:text-slate-600">
-            <i data-lucide="scroll-text" class="w-8 h-8"></i>
-        </div>
-        <h3 class="text-base font-semibold text-slate-700 dark:text-slate-200">Belum Ada Dokumen RPM Digital</h3>
-        <p class="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto mt-1 mb-5">
-            Anda dapat membuat dokumen RPM baru dengan AI langsung, mengunggah file materi/buku teks PDF pelajaran, atau mengambil dari hasil generate Asisten Guru.
-        </p>
-        <a href="{{ route('rpm.create') }}" class="btn-primary inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold shadow-sm">
-            <i data-lucide="plus-circle" class="w-4 h-4"></i>
-            <span>Mulai Buat RPM Digital</span>
-        </a>
-    </div>
-    @else
-    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        @foreach($rpms as $rpm)
-        <div class="card p-5 flex flex-col justify-between hover:border-primary/40 dark:hover:border-primary/40 transition-all hover:shadow-md group">
-            <div class="space-y-3">
-                {{-- Badges Sumber & Mapel --}}
-                <div class="flex items-center justify-between gap-2 flex-wrap">
-                    <span class="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full border {{ $rpm->sourceTypeBadgeClass() }}">
-                        @if($rpm->source_type === 'ai_direct')
-                            <i data-lucide="sparkles" class="w-3 h-3"></i>
-                        @elseif($rpm->source_type === 'pdf_upload')
-                            <i data-lucide="file-up" class="w-3 h-3"></i>
-                        @elseif($rpm->source_type === 'asisten_guru')
-                            <i data-lucide="history" class="w-3 h-3"></i>
-                        @else
-                            <i data-lucide="file-text" class="w-3 h-3"></i>
-                        @endif
-                        {{ $rpm->sourceTypeLabel() }}
-                    </span>
-
-                    @if($rpm->kelas || $rpm->semester)
-                    <span class="text-[11px] font-medium text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-md">
-                        {{ $rpm->kelas ? 'Kls '.$rpm->kelas : '' }}{{ $rpm->semester ? ' • Sem '.$rpm->semester : '' }}
-                    </span>
-                    @endif
-                </div>
-
-                {{-- Judul & Topik --}}
-                <div>
-                    <h3 class="font-bold text-slate-800 dark:text-slate-100 text-sm leading-snug line-clamp-2 group-hover:text-primary transition-colors">
-                        <a href="{{ route('rpm.show', $rpm) }}">{{ $rpm->title }}</a>
-                    </h3>
-                    @if($rpm->mapel)
-                    <p class="text-xs font-semibold text-primary mt-1 flex items-center gap-1.5">
-                        <i data-lucide="book-open" class="w-3 h-3"></i>
-                        <span>{{ $rpm->mapel }}</span>
-                        @if($rpm->alokasi_waktu)
-                            <span class="text-slate-400 font-normal">• {{ $rpm->alokasi_waktu }}</span>
-                        @endif
-                    </p>
-                    @endif
-                </div>
-
-                {{-- Excerpt Topik --}}
-                @if($rpm->topik)
-                <p class="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 bg-slate-50 dark:bg-slate-800/60 p-2.5 rounded-lg border border-slate-100 dark:border-slate-800">
-                    <span class="font-semibold text-slate-700 dark:text-slate-300">Topik:</span> {{ $rpm->topik }}
-                </p>
-                @endif
-            </div>
-
-            <div class="mt-4 pt-3.5 border-t border-slate-100 dark:border-slate-800 space-y-3">
-                {{-- Meta Pembuat & Tanggal --}}
-                <div class="flex items-center justify-between text-[11px] text-slate-400">
-                    <span class="truncate max-w-[140px]" title="{{ $rpm->user?->name }}">
-                        <i data-lucide="user" class="w-3 h-3 inline mr-0.5"></i>
-                        {{ $rpm->user?->name ?? 'Guru' }}
-                    </span>
-                    <span>{{ $rpm->created_at?->diffForHumans() }}</span>
-                </div>
-
-                {{-- Action Buttons --}}
-                <div class="grid grid-cols-4 gap-1.5">
-                    <a href="{{ route('rpm.show', $rpm) }}" class="btn-ghost py-1.5 px-2 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:border-primary hover:text-primary flex items-center justify-center gap-1" title="Lihat Dokumen Formal">
-                        <i data-lucide="eye" class="w-3.5 h-3.5"></i>
-                        <span class="hidden sm:inline">Lihat</span>
-                    </a>
-
-                    <a href="{{ route('rpm.export-pdf', $rpm) }}" class="btn-ghost py-1.5 px-2 rounded-lg text-xs font-medium text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800/60 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center justify-center gap-1" title="Unduh PDF Resmi">
-                        <i data-lucide="file-down" class="w-3.5 h-3.5"></i>
-                        <span class="hidden sm:inline">PDF</span>
-                    </a>
-
-                    <a href="{{ route('rpm.export-word', $rpm) }}" class="btn-ghost py-1.5 px-2 rounded-lg text-xs font-medium text-blue-700 dark:text-blue-400 border border-blue-200 dark:border-blue-800/60 hover:bg-blue-50 dark:hover:bg-blue-950/40 flex items-center justify-center gap-1" title="Unduh Word (.docx) Format Tabel">
-                        <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
-                        <span class="hidden sm:inline">Word</span>
-                    </a>
-
-                    <div class="flex items-center justify-end gap-1">
-                        @can('update', $rpm)
-                        <a href="{{ route('rpm.edit', $rpm) }}" class="p-1.5 rounded-lg text-slate-400 hover:text-primary hover:bg-slate-100 dark:hover:bg-slate-800" title="Edit Dokumen">
-                            <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
-                        </a>
-                        @endcan
-
-                        @can('delete', $rpm)
-                        <form method="POST" action="{{ route('rpm.destroy', $rpm) }}" onsubmit="return confirm('Apakah Anda yakin ingin menghapus dokumen RPM ini?')">
-                            @csrf
-                            @method('DELETE')
-                            <button type="submit" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40" title="Hapus Dokumen">
-                                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-                            </button>
-                        </form>
-                        @endcan
-                    </div>
-                </div>
-            </div>
+            @endif
         </div>
         @endforeach
-    </div>
+        @empty
+        <div class="sp-kaki text-sm text-slate-600 dark:text-slate-300">Perangkat ini belum punya materi. <a class="underline font-semibold" href="{{ route('susun.edit', ['perangkat' => $p, 'bagian' => 'tujuan']) }}">Isi materi dan tujuan dulu</a>.</div>
+        @endforelse
+        @include('rpm.modal-atur')
+    </section>
+    @elseif(auth()->user()->guru && auth()->user()->access !== 'kepala')
+    <p class="sp-info">Kalau <a class="underline font-semibold" href="{{ route('susun.index') }}">Perangkat Ajar</a> sudah disusun, RPM bisa dibuat per materi dan tujuannya terisi sendiri.</p>
+    @endif
 
-    {{-- Pagination --}}
-    <div class="mt-4">
-        {{ $rpms->links() }}
-    </div>
+    @if(! $p || $menyaring || $rpms->isNotEmpty())
+    <section class="card overflow-hidden" aria-labelledby="rpmLainJudul">
+        <div class="sp-kepala flex-wrap">
+            <h2 id="rpmLainJudul" class="text-lg font-bold text-slate-800 dark:text-slate-100">{{ $p ? 'RPM lain milik saya' : 'RPM saya' }}</h2>
+        </div>
+        @if($menyaring || $rpms->isNotEmpty())
+        <form method="GET" action="{{ route('rpm.index') }}" class="rpm-saring" role="search">
+            @if(request('perangkat'))<input type="hidden" name="perangkat" value="{{ request('perangkat') }}">@endif
+            <input type="search" name="search" value="{{ request('search') }}" class="form-input" placeholder="Cari judul atau topik" aria-label="Cari judul atau topik">
+            <select name="mapel" class="form-select" aria-label="Mata pelajaran"><option value="">Semua mapel</option>@foreach($mapelOptions as $x)<option value="{{ $x }}" @selected(request('mapel') === $x)>{{ $x }}</option>@endforeach</select>
+            <select name="kelas" class="form-select" aria-label="Kelas"><option value="">Semua kelas</option>@foreach($kelasOptions as $x)<option value="{{ $x }}" @selected(request('kelas') === $x)>Kelas {{ $x }}</option>@endforeach</select>
+            <select name="source_type" class="form-select" aria-label="Asal RPM"><option value="">Semua asal</option>@foreach($sumberOptions as $x)<option value="{{ $x['id'] }}" @selected(request('source_type') === $x['id'])>{{ $x['nama'] }}</option>@endforeach</select>
+            <button type="submit" class="sp-btn">Cari</button>
+            @if($menyaring)<a href="{{ route('rpm.index', request()->only('perangkat')) }}" class="sp-btn">Hapus saringan</a>@endif
+        </form>
+        @endif
+        @forelse($rpms as $rpm)
+        <div class="rpm-baris rpm-dok">
+            <div class="min-w-0">
+                <a href="{{ route('rpm.show', $rpm) }}" class="font-semibold text-slate-800 dark:text-slate-100 break-words hover:underline">{{ $rpm->title }}</a>
+                <p class="sp-bantu break-words">{{ collect([$rpm->mapel, $rpm->kelas ? 'kelas '.$rpm->kelas : null, $rpm->alokasi_waktu, $rpm->sourceTypeLabel(), $rpm->created_at?->locale('id')->isoFormat('D MMM Y')])->filter()->implode(', ') }}</p>
+            </div>
+            <div class="flex gap-1.5 flex-wrap">
+                <a href="{{ route('rpm.show', $rpm) }}" class="sp-btn" aria-label="Buka {{ $rpm->title }}">Buka</a>
+                <a href="{{ route('rpm.export-pdf', $rpm) }}" class="sp-btn" aria-label="Unduh PDF {{ $rpm->title }}">PDF</a>
+                <a href="{{ route('rpm.export-word', $rpm) }}" class="sp-btn" aria-label="Unduh Word {{ $rpm->title }}">Word</a>
+                @can('delete', $rpm)
+                <form method="POST" action="{{ route('rpm.destroy', $rpm) }}" onsubmit="return confirmDelete(this)">@csrf @method('DELETE')<button type="submit" class="sp-btn sp-merah" aria-label="Hapus {{ $rpm->title }}">Hapus</button></form>
+                @endcan
+            </div>
+        </div>
+        @empty
+        <p class="sp-kaki text-sm text-slate-600 dark:text-slate-300">{{ $menyaring ? 'Tidak ada RPM yang cocok dengan pencarian ini.' : 'Belum ada RPM.' }}</p>
+        @endforelse
+        @if($rpms->hasPages())<div class="sp-kaki">{{ $rpms->links() }}</div>@endif
+    </section>
     @endif
 </div>
 @endsection
+
+@push('styles')
+<style>
+.rpm-sem { padding:12px 20px 6px; font-size:.8125rem; font-weight:700; color:#64748b; border-top:1px solid #eef2f6; }
+.rpm-baris { display:grid; grid-template-columns:minmax(0,1fr) auto 140px; gap:6px 16px; align-items:center; padding:12px 20px; border-top:1px solid #eef2f6; }
+.rpm-sem + .rpm-baris { border-top:0; }
+.rpm-baris.rpm-dok { grid-template-columns:minmax(0,1fr) auto; }
+.rpm-saring { display:grid; grid-template-columns:minmax(0,2fr) repeat(3,minmax(0,1fr)) auto auto; gap:8px; padding:0 20px 14px; }
+.dark .rpm-sem { color:#94a3b8; }
+.dark .rpm-sem, .dark .rpm-baris { border-color:#334155; }
+@media (max-width:900px) { .rpm-saring { grid-template-columns:1fr 1fr; } .rpm-saring input[type=search] { grid-column:1/-1; } .rpm-baris.rpm-dok { grid-template-columns:minmax(0,1fr); } }
+@container (max-width:560px) { .rpm-baris { grid-template-columns:minmax(0,1fr) auto; } .rpm-baris > :first-child { grid-column:1/-1; } .rpm-baris > .sp-chip { justify-self:start; } }
+</style>
+@endpush
+
+@push('scripts')
+<script>
+function rpmDaftar(o){
+    return {
+        ...rpmAtur(),
+        buat(id){
+            const m = o.materi.find(x => x.id === id);
+            this.bukaAtur({ baru:true, judul:'Buat RPM: ' + m.nama, sub:o.mapel, tp:m.tp, pilih:m.tp.filter(t => t.siap).map(t => t.id), per:o.per,
+                kirim:async (isi, denganAi) => { location.href = (await spKirim(o.url, 'POST', { materi:id, ...isi })).url + (denganAi ? '?ai=1' : ''); } });
+        },
+    };
+}
+</script>
+@endpush

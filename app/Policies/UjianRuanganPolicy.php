@@ -18,14 +18,10 @@ use App\Support\KlaimPengawas;
  */
 class UjianRuanganPolicy
 {
-    /** Kelola ruangan (CRUD, atur peserta) — setara "admin/pengelola paket ujian", BUKAN per-mapel. */
+    /** Kelola ruangan (CRUD, atur peserta) — khusus admin/pemegang manage_ujian, pembuat paket pun tidak (FL 27-12-2026). */
     public function kelola(User $user, UjianRuangan $ruangan): bool
     {
-        if ($user->isAdmin() || $user->canAccess('manage_ujian')) {
-            return true;
-        }
-
-        return $ruangan->paket?->created_by === $user->uuid;
+        return $user->isAdmin() || $user->canAccess('manage_ujian');
     }
 
     /**

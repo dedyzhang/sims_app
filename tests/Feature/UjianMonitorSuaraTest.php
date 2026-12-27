@@ -183,6 +183,11 @@ class UjianMonitorSuaraTest extends TestCase
             'tipe'       => 'ganti_tab',
         ]);
 
+        \App\Models\Guru::create(['id_login' => $this->guru->uuid, 'nama' => 'Guru Monitor', 'nik' => '5555555555', 'jk' => 'L', 'face_descriptor' => [0.1, 0.2]]);
+        // Pembuat paket pun tak lagi otomatis jadi pengelola (FL 27-12-2026) — wajib pindai QR ruangan dulu.
+        $this->actingAs($this->guru)->getJson(route('ujian.ruangan.poll', $ruangan))->assertForbidden();
+        $this->actingAs($this->guru)->get(\App\Support\KlaimPengawas::urlScan($ruangan))->assertRedirect();
+
         $res = $this->actingAs($this->guru)->getJson(route('ujian.ruangan.poll', $ruangan));
 
         $res->assertOk();

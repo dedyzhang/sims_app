@@ -350,8 +350,9 @@ final class LearningDocument
     {
         $kop = SchoolLetterhead::asPlainText();
         $namaSekolah = SchoolLetterhead::schoolName();
-        $kepala = SchoolLetterhead::kepalaSekolah();
-        $nipKepala = SchoolLetterhead::nipKepala();
+        $guruKepala = SchoolLetterhead::guruKepala();
+        $kepala = SchoolLetterhead::kepalaSekolah($guruKepala);
+        $nipKepala = SchoolLetterhead::nipKepala($guruKepala);
 
         return <<<TXT
 Ikuti format RPM resmi sekolah PERSIS (hasil export Word/PDF harus sama bentuknya). Tulis teks polos tanpa Markdown (#, **, ```), tanpa pembuka/penutup di luar dokumen.

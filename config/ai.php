@@ -37,7 +37,7 @@ return [
     'model' => env('AI_MODEL', 'gemini-3.7-flash'),
 
     /*
-    | Model cadangan bila kuota model utama habis (429).
+    | Model cadangan bila model utama kehabisan kuota (429), sibuk (5xx), atau sudah dicabut (404).
     |
     | PENTING: limit Gemini bisa berupa RPM, TPM, dan RPD; nilainya berbeda
     | per model dan project. Jika satu model mengembalikan 429 karena kuota habis,
@@ -213,6 +213,15 @@ return [
     // Timeout khusus keluaran panjang berformat (generator perangkat ajar RPM
     // Learning): satu dokumen penuh bisa memakan ~45 detik, jauh di atas `timeout`.
     'long_timeout' => (int) env('AI_LONG_TIMEOUT', 120),
+
+    // Perangkat Ajar, kisi-kisi, dan RPM: detik menunggu SATU model sebelum pindah ke
+    // model cadangan (opsi `switch_on_timeout` di GeminiService).
+    'switch_timeout' => (int) env('AI_SWITCH_TIMEOUT', 60),
+
+    // Batas untuk fitur yang sama (App\Support\GiliranAi): detik paling lama satu permintaan
+    // termasuk semua model cadangan, dan jumlah permintaan yang boleh berjalan bersamaan.
+    'total_timeout' => (int) env('AI_TOTAL_TIMEOUT', 120),
+    'max_concurrent' => (int) env('AI_MAX_CONCURRENT', 15),
 
     /*
     | OCR foto buku (kamera HP) → teks untuk Generator Soal / RPM.

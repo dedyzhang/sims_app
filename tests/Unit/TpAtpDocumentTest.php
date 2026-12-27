@@ -172,6 +172,65 @@ TXT;
         $foundMtk = StandardCurriculumCp::find('MTK');
         $this->assertNotNull($foundMtk);
         $this->assertSame('Matematika', $foundMtk['nama']);
+
+        // Di luar daftar resmi: kosong, diisi guru sendiri.
+        foreach (['Muatan Lokal Bahasa Mandarin', 'Muatan Lokal Budaya Melayu', 'Bimbingan Konseling', 'Sejarah Indonesia', ''] as $nama) {
+            $this->assertNull(StandardCurriculumCp::find($nama), $nama);
+            $this->assertNull(StandardCurriculumCp::pilihan($nama), $nama);
+        }
+
+        // Seni dan Agama menunggu pilihan, kecuali namanya sudah jelas.
+        $this->assertNull(StandardCurriculumCp::find('Seni Budaya'));
+        $this->assertSame(['musik', 'rupa', 'tari', 'teater'], array_keys(StandardCurriculumCp::pilihan('Seni Budaya')['opsi']));
+        $this->assertSame(['islam', 'kristen', 'katolik', 'hindu', 'buddha', 'khonghucu'], array_keys(StandardCurriculumCp::pilihan('Pendidikan Agama dan Budi Pekerti')['opsi']));
+        $this->assertSame('Seni Budaya (Rupa)', StandardCurriculumCp::find('Seni Rupa')['nama']);
+        $this->assertNull(StandardCurriculumCp::find('Seni Budaya', 'islam'));
+
+        // Batas isian halaman Asisten Guru dan Identitas, di semua fase.
+        foreach (array_keys(StandardCurriculumCp::FASE) as $fase) {
+            foreach (StandardCurriculumCp::all($fase) as $k => $m) {
+                foreach ($m['pilihan'] ?? [$m] as $cp) {
+                    $this->assertLessThanOrEqual(500, mb_strlen($cp['elemen_utama']));
+                    $this->assertLessThanOrEqual(10000, mb_strlen($cp['cp_utama']));
+                    $this->assertStringStartsWith("Pada akhir Fase $fase,", $cp['cp_utama']);
+                    $this->assertContains(count($cp['elemen_list']), [2, 3, 4, 5, 6], "$fase $k");
+                    foreach ($cp['elemen_list'] as $e) {
+                        $this->assertLessThanOrEqual(150, mb_strlen($e['nama']));
+                        $this->assertGreaterThan(20, mb_strlen($e['cp']), "$fase $k {$e['nama']}");
+                        $this->assertLessThanOrEqual(2500, mb_strlen($e['cp']));
+                        $this->assertDoesNotMatchRegularExpression('/●|\b\d\.\d\.|SALINAN|LAMPIRAN|Fase [A-F] \(/u', $e['cp']);
+                    }
+                }
+            }
+        }
+    }
+
+    public function test_cp_mengikuti_fase_kelas(): void
+    {
+        $this->assertSame(['A', 'A', 'B', 'B', 'C', 'C', 'D', 'D', 'D', 'E', 'F', 'F'], array_map(StandardCurriculumCp::fase(...), range(1, 12)));
+        $this->assertSame(['D', 'E', null, 'B'], array_map(StandardCurriculumCp::faseDariTeks(...), ['D/VII-IX', 'fase e', 'Kelas 7', 'B']));
+
+        $kode = fn (string $mapel, string $fase) => StandardCurriculumCp::find($mapel, null, $fase)['kode'] ?? null;
+        $harap = [
+            // mapel => kode per fase A-F
+            'Matematika' => ['MTK', 'MTK', 'MTK', 'MTK', 'MTK', 'MTK'],
+            'Ilmu Pengetahuan Alam dan Sosial' => [null, 'IPAS', 'IPAS', null, null, null],
+            'Ilmu Pengetahuan Alam' => [null, null, null, 'IPA', 'IPA', null],
+            'Bahasa Inggris' => [null, 'ING', 'ING', 'ING', 'ING', 'ING'],
+            'Fisika' => [null, null, null, null, 'IPA', 'FIS'],
+            'Sejarah' => [null, null, null, null, 'IPS', 'SEJ'],
+            'Matematika Tingkat Lanjut' => [null, null, null, null, null, 'MTKL'],
+            'Bahasa Mandarin' => [null, null, null, null, null, 'MDR'],
+            'Sejarah Kebudayaan Islam' => [null, null, null, null, null, null],
+            'Pendidikan Agama Islam' => ['AGM', 'AGM', 'AGM', 'AGM', 'AGM', 'AGM'],
+        ];
+        foreach ($harap as $mapel => $daftar) {
+            foreach (array_keys(StandardCurriculumCp::FASE) as $i => $fase) {
+                $this->assertSame($daftar[$i], $kode($mapel, $fase), "$mapel fase $fase");
+            }
+        }
+        $this->assertSame(['budidaya', 'kerajinan', 'pengolahan', 'rekayasa'], array_keys(StandardCurriculumCp::pilihan('Prakarya')['opsi']));
+        $this->assertNull(StandardCurriculumCp::pilihan('Prakarya', 'C'));
     }
 
     public function test_parse_tp_only(): void

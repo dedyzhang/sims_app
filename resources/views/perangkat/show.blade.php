@@ -6,7 +6,7 @@
     <div class="flex items-center justify-between flex-wrap gap-3">
         <div class="flex items-start gap-3 min-w-0">
             @if($bisaPantau && !$isSelf)
-            <a href="{{ route('perangkat.index') }}" class="grid place-items-center w-10 h-10 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-primary hover:border-primary transition flex-shrink-0 mt-0.5">
+            <a href="{{ route('perangkat.index', ['tampil' => 'unggahan']) }}" class="grid place-items-center w-10 h-10 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-primary hover:border-primary transition flex-shrink-0 mt-0.5">
                 <i data-lucide="arrow-left" class="w-5 h-5"></i>
             </a>
             @endif
@@ -26,7 +26,7 @@
     <div class="card p-12 text-center text-slate-400">
         <i data-lucide="folder-x" class="w-12 h-12 mx-auto mb-3 opacity-30"></i>
         <p class="font-medium">Belum ada jenis dokumen perangkat ajar.</p>
-        @if($bisaPantau)<p class="text-sm mt-1">Tambahkan jenis dokumen dulu di <a href="{{ route('perangkat.index') }}" class="text-primary hover:underline">halaman Perangkat Ajar</a>.</p>@endif
+        @if($bisaPantau)<p class="text-sm mt-1">Tambahkan jenis dokumen dulu di <a href="{{ route('perangkat.index', ['tampil' => 'unggahan']) }}" class="text-primary hover:underline">halaman Perangkat Ajar</a>.</p>@endif
     </div>
     @else
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">

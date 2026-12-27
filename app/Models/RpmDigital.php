@@ -38,12 +38,16 @@ class RpmDigital extends Model
         'content',
         'interactive_state',
         'status',
+        'id_perangkat',
+        'id_materi',
+        'susunan',
     ];
 
     protected function casts(): array
     {
         return [
             'interactive_state' => 'array',
+            'susunan' => 'array', // isi RPM per materi, lihat App\Support\RpmSusun; null = RPM cara lama
         ];
     }
 
@@ -70,6 +74,7 @@ class RpmDigital extends Model
             'ai_direct' => 'Murni AI',
             'pdf_upload' => 'Upload PDF',
             'asisten_guru' => 'Asisten Guru',
+            'perangkat' => 'Perangkat Ajar',
             default => 'Manual',
         };
     }

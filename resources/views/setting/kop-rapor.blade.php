@@ -10,6 +10,7 @@
     };
     $logoKiri = $img('kop_logo_kiri', 'img/tutwuri.png');
     $logoKanan = $img('kop_logo_kanan', 'img/maitreyawira_square.png');
+    $logoSampul = $img('logo_sampul_perangkat') ?: $logoKanan;
     $backdrop = $img('kop_backdrop', 'img/logo.png');
 
     $ttdKepala = $img('ttd_kepala_sekolah', null)
@@ -40,8 +41,8 @@
         {{-- Logo --}}
         <div>
             <h2 class="font-bold text-slate-800 dark:text-slate-100 mb-3 flex items-center gap-2"><i data-lucide="image" class="w-[18px] h-[18px] text-primary"></i> Logo Kop</h2>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                @foreach([['kop_logo_kiri','Logo Kiri',$logoKiri],['kop_logo_kanan','Logo Kanan',$logoKanan]] as [$field,$label,$cur])
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                @foreach([['kop_logo_kiri','Logo Kiri',$logoKiri],['kop_logo_kanan','Logo Kanan',$logoKanan],['logo_sampul_perangkat','Logo Sampul Perangkat Ajar',$logoSampul]] as [$field,$label,$cur])
                 <div class="rounded-xl border border-slate-200 dark:border-slate-600 p-4">
                     <label class="form-label">{{ $label }}</label>
                     <div class="flex items-center gap-3 mb-3">
@@ -51,6 +52,7 @@
                         <span class="text-xs text-slate-400">PNG/JPG/WEBP, maks 2MB</span>
                     </div>
                     <input type="file" name="{{ $field }}" accept="image/*" class="block w-full text-sm text-slate-500 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-primary/10 file:text-primary hover:file:bg-primary/20">
+                    @if($field === 'logo_sampul_perangkat')<p class="text-xs text-slate-500 dark:text-slate-400 mt-2">Hanya untuk halaman sampul perangkat ajar. Bila tidak diisi, sampul memakai Logo Kanan.</p>@endif
                     @if(($settings[$field] ?? null))
                     <label class="flex items-center gap-2 mt-2 text-xs text-rose-500"><input type="checkbox" name="hapus_{{ $field }}" value="1" class="rounded"> Hapus logo ini (kembali ke default)</label>
                     @endif
@@ -104,7 +106,7 @@
         {{-- Tanda Tangan & Cap Rapor (Distribusi Online) --}}
         <div class="border-t border-slate-100 dark:border-slate-700 pt-6">
             <h2 class="font-bold text-slate-800 dark:text-slate-100 mb-1 flex items-center gap-2"><i data-lucide="pen-tool" class="w-[18px] h-[18px] text-primary"></i> Tanda Tangan &amp; Cap Rapor (Distribusi Online)</h2>
-            <p class="text-sm text-slate-500 dark:text-slate-400 mb-4">Unggah file gambar tanda tangan Kepala Sekolah, Cap/Stempel Sekolah, dan tanda tangan Wali Kelas untuk ditampilkan pada lembar rapor saat didistribusikan online atau dicetak ke PDF. Gunakan gambar berlatar transparan (format PNG/WEBP disarankan, maks 2MB).</p>
+            <p class="text-sm text-slate-500 dark:text-slate-400 mb-4">Unggah file gambar tanda tangan Kepala Sekolah, Cap/Stempel Sekolah, dan tanda tangan Wali Kelas untuk ditampilkan pada lembar rapor saat didistribusikan online atau dicetak ke PDF. Tanda tangan dan cap kepala sekolah juga dipakai di cetakan perangkat ajar yang sudah disahkan. Gunakan gambar berlatar transparan (format PNG/WEBP disarankan, maks 2MB).</p>
 
             <div class="grid grid-cols-1 md:grid-cols-3 gap-5 mb-5">
                 {{-- TTD Kepala Sekolah --}}

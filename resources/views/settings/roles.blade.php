@@ -55,6 +55,8 @@
                             <td class="p-4 text-center">
                                 @if(in_array($permKey, ['view_survei', 'jadi_surveyor'], true) && in_array($role, ['siswa', 'orangtua'], true))
                                     <span aria-label="Tidak tersedia untuk peran ini">—</span>
+                                @elseif(in_array($permKey, \App\Models\User::DEFAULT_ROLE_PERMISSIONS[$role] ?? [], true))
+                                    <span class="text-xs font-semibold text-slate-500 dark:text-slate-400" title="Izin bawaan peran ini, selalu aktif">Selalu aktif</span>
                                 @else
                                 <label class="inline-flex items-center cursor-pointer">
                                     <input type="checkbox" name="perms[{{ $role }}][{{ $permKey }}]" value="1" 

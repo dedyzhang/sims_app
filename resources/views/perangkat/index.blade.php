@@ -1,12 +1,13 @@
 @extends('layouts.app')
-@section('title', 'Perangkat Ajar')
+@section('title', 'Berkas Perangkat Guru')
 
 @section('content')
 <div class="space-y-5" x-data="{ editOpen:false, ed:{ uuid:'', perangkat:'' } }">
     <div>
-        <h1 class="page-title">Perangkat Ajar</h1>
+        <h1 class="page-title">Berkas Perangkat Guru</h1>
         <p class="text-sm text-slate-500 dark:text-slate-400 mt-0.5">Pantau dokumen perangkat mengajar (RPP, Modul Ajar, dst) yang diupload tiap guru.</p>
     </div>
+    @include('perangkat.pilihan', ['aktif' => 'unggahan'])
 
     {{-- Master jenis dokumen --}}
     <div class="card p-5 space-y-4">

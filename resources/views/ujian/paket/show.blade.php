@@ -43,12 +43,14 @@
                 <button @click="editOpen = true" class="px-4 py-2 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700">
                     <i data-lucide="pencil" class="w-4 h-4 inline"></i> Edit
                 </button>
+                @if($sedangMengerjakan === 0)
                 <form method="POST" action="{{ route('ujian.paket.destroy', $paket) }}" onsubmit="return confirmAction(this, 'Hapus paket \'{{ addslashes($paket->nama) }}\'? Ujian anggota TIDAK ikut terhapus (jadi ujian standalone lagi), tapi ruangan/jadwal paket ini akan hilang permanen.', 'red')">
                     @csrf @method('DELETE')
                     <button type="submit" class="px-4 py-2 rounded-xl text-sm font-semibold text-rose-600 border border-rose-200 dark:border-rose-800 hover:bg-rose-50 dark:hover:bg-rose-900/20">
                         <i data-lucide="trash-2" class="w-4 h-4 inline"></i> Hapus
                     </button>
                 </form>
+                @endif
             </div>
         </div>
     </div>
@@ -56,6 +58,11 @@
     {{-- Ujian Anggota --}}
     <div class="card p-6 space-y-4">
         <h2 class="font-bold text-slate-800 dark:text-slate-100">Ujian Anggota ({{ $paket->ujian->count() }})</h2>
+        @if($sedangMengerjakan > 0)
+        <p class="text-xs rounded-xl px-3 py-2 bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300">
+            {{ $sedangMengerjakan }} siswa sedang mengerjakan. Ujiannya tidak bisa dilepas dan paket ini tidak bisa dihapus sampai semua selesai.
+        </p>
+        @endif
         <div class="divide-y divide-slate-100 dark:divide-slate-700">
             @forelse($paket->ujian as $u)
             <div class="py-2.5 flex items-center justify-between gap-3">
@@ -63,10 +70,14 @@
                     <p class="font-medium text-sm text-slate-800 dark:text-slate-200 truncate">{{ $u->judul }}</p>
                     <p class="text-xs text-slate-500">{{ $u->pelajaran?->nama }} · {{ $u->statusLabel() }}</p>
                 </a>
+                @if($jmlSedang = (int) ($sedangPerUjian[$u->uuid] ?? 0))
+                <span class="shrink-0 text-xs text-amber-600 dark:text-amber-400">{{ $jmlSedang }} siswa mengerjakan</span>
+                @else
                 <form method="POST" action="{{ route('ujian.paket.lepasUjian', [$paket, $u]) }}" onsubmit="return confirmAction(this, 'Lepas ujian ini dari paket? Ujian tetap ada sbg ujian standalone.', 'orange')">
                     @csrf
                     <button type="submit" class="text-xs text-rose-500 hover:underline">Lepas</button>
                 </form>
+                @endif
             </div>
             @empty
             <p class="text-sm text-slate-400 py-2">Belum ada ujian anggota.</p>
@@ -81,7 +92,8 @@
                 <select name="id_ujian" class="form-select py-1.5 text-sm" required>
                     <option value="">— pilih ujian —</option>
                     @foreach($calonUjian as $u)
-                    <option value="{{ $u->uuid }}">{{ $u->judul }} ({{ $u->pelajaran?->nama }})</option>
+                    @php $jmlSedang = (int) ($sedangPerUjian[$u->uuid] ?? 0); @endphp
+                    <option value="{{ $u->uuid }}" @disabled($jmlSedang > 0)>{{ $u->judul }} ({{ $u->pelajaran?->nama }}){{ $jmlSedang > 0 ? ' — ' . $jmlSedang . ' siswa mengerjakan' : '' }}</option>
                     @endforeach
                 </select>
             </div>

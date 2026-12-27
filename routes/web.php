@@ -19,6 +19,7 @@ use App\Http\Controllers\AppDownloadController;
 use App\Http\Controllers\AppUpdateController;
 use App\Http\Controllers\KartuPelajarController;
 use App\Http\Controllers\KalenderController;
+use App\Http\Controllers\KalenderPendidikanController;
 use App\Http\Controllers\PoinController;
 use App\Http\Controllers\P3Controller;
 use App\Http\Controllers\PantauLokasiController;
@@ -38,6 +39,11 @@ use App\Http\Controllers\NilaiController;
 use App\Http\Controllers\PelajaranController;
 use App\Http\Controllers\PanduanController;
 use App\Http\Controllers\PerangkatAjarController;
+use App\Http\Controllers\PerangkatCetakController;
+use App\Http\Controllers\PerangkatKisiController;
+use App\Http\Controllers\PerangkatOnlineAiController;
+use App\Http\Controllers\PerangkatOnlineController;
+use App\Http\Controllers\PerangkatPengesahanController;
 use App\Http\Controllers\PresensiGuruController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\QrAbsensiController;
@@ -86,6 +92,8 @@ use App\Http\Controllers\Osis\OsisPemilihController;
 use App\Http\Controllers\Osis\OsisVoteController;
 use App\Http\Controllers\LanggananController;
 use App\Http\Controllers\RpmDigitalController;
+use App\Http\Controllers\RpmLampiranController;
+use App\Http\Controllers\RpmPerangkatController;
 use App\Http\Controllers\BankSoalController;
 use App\Http\Controllers\UjianAnalisisController;
 use App\Http\Controllers\UjianController;
@@ -746,6 +754,63 @@ Route::middleware(['auth', EnsureFaceRegistered::class])->group(function () {
         Route::get('/{guru}', 'show')->name('show');
     });
 
+    // Kalender pendidikan: dasar minggu efektif perangkat ajar (izin dicek di controller)
+    Route::middleware('modul:akademik')->prefix('kalender-pendidikan')->name('kalpen.')->controller(KalenderPendidikanController::class)->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::post('/', 'store')->name('store');
+        Route::put('/{kegiatan}', 'update')->name('update');
+        Route::delete('/{kegiatan}', 'destroy')->name('destroy');
+    });
+
+    // Daftar perangkat ajar untuk Kurikulum dan kepala sekolah (izin dicek di controller)
+    Route::get('/pengesahan-perangkat', [PerangkatPengesahanController::class, 'index'])->middleware('modul:akademik')->name('pengesahan.index');
+
+    // Perangkat ajar online: disusun guru di aplikasi (kepemilikan dicek di controller)
+    Route::middleware('modul:akademik')->prefix('susun-perangkat')->name('susun.')->group(function () {
+        Route::controller(PerangkatOnlineController::class)->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::post('/', 'store')->name('store');
+            Route::get('/mulai/{pelajaran}/{tingkat}', 'mulai')->whereUuid('pelajaran')->whereNumber('tingkat')->name('mulai');
+            Route::put('/{perangkat}/tujuan', 'simpanTujuan')->name('tujuan');
+            Route::post('/{perangkat}/materi/{materi}/pindah', 'pindahMateri')->name('materi.pindah');
+            Route::put('/{perangkat}/kriteria/{tp}', 'simpanKriteria')->name('kriteria');
+            Route::put('/{perangkat}/identitas', 'simpanIdentitas')->name('identitas');
+            Route::put('/{perangkat}/semester', 'simpanSel')->name('sel');
+            Route::delete('/{perangkat}/semester', 'resetSemester')->name('semester.reset');
+            Route::post('/{perangkat}/buku-guru', 'kirimBukuGuru')->name('buku-guru');
+            Route::get('/{perangkat}/{bagian?}', 'edit')->whereUuid('perangkat')->whereAlpha('bagian')->name('edit');
+        });
+        Route::controller(PerangkatPengesahanController::class)->group(function () {
+            Route::post('/{perangkat}/ajukan', 'ajukan')->name('ajukan');
+            Route::post('/{perangkat}/tarik', 'tarik')->name('tarik');
+            Route::post('/{perangkat}/sahkan', 'sahkan')->name('sahkan');
+            Route::post('/{perangkat}/kembalikan', 'kembalikan')->name('kembalikan');
+            // Soal dan kisi-kisi diajukan sendiri, dengan alur yang sama.
+            Route::post('/{perangkat}/kisi/{kisi}/ajukan', 'ajukan')->name('kisi.ajukan');
+            Route::post('/{perangkat}/kisi/{kisi}/tarik', 'tarik')->name('kisi.tarik');
+            Route::post('/{perangkat}/kisi/{kisi}/sahkan', 'sahkan')->name('kisi.sahkan');
+            Route::post('/{perangkat}/kisi/{kisi}/kembalikan', 'kembalikan')->name('kisi.kembalikan');
+        });
+        Route::get('/{perangkat}/cetak/{format}', PerangkatCetakController::class)->whereIn('format', ['pdf', 'docx', 'xlsx'])->middleware('throttle:20,1')->name('cetak');
+        Route::controller(PerangkatKisiController::class)->name('kisi.')->group(function () {
+            Route::get('/{perangkat}/kisi/sumber', 'sumber')->name('sumber');
+            Route::post('/{perangkat}/kisi', 'store')->name('store');
+            Route::put('/{perangkat}/kisi/{kisi}', 'update')->name('update');
+            Route::delete('/{perangkat}/kisi/{kisi}', 'destroy')->name('destroy');
+            Route::post('/{perangkat}/kisi/{kisi}/ambil', 'ambil')->name('ambil');
+            Route::post('/{perangkat}/kisi/{kisi}/tulis', 'tulis')->name('tulis');
+            Route::post('/{perangkat}/kisi/{kisi}/periksa', 'periksa')->name('periksa');
+            Route::put('/{perangkat}/kisi/{kisi}/soal/{soal}', 'simpanSoal')->name('soal');
+            Route::delete('/{perangkat}/kisi/{kisi}/soal/{soal}', 'hapusSoal')->name('soal.hapus');
+        });
+        Route::middleware(['modul:asisten_guru', 'throttle:20,1'])->controller(PerangkatOnlineAiController::class)->group(function () {
+            Route::post('/{perangkat}/ai/tujuan', 'tujuan')->name('ai.tujuan');
+            Route::post('/{perangkat}/ai/usul', 'usul')->name('ai.usul');
+            Route::post('/{perangkat}/ai/kriteria', 'kriteria')->name('ai.kriteria');
+            Route::post('/{perangkat}/ai/kisi/{kisi}', 'kisi')->name('ai.kisi');
+        });
+    });
+
     // ─── RPM Digital (Rencana Pembelajaran Mendalam) ───
     Route::middleware(['role:guru,walikelas,kepala,kurikulum,kesiswaan,humas,sarpras,sapras,admin', 'modul:akademik'])
         ->prefix('akademik/rpm-digital')
@@ -765,6 +830,28 @@ Route::middleware(['auth', EnsureFaceRegistered::class])->group(function () {
             Route::post('/{rpm}/state', 'saveInteractiveState')->name('save-state');
             Route::get('/{rpm}/export-pdf', 'exportPdf')->name('export-pdf');
             Route::get('/{rpm}/export-word', 'exportWord')->name('export-word');
+        });
+    // RPM per materi dari Perangkat Ajar (kepemilikan dicek di controller)
+    Route::middleware(['role:guru,walikelas,kepala,kurikulum,kesiswaan,humas,sarpras,sapras,admin', 'modul:akademik'])
+        ->prefix('akademik/rpm-digital')
+        ->name('rpm.')
+        ->controller(RpmPerangkatController::class)
+        ->group(function () {
+            Route::post('/materi', 'store')->name('materi.store');
+            Route::put('/{rpm}/atur', 'atur')->name('materi.atur');
+            Route::put('/{rpm}/isi', 'isi')->name('materi.isi');
+            Route::post('/{rpm}/ai', 'ai')->middleware(['modul:asisten_guru', 'throttle:20,1'])->name('materi.ai');
+            Route::post('/{rpm}/ai-soal', 'soal')->middleware(['modul:asisten_guru', 'throttle:20,1'])->name('materi.soal');
+        });
+    // Berkas unggahan guru yang dilampirkan ke RPM (izin dicek di controller)
+    Route::middleware(['role:guru,walikelas,kepala,kurikulum,kesiswaan,humas,sarpras,sapras,admin', 'modul:akademik'])
+        ->prefix('akademik/rpm-digital/{rpm}/lampiran')
+        ->name('rpm.lampiran.')
+        ->controller(RpmLampiranController::class)
+        ->group(function () {
+            Route::post('/', 'store')->middleware('throttle:30,1')->name('store');
+            Route::get('/{berkas}', 'show')->name('show');
+            Route::delete('/{berkas}', 'destroy')->name('destroy');
         });
 
     // Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬ Kalender Absensi & Agenda (admin & kurikulum; guard di controller) Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬

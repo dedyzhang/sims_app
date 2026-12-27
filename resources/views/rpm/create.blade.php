@@ -1,5 +1,6 @@
 @extends('layouts.app')
 @section('title', 'Buat RPM Digital Baru')
+@include('perangkat-online.alat')
 
 @section('content')
 <div class="space-y-6" x-data="rpmCreator()">
@@ -448,24 +449,12 @@ function rpmCreator() {
                 return;
             }
 
+            const tunggu = spTungguAi('AI sedang menyusun RPM');
             this.generating = true;
             this.previewHtml = '';
 
             try {
-                const res = await fetch('{{ route("rpm.generate") }}', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'X-CSRF-TOKEN': '{{ csrf_token() }}',
-                        'Accept': 'application/json',
-                    },
-                    body: JSON.stringify(this.formAi),
-                });
-
-                const data = await res.json();
-                if (!res.ok || !data.ok) {
-                    throw new Error(data.message || 'Gagal generate RPM.');
-                }
+                const data = await spAi('{{ route("rpm.generate") }}', this.formAi, tunggu);
 
                 this.savedContent = data.answer;
                 this.previewHtml = data.html;
@@ -482,9 +471,9 @@ function rpmCreator() {
                     if (window.lucide) window.lucide.createIcons();
                 });
             } catch (err) {
-                alert(err.message || 'Terjadi kesalahan saat generate RPM.');
+                tunggu.tutup(); if (! err.dibaca) alert(err.message || 'Terjadi kesalahan saat generate RPM.');
             } finally {
-                this.generating = false;
+                this.generating = false; tunggu.tutup();
             }
         },
 
@@ -494,6 +483,7 @@ function rpmCreator() {
                 return;
             }
 
+            const tunggu = spTungguAi('AI sedang menyusun RPM');
             this.generating = true;
             this.previewHtml = '';
             this.pdfDeletedNotice = false;
@@ -508,19 +498,7 @@ function rpmCreator() {
             formData.append('detail', this.formPdf.detail);
 
             try {
-                const res = await fetch('{{ route("rpm.generate-pdf") }}', {
-                    method: 'POST',
-                    headers: {
-                        'X-CSRF-TOKEN': '{{ csrf_token() }}',
-                        'Accept': 'application/json',
-                    },
-                    body: formData,
-                });
-
-                const data = await res.json();
-                if (!res.ok || !data.ok) {
-                    throw new Error(data.message || 'Gagal mengekstrak atau generate RPM dari PDF.');
-                }
+                const data = await spAi('{{ route("rpm.generate-pdf") }}', formData, tunggu);
 
                 this.savedContent = data.answer;
                 this.previewHtml = data.html;
@@ -538,9 +516,9 @@ function rpmCreator() {
                     if (window.lucide) window.lucide.createIcons();
                 });
             } catch (err) {
-                alert(err.message || 'Terjadi kesalahan saat memproses file PDF.');
+                tunggu.tutup(); if (! err.dibaca) alert(err.message || 'Terjadi kesalahan saat memproses file PDF.');
             } finally {
-                this.generating = false;
+                this.generating = false; tunggu.tutup();
             }
         },
 

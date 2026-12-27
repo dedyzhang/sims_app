@@ -140,7 +140,7 @@ class AiTeacherController extends Controller
             'canvaStatus' => $canvaStatus,
             'teacherMaterials' => $this->materials->listPayloads($user->uuid),
             'pelajarans' => Pelajaran::orderBy('urutan')->get(['uuid', 'nama', 'kode', 'jp']),
-            'standardCps' => StandardCurriculumCp::all(),
+            'standardCps' => collect(StandardCurriculumCp::faseSekolah())->mapWithKeys(fn ($f) => [$f => StandardCurriculumCp::all($f)])->all(),
             'activeTahunAjaran' => $activeSemesterModel?->tahun ?? '2026/2027',
             'activeSemester' => (int) ($activeSemesterModel?->semester ?? 1),
             'defaultCalendarEventsGanjil' => ProsemProtaDocument::getDefaultCalendarEvents(true),
@@ -2348,7 +2348,8 @@ TXT;
     private function composeTpAtp(Request $request): array|JsonResponse
     {
         $rawMapel = trim((string) $request->input('mapel', ''));
-        $standard = $rawMapel !== '' ? StandardCurriculumCp::find($rawMapel) : null;
+        $fase = StandardCurriculumCp::faseDariTeks((string) $request->input('fase_kelas', '')) ?? StandardCurriculumCp::faseSekolah()[0];
+        $standard = $rawMapel !== '' ? StandardCurriculumCp::find($rawMapel, null, $fase) : null;
 
         if (! $request->filled('cp') && $request->filled('cp_custom')) {
             $request->merge(['cp' => $request->input('cp_custom')]);
@@ -2375,7 +2376,7 @@ TXT;
 
         $mode = $data['mode'] ?? 'both';
         $mapel = trim((string) $data['mapel']);
-        $faseKelas = trim((string) ($data['fase_kelas'] ?? '')) ?: 'D/VII-IX';
+        $faseKelas = trim((string) ($data['fase_kelas'] ?? '')) ?: $fase.'/'.StandardCurriculumCp::FASE[$fase];
         $activeSem = Semester::aktif() ?? Semester::first();
         $tahun = trim((string) ($data['tahun'] ?? '')) ?: ($activeSem?->tahun ?? '2026-2027');
         $tahun = str_replace('/', '-', $tahun);

@@ -27,6 +27,19 @@ class Absensi extends Model
 
     protected $casts = ['tanggal' => 'date:Y-m-d'];
 
+    /**
+     * Baris pada satu tanggal. Pakai rentang, BUKAN whereDate(): fungsi DATE() pada kolom membuat
+     * indeks `tanggal` tak terpakai (seluruh tabel dibaca). Bukan pula where '=' — di SQLite
+     * sebagian baris tersimpan beserta jam.
+     */
+    public function scopePadaTanggal($query, \DateTimeInterface|string $tanggal)
+    {
+        $hari = \Illuminate\Support\Carbon::parse($tanggal)->startOfDay();
+
+        return $query->where('tanggal', '>=', $hari->toDateString())
+            ->where('tanggal', '<', $hari->copy()->addDay()->toDateString());
+    }
+
     public const STATUS = [
         'hadir' => 'Hadir',
         'izin'  => 'Izin',

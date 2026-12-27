@@ -57,6 +57,12 @@
         @if($bolehAturKelas && isset($daftarPaket) && $daftarPaket->isNotEmpty())
         <div>
             <label class="form-label">Paket Ujian</label>
+            @if($sedangMengerjakan > 0)
+            {{-- Dikunci selama ada siswa mengerjakan (FL 27-12-2026); server juga menolak. --}}
+            <input type="hidden" name="id_ujian_paket" value="{{ $ujian->id_ujian_paket }}">
+            <p class="form-input bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400">{{ $ujian->paket?->nama ?? 'Ujian Mandiri (Tanpa Paket)' }}</p>
+            <p class="text-xs text-amber-600 dark:text-amber-400 mt-1">Paket tidak bisa diganti: {{ $sedangMengerjakan }} siswa sedang mengerjakan ujian ini.</p>
+            @else
             <select name="id_ujian_paket" class="form-select">
                 <option value="">-- Ujian Mandiri (Tanpa Paket) --</option>
                 @foreach($daftarPaket as $pkt)
@@ -64,6 +70,7 @@
                 @endforeach
             </select>
             <p class="text-xs text-slate-400 mt-1">Kaitkan ujian ini ke dalam folder paket atau lepaskan menjadi ujian mandiri.</p>
+            @endif
         </div>
         @endif
 

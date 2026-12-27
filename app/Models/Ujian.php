@@ -362,6 +362,37 @@ class Ujian extends Model
         return in_array($kebijakan, self::KEBIJAKAN_KLIEN, true) ? $kebijakan : self::KLIEN_BEBAS;
     }
 
+    /**
+     * Banyaknya siswa yg SEDANG mengerjakan, per ujian (uuid ujian => jumlah; ujian tanpa siswa
+     * aktif tak ada di hasil). Satu query utk berapa pun ujian.
+     */
+    public static function sedangMengerjakan(iterable $idUjian): \Illuminate\Support\Collection
+    {
+        return UjianAttempt::query()
+            ->join('ujian_kelas', 'ujian_kelas.uuid', '=', 'ujian_attempts.id_ujian_kelas')
+            ->where('ujian_attempts.status', UjianAttempt::STATUS_IN_PROGRESS)
+            ->whereIn('ujian_kelas.id_ujian', collect($idUjian)->all())
+            ->groupBy('ujian_kelas.id_ujian')
+            ->selectRaw('ujian_kelas.id_ujian as id_ujian, count(*) as jumlah')
+            ->pluck('jumlah', 'id_ujian');
+    }
+
+    /**
+     * FL 27-12-2026: selama ada siswa mengerjakan, ujian TAK BOLEH dimasukkan/dikeluarkan dari paket —
+     * kebijakan perangkat ikut paket, jadi pindah di tengah ujian bisa membebaskan soal atau mengunci
+     * siswa mendadak. Mengubah perangkat lewat Edit Paket tetap boleh (FL 13-12-2026).
+     *
+     * @return string|null pesan penolakan, null = boleh dipindah
+     */
+    public static function alasanTakBolehPindahPaket(iterable $idUjian): ?string
+    {
+        $jumlah = (int) self::sedangMengerjakan($idUjian)->sum();
+
+        return $jumlah > 0
+            ? "Masih ada {$jumlah} siswa yang sedang mengerjakan. Ujian tidak bisa dimasukkan atau dikeluarkan dari paket sampai semua siswa selesai."
+            : null;
+    }
+
     /** Kebijakan selain 'bebas': isi soal hanya utk klien terkunci terverifikasi (Exam Key). */
     public function wajibShell(): bool
     {

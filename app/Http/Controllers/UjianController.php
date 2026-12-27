@@ -116,11 +116,12 @@ class UjianController extends Controller implements HasMiddleware
     {
         $this->authorize('create', Ujian::class);
 
-        $activePaket = null;
-        if ($request->filled('paket')) {
-            $activePaket = \App\Models\UjianPaket::find($request->query('paket'));
-        }
-        $daftarPaket = \App\Models\UjianPaket::latest()->get();
+        // Menaruh ujian ke paket khusus admin/pengelola ujian (FL 27-12-2026) — guru selalu ujian mandiri.
+        $bolehAturKelas = $this->bolehAturKelas($request->user());
+        $activePaket = $bolehAturKelas && $request->filled('paket')
+            ? \App\Models\UjianPaket::find($request->query('paket'))
+            : null;
+        $daftarPaket = $bolehAturKelas ? \App\Models\UjianPaket::latest()->get() : collect();
 
         [$ngajars] = $this->ngajarPilihan($request->user());
         $materiByNgajar = Materi::whereIn('id_ngajar', $ngajars->pluck('uuid'))->orderBy('nama')->get()->groupBy('id_ngajar');
@@ -130,7 +131,6 @@ class UjianController extends Controller implements HasMiddleware
         // dari pelajaran yg dia ajar sendiri — $ngajars di atas sudah scoped ke situ). Dipakai
         // Alpine di create.blade.php utk mengisi ulang pilihan Kelas begitu Mata Pelajaran
         // dipilih — "menyesuaikan dgn data ngajarnya" drpd nampilin SEMUA kelas sekolah.
-        $bolehAturKelas = $this->bolehAturKelas($request->user());
         // Guru tak perlu (& tak boleh) menetapkan kelas sendiri saat membuat ujian — kelas
         // memang keputusan admin/pengelola (koordinasi jadwal lintas kelas/tingkat), guru
         // fokus ke konten (soal). Peta ini cuma dihitung & dikirim ke view kalau memang
@@ -184,6 +184,7 @@ class UjianController extends Controller implements HasMiddleware
         if (!$this->bolehAturKelas($user)) {
             $data['jenis'] = 'harian';
             $data['target_nilai'] = 'sumatif';
+            $data['id_ujian_paket'] = null; // menaruh ke paket khusus admin/pengelola (FL 27-12-2026)
             abort_unless(!empty($data['id_materi'] ?? null), 422, 'Pilih materi untuk ujian ini.');
         }
 
@@ -377,7 +378,9 @@ class UjianController extends Controller implements HasMiddleware
         $bolehAturKelas = $this->bolehAturKelas($request->user());
         $daftarPaket = \App\Models\UjianPaket::latest()->get();
 
-        return view('ujian.pengaturan', compact('ujian', 'pelajaranPilihan', 'bolehAturKelas', 'daftarPaket'));
+        $sedangMengerjakan = $bolehAturKelas ? (int) Ujian::sedangMengerjakan([$ujian->uuid])->sum() : 0;
+
+        return view('ujian.pengaturan', compact('ujian', 'pelajaranPilihan', 'bolehAturKelas', 'daftarPaket', 'sedangMengerjakan'));
     }
 
     public function update(Request $request, Ujian $ujian)
@@ -415,7 +418,11 @@ class UjianController extends Controller implements HasMiddleware
         ];
 
         if ($this->bolehAturKelas($request->user())) {
-            $update['id_ujian_paket'] = $data['id_ujian_paket'] ?? null;
+            $paketBaru = $data['id_ujian_paket'] ?? null;
+            if ($paketBaru !== $ujian->id_ujian_paket && ($alasan = Ujian::alasanTakBolehPindahPaket([$ujian->uuid]))) {
+                return back()->withInput()->with('error', $alasan);
+            }
+            $update['id_ujian_paket'] = $paketBaru;
         }
 
         // Mata pelajaran cuma boleh diubah selama masih draf & bukan sumatif (sumatif diturunkan

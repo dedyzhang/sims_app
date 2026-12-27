@@ -43,11 +43,11 @@ class UjianPaketTest extends TestCase
         $this->pelajaran = Pelajaran::create(['nama' => 'IPA', 'kkm' => 75]);
     }
 
-    public function test_guru_bisa_membuat_paket_dan_jadi_pemilik(): void
+    public function test_admin_membuat_paket_dan_tercatat_sebagai_pembuat(): void
     {
         $semester = Semester::create(['semester' => 1, 'tahun' => '2026/2027', 'aktif' => true]);
 
-        $res = $this->actingAs($this->guruA)->post(route('ujian.paket.store'), [
+        $res = $this->actingAs($this->admin)->post(route('ujian.paket.store'), [
             'nama' => 'PAS Semester 1 2026/2027',
             'jenis' => 'pas',
             'id_semester' => $semester->id,
@@ -60,8 +60,131 @@ class UjianPaketTest extends TestCase
 
         $paket = UjianPaket::firstOrFail();
         $this->assertSame('PAS Semester 1 2026/2027', $paket->nama);
-        $this->assertSame($this->guruA->uuid, $paket->created_by);
+        $this->assertSame($this->admin->uuid, $paket->created_by);
         $this->assertSame('draft', $paket->status);
+    }
+
+    /** FL 27-12-2026: Paket Ujian khusus admin & peran berizin — guru ditolak, juga utk paket yg dulu dibuatnya. */
+    public function test_guru_ditolak_di_semua_halaman_paket_walau_pembuatnya(): void
+    {
+        $paket = UjianPaket::create(['nama' => 'PAS', 'jenis' => 'pas', 'kebijakan_klien' => 'wajib_seb_ios', 'created_by' => $this->guruA->uuid]);
+        $ruangan = \App\Models\UjianRuangan::create(['id_ujian_paket' => $paket->uuid, 'nama' => 'Ruang 1']);
+        $dasar = ['created_by' => $this->guruA->uuid, 'id_pelajaran' => $this->pelajaran->uuid, 'jenis' => 'pas', 'target_nilai' => 'pas', 'durasi_menit' => 60];
+        $anggota = Ujian::create($dasar + ['judul' => 'Anggota', 'id_ujian_paket' => $paket->uuid]);
+        $lepas = Ujian::create($dasar + ['judul' => 'Lepas']);
+
+        $this->actingAs($this->guruA);
+        $this->get(route('ujian.paket.index'))->assertForbidden();
+        $this->get(route('ujian.paket.create'))->assertForbidden();
+        $this->get(route('ujian.paket.show', $paket))->assertForbidden();
+        $this->post(route('ujian.paket.store'), ['nama' => 'Baru', 'jenis' => 'harian'])->assertForbidden();
+        $this->post(route('ujian.paket.update', $paket), ['nama' => 'Ubah', 'jenis' => 'pas', 'kebijakan_klien' => 'bebas'])->assertForbidden();
+        $this->post(route('ujian.paket.publishAll', $paket))->assertForbidden();
+        $this->post(route('ujian.paket.tambahUjian', $paket), ['id_ujian' => $lepas->uuid])->assertForbidden();
+        $this->post(route('ujian.paket.lepasUjian', [$paket, $anggota]))->assertForbidden();
+        $this->delete(route('ujian.paket.destroy', $paket))->assertForbidden();
+        $this->get(route('ujian.paket.ruangan.show', [$paket, $ruangan]))->assertForbidden();
+        $this->post(route('ujian.paket.ruangan.store', $paket), ['nama' => 'Ruang 2'])->assertForbidden();
+        $this->delete(route('ujian.paket.ruangan.destroy', [$paket, $ruangan]))->assertForbidden();
+        $this->post(route('ujian.paket.jadwal.store', $paket), [
+            'id_ujian' => $anggota->uuid, 'tanggal' => now()->addDay()->toDateString(), 'jam_mulai' => '08:00', 'jam_selesai' => '09:00',
+        ])->assertForbidden();
+
+        $this->assertSame(1, UjianPaket::count());
+        $this->assertSame(['PAS', 'wajib_seb_ios'], [$paket->fresh()->nama, $paket->fresh()->kebijakan_klien]);
+        $this->assertSame($paket->uuid, $anggota->fresh()->id_ujian_paket);
+        $this->assertNull($lepas->fresh()->id_ujian_paket);
+        // Kelola ujiannya sendiri tetap terbuka.
+        $this->get(route('ujian.index'))->assertOk();
+    }
+
+    public function test_peran_yang_diberi_izin_ujian_bisa_mengelola_paket(): void
+    {
+        \App\Models\RolePermission::create(['role' => 'sarpras', 'permission' => 'manage_ujian']);
+        $petugas = User::create(['username' => 'petugas_paket', 'password' => Hash::make('rahasia123'), 'access' => 'sarpras']);
+        Guru::create(['id_login' => $petugas->uuid, 'nama' => 'Petugas Paket', 'nik' => '3333333333', 'jk' => 'P', 'face_descriptor' => [0.1, 0.2]]);
+        $paket = UjianPaket::create(['nama' => 'PAS', 'jenis' => 'pas', 'created_by' => $this->admin->uuid]);
+
+        $this->actingAs($petugas)->get(route('ujian.paket.index'))->assertOk()->assertSee('PAS');
+        $this->actingAs($petugas)->get(route('ujian.paket.show', $paket))->assertOk();
+        $this->actingAs($petugas)->post(route('ujian.paket.store'), ['nama' => 'PTS', 'jenis' => 'pts'])->assertRedirect();
+        $this->actingAs($petugas)->post(route('ujian.paket.ruangan.store', $paket), ['nama' => 'Ruang 1'])->assertRedirect();
+        $this->assertDatabaseHas('ujian_ruangan', ['nama' => 'Ruang 1']);
+    }
+
+    /** FL 27-12-2026: siswa sedang ujian = ujian tak boleh masuk/keluar paket; setelah selesai boleh lagi. */
+    public function test_ujian_tak_bisa_masuk_atau_keluar_paket_selama_siswa_mengerjakan(): void
+    {
+        $kelas = Kelas::create(['tingkat' => 7, 'kelas' => 'A']);
+        $paket = UjianPaket::create(['nama' => 'PAS', 'jenis' => 'pas', 'kebijakan_klien' => 'wajib_shell_android', 'created_by' => $this->admin->uuid]);
+        $dasar = ['created_by' => $this->admin->uuid, 'id_pelajaran' => $this->pelajaran->uuid, 'jenis' => 'pas', 'target_nilai' => 'pas', 'durasi_menit' => 60, 'status' => 'published'];
+        $anggota = Ujian::create($dasar + ['judul' => 'Anggota', 'id_ujian_paket' => $paket->uuid]);
+        $luar = Ujian::create($dasar + ['judul' => 'Luar']);
+        $tenang = Ujian::create($dasar + ['judul' => 'Tenang', 'id_ujian_paket' => $paket->uuid]);
+        $siswa = User::create(['username' => 'siswa_pindah', 'password' => Hash::make('rahasia123'), 'access' => 'siswa']);
+        foreach ([$anggota, $luar] as $u) {
+            $uk = \App\Models\UjianKelas::create(['id_ujian' => $u->uuid, 'id_kelas' => $kelas->uuid, 'token_masuk' => '123456']);
+            \App\Models\UjianAttempt::create([
+                'id_ujian_kelas' => $uk->uuid, 'id_siswa' => $siswa->uuid, 'status' => 'in_progress', 'dikunci' => $u->is($anggota),
+                'urutan_soal' => [], 'mulai_pada' => now(), 'batas_waktu_pada' => now()->addHour(),
+            ]);
+        }
+        $form = fn (Ujian $u, ?string $idPaket) => ['judul' => $u->judul . ' baru', 'jenis' => 'pas', 'durasi_menit' => 60, 'mode_skor' => 'rata_rata', 'id_ujian_paket' => $idPaket];
+        $this->actingAs($this->admin);
+
+        $this->post(route('ujian.paket.lepasUjian', [$paket, $anggota]))->assertSessionHas('error');
+        $this->post(route('ujian.paket.tambahUjian', $paket), ['id_ujian' => $luar->uuid])->assertSessionHas('error');
+        $this->delete(route('ujian.paket.destroy', $paket))->assertSessionHas('error');
+        $this->post(route('ujian.update', $anggota), $form($anggota, null))->assertSessionHas('error');
+        $this->post(route('ujian.update', $luar), $form($luar, $paket->uuid))->assertSessionHas('error');
+        $this->assertSame([$paket->uuid, null, 'Anggota'], [$anggota->fresh()->id_ujian_paket, $luar->fresh()->id_ujian_paket, $anggota->fresh()->judul]);
+        $this->assertNotNull($paket->fresh());
+
+        // Halaman menjelaskan sebabnya & tak menawarkan aksi yg pasti ditolak.
+        $this->get(route('ujian.paket.show', $paket))->assertOk()
+            ->assertSee('1 siswa sedang mengerjakan')
+            ->assertDontSee(route('ujian.paket.lepasUjian', [$paket, $anggota]))
+            ->assertSee(route('ujian.paket.lepasUjian', [$paket, $tenang]));
+        $this->get(route('ujian.pengaturan.edit', $anggota))->assertOk()->assertSee('Paket tidak bisa diganti')->assertDontSee('<select name="id_ujian_paket"', false);
+
+        // Pengaturan lain & ujian lain di paket yg sama tak ikut terkunci; Edit Paket tetap boleh.
+        $this->post(route('ujian.update', $anggota), $form($anggota, $paket->uuid))->assertSessionHas('success');
+        $this->post(route('ujian.paket.lepasUjian', [$paket, $tenang]))->assertSessionHas('success');
+        $this->post(route('ujian.paket.update', $paket), ['nama' => 'PAS', 'jenis' => 'pas', 'kebijakan_klien' => 'bebas'])->assertSessionHas('success');
+
+        // Semua selesai → boleh lagi.
+        \App\Models\UjianAttempt::query()->update(['status' => 'submitted']);
+        $this->post(route('ujian.paket.tambahUjian', $paket), ['id_ujian' => $luar->uuid])->assertSessionHas('success');
+        $this->post(route('ujian.paket.lepasUjian', [$paket, $anggota]))->assertSessionHas('success');
+        $this->delete(route('ujian.paket.destroy', $paket))->assertSessionHas('success');
+        $this->assertNull($paket->fresh());
+    }
+
+    /** FL 27-12-2026: hanya admin/pengelola yg menaruh ujian ke paket; ujian buatan guru selalu mandiri. */
+    public function test_ujian_baru_guru_tak_bisa_ditaruh_di_paket(): void
+    {
+        $paket = UjianPaket::create(['nama' => 'PAS Gasal', 'jenis' => 'pas', 'created_by' => $this->admin->uuid]);
+        $kelas = Kelas::create(['tingkat' => 7, 'kelas' => 'A']);
+        $ngajar = Ngajar::create(['id_guru' => $this->guruA->guru->uuid, 'id_pelajaran' => $this->pelajaran->uuid, 'id_kelas' => $kelas->uuid]);
+        $materi = \App\Models\Materi::create(['id_ngajar' => $ngajar->uuid, 'nama' => 'Zat']);
+        $tautan = route('ujian.create', ['paket' => $paket->uuid]);
+
+        $this->actingAs($this->guruA);
+        $this->get(route('ujian.index', ['paket' => $paket->uuid]))->assertOk()->assertDontSee($tautan)->assertSee('ditambahkan oleh admin');
+        $this->get(route('ujian.index', ['paket' => 'none']))->assertOk()->assertSee(route('ujian.create'));
+        $this->get($tautan)->assertOk()->assertDontSee('PAS Gasal')->assertDontSee('name="id_ujian_paket"', false);
+        $this->post(route('ujian.store'), [
+            'id_ujian_paket' => $paket->uuid, 'judul' => 'UH Zat', 'jenis' => 'harian', 'target_nilai' => 'sumatif',
+            'id_materi' => $materi->uuid, 'durasi_menit' => 40, 'mode_skor' => 'rata_rata',
+        ])->assertRedirect();
+        $ujian = Ujian::where('judul', 'UH Zat')->firstOrFail();
+        $this->assertNull($ujian->id_ujian_paket);
+        // Lewat Pengaturan ujian pun tidak.
+        $this->post(route('ujian.update', $ujian), ['id_ujian_paket' => $paket->uuid, 'judul' => 'UH Zat', 'jenis' => 'harian', 'durasi_menit' => 40, 'mode_skor' => 'rata_rata'])->assertSessionHas('success');
+        $this->assertNull($ujian->fresh()->id_ujian_paket);
+
+        $this->actingAs($this->admin)->get(route('ujian.index', ['paket' => $paket->uuid]))->assertOk()
+            ->assertSee($tautan)->assertSee(route('ujian.paket.show', $paket));
     }
 
     public function test_siswa_tak_bisa_mengakses_halaman_paket(): void
@@ -70,7 +193,7 @@ class UjianPaketTest extends TestCase
         $this->actingAs($siswaUser)->get(route('ujian.paket.index'))->assertForbidden();
     }
 
-    public function test_pembuat_paket_bisa_tambah_dan_lepas_ujian_standalone(): void
+    public function test_admin_bisa_tambah_dan_lepas_ujian_standalone(): void
     {
         $paket = UjianPaket::create(['nama' => 'PAS', 'jenis' => 'pas', 'created_by' => $this->guruA->uuid]);
         $ujian = Ujian::create([
@@ -78,12 +201,12 @@ class UjianPaketTest extends TestCase
             'judul' => 'PAS IPA', 'jenis' => 'pas', 'target_nilai' => 'pas', 'durasi_menit' => 60,
         ]);
 
-        $this->actingAs($this->guruA)
+        $this->actingAs($this->admin)
             ->post(route('ujian.paket.tambahUjian', $paket), ['id_ujian' => $ujian->uuid])
             ->assertRedirect();
         $this->assertSame($paket->uuid, $ujian->fresh()->id_ujian_paket);
 
-        $this->actingAs($this->guruA)
+        $this->actingAs($this->admin)
             ->post(route('ujian.paket.lepasUjian', [$paket, $ujian]))
             ->assertRedirect();
         $this->assertNull($ujian->fresh()->id_ujian_paket);
@@ -122,7 +245,7 @@ class UjianPaketTest extends TestCase
             'judul' => 'PAS IPA', 'jenis' => 'pas', 'target_nilai' => 'pas', 'durasi_menit' => 60,
         ]);
 
-        $this->actingAs($this->guruA)->delete(route('ujian.paket.destroy', $paket))->assertRedirect();
+        $this->actingAs($this->admin)->delete(route('ujian.paket.destroy', $paket))->assertRedirect();
 
         $this->assertDatabaseMissing('ujian_paket', ['uuid' => $paket->uuid]);
         $this->assertDatabaseHas('ujians', ['uuid' => $ujian->uuid, 'id_ujian_paket' => null]);
@@ -137,9 +260,9 @@ class UjianPaketTest extends TestCase
             'judul' => 'PAS IPA', 'jenis' => 'pas', 'target_nilai' => 'pas', 'durasi_menit' => 60,
         ]);
 
-        $this->actingAs($this->guruA)->get(route('ujian.paket.index'))->assertOk()->assertSee('PAS');
-        $this->actingAs($this->guruA)->get(route('ujian.paket.show', $paket))->assertOk()->assertSee('PAS IPA');
-        $this->actingAs($this->guruA)->get(route('ujian.paket.create'))->assertOk();
+        $this->actingAs($this->admin)->get(route('ujian.paket.index'))->assertOk()->assertSee('PAS');
+        $this->actingAs($this->admin)->get(route('ujian.paket.show', $paket))->assertOk()->assertSee('PAS IPA');
+        $this->actingAs($this->admin)->get(route('ujian.paket.create'))->assertOk();
     }
 
     public function test_admin_bisa_kelola_paket_milik_siapapun(): void

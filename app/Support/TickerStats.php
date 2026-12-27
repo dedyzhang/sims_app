@@ -50,7 +50,8 @@ class TickerStats
                 ? \App\Sarpras\Models\Peminjaman::whereIn('status', ['dipinjam', 'terlambat'])->count() : 0;
 
             $semester = Semester::aktif();
-            $students = Siswa::query()->selectRaw(
+            // Alumni/pindah/keluar tetap tersimpan di tabel siswa (tanpa kelas) — jangan ikut terhitung.
+            $students = Siswa::query()->where('status', 'aktif')->selectRaw(
                 'COUNT(*) AS total, COUNT(CASE WHEN jk = ? THEN 1 END) AS laki, COUNT(CASE WHEN jk = ? THEN 1 END) AS perempuan',
                 ['L', 'P']
             )->toBase()->first();

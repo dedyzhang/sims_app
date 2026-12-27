@@ -20,7 +20,7 @@ class UjianJadwalController extends Controller
 {
     private function bolehKelola($user, UjianPaket $paket): bool
     {
-        return $user->isAdmin() || $user->canAccess('manage_ujian') || $paket->created_by === $user->uuid;
+        return $user->isAdmin() || $user->canAccess('manage_ujian');
     }
 
     public function store(Request $request, UjianPaket $paket, UjianJadwalSync $sync)

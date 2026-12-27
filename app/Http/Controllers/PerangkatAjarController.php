@@ -3,8 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Models\Guru;
+use App\Models\Ngajar;
+use App\Models\Pelajaran;
 use App\Models\PerangkatAjar;
 use App\Models\PerangkatAjarGuru;
+use App\Models\PerangkatKisi;
+use App\Models\PerangkatOnline;
+use App\Support\MingguEfektif;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use ZipArchive;
@@ -31,15 +36,77 @@ class PerangkatAjarController extends Controller
         abort_unless($sendiri || $this->bisaPantau(), 403, 'Anda tidak punya akses ke perangkat ajar guru ini.');
     }
 
-    /** Master jenis dokumen + grid monitoring semua guru (jumlah file terupload). */
-    public function index()
+    /** Dua daftar: perangkat yang disusun di aplikasi dan sudah disahkan, dan berkas PDF unggahan guru (?tampil=unggahan). */
+    public function index(Request $request)
     {
         abort_unless($this->bisaPantau(), 403, 'Hanya admin/kurikulum/kepala sekolah yang dapat memantau perangkat ajar.');
 
+        if ($request->query('tampil') !== 'unggahan') {
+            return $this->disahkan($request);
+        }
         $list = PerangkatAjar::orderBy('perangkat')->get();
         $guruList = Guru::orderBy('nama')->withCount('perangkatUploads')->get();
 
         return view('perangkat.index', compact('list', 'guruList'));
+    }
+
+    /**
+     * Semua guru beserta berapa persen perangkatnya yang sudah disahkan. Jumlah query tetap berapa pun gurunya:
+     * tiap tabel dibaca sekali dengan kolom seperlunya, lalu dirangkai di sini.
+     */
+    private function disahkan(Request $request)
+    {
+        $kini = MingguEfektif::tahunAktif();
+        $tahun = MingguEfektif::tahunValid($request->query('tahun')) ? $request->query('tahun') : $kini;
+        // Pembagian mengajar hanya ada untuk tahun berjalan, jadi tahun lalu hanya menampilkan yang disahkan.
+        $berjalan = $tahun === $kini;
+
+        // Kolom besar (cp, prosem, arsip) sengaja tidak diambil. Draf tidak dibedakan dari yang belum dibuat.
+        $perangkat = PerangkatOnline::where('tahun', $tahun)->whereIn('status', $berjalan ? ['disahkan', 'diajukan', 'revisi'] : ['disahkan'])
+            ->get(['uuid', 'id_guru', 'id_pelajaran', 'tingkat', 'status', 'disahkan_pada'])
+            ->keyBy(fn ($p) => "{$p->id_guru}|{$p->id_pelajaran}|{$p->tingkat}");
+        // Kisi-kisi dan soal hanya untuk Kurikulum dan kepala sekolah, tidak untuk peran yang hanya memantau.
+        $kisi = ! PerangkatOnline::pemeriksa($request->user()) ? collect() : PerangkatKisi::whereIn('id_perangkat', $perangkat->where('status', 'disahkan')->pluck('uuid'))->where('status', 'disahkan')
+            ->orderBy('semester')->orderBy('urutan')->get(['uuid', 'id_perangkat', 'semester', 'jenis_penilaian'])->groupBy('id_perangkat');
+        $wajib = $berjalan
+            ? Ngajar::join('kelas', 'kelas.uuid', '=', 'ngajars.id_kelas')->distinct()->toBase()->get(['ngajars.id_guru', 'ngajars.id_pelajaran', 'kelas.tingkat'])
+                ->keyBy(fn ($n) => "{$n->id_guru}|{$n->id_pelajaran}|{$n->tingkat}")
+            : collect();
+        $mapel = Pelajaran::toBase()->get(['uuid', 'nama', 'urutan'])->keyBy('uuid');
+
+        // Yang seharusnya ada, ditambah yang sudah disahkan walau pembagian mengajarnya kemudian berubah.
+        $baris = $wajib->keys()->merge($perangkat->where('status', 'disahkan')->keys())->unique()->map(function ($kunci) use ($perangkat, $kisi, $mapel) {
+            [$guru, $pelajaran, $tingkat] = explode('|', $kunci);
+            $p = $perangkat->get($kunci);
+
+            return [
+                'guru' => $guru, 'pelajaran' => $pelajaran, 'tingkat' => (int) $tingkat,
+                'mapel' => $mapel->get($pelajaran)->nama ?? 'Mapel terhapus',
+                'urut' => sprintf('%05d|%s|%02d', $mapel->get($pelajaran)->urutan ?? 99999, $pelajaran, $tingkat),
+                'kelas' => PerangkatOnline::ROMAWI[(int) $tingkat] ?? $tingkat,
+                'status' => $p?->status ?? 'belum',
+                'uuid' => $p?->status === 'disahkan' ? $p->uuid : null,
+                'tanggal' => $p?->disahkan_pada,
+                'kisi' => $p ? $kisi->get($p->uuid, collect()) : collect(),
+            ];
+        })->sortBy('urut')->groupBy('guru');
+
+        $daftar = Guru::orderBy('nama')->toBase()->get(['uuid', 'nama'])->map(function ($g) use ($baris) {
+            $isi = $baris->get($g->uuid, collect())->values();
+            $sah = $isi->where('status', 'disahkan')->count();
+
+            // Dibulatkan ke bawah: 100% hanya bila semuanya sudah disahkan.
+            return ['id' => $g->uuid, 'nama' => $g->nama, 'isi' => $isi, 'sah' => $sah, 'persen' => $isi->isEmpty() ? null : intdiv($sah * 100, $isi->count())];
+        });
+        // Yang tidak mengajar mapel diletakkan paling bawah.
+        [$mengajar, $tidak] = $daftar->partition(fn ($g) => $g['persen'] !== null);
+
+        return view('perangkat.disahkan', [
+            'daftar' => $berjalan ? $mengajar->concat($tidak)->values() : $mengajar->values(),
+            'tahun' => $tahun,
+            'berjalan' => $berjalan,
+            'daftarTahun' => PerangkatOnline::where('status', 'disahkan')->distinct()->pluck('tahun')->push($kini)->unique()->sortDesc()->values(),
+        ]);
     }
 
     public function store(Request $request)

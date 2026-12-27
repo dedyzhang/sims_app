@@ -62,11 +62,12 @@ trait DocxXml
         $hasBorders = ($opts['borders'] ?? true) && empty($opts['noBorder']);
         if ($hasBorders) {
             $sz = (int) ($opts['border_sz'] ?? 4);
+            $garis = $opts['border_color'] ?? '000000';
             $tcPr .= '<w:tcBorders>'
-                .'<w:top w:val="single" w:color="000000" w:sz="'.$sz.'"/>'
-                .'<w:left w:val="single" w:color="000000" w:sz="'.$sz.'"/>'
-                .'<w:bottom w:val="single" w:color="000000" w:sz="'.$sz.'"/>'
-                .'<w:right w:val="single" w:color="000000" w:sz="'.$sz.'"/>'
+                .'<w:top w:val="single" w:color="'.$garis.'" w:sz="'.$sz.'"/>'
+                .'<w:left w:val="single" w:color="'.$garis.'" w:sz="'.$sz.'"/>'
+                .'<w:bottom w:val="single" w:color="'.$garis.'" w:sz="'.$sz.'"/>'
+                .'<w:right w:val="single" w:color="'.$garis.'" w:sz="'.$sz.'"/>'
                 .'</w:tcBorders>';
         } else {
             $tcPr .= '<w:tcBorders>'

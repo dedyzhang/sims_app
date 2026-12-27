@@ -147,6 +147,7 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
      */
     public const DEFAULT_ROLE_PERMISSIONS = [
         'bendahara' => ['manage_keuangan'],
+        'kurikulum' => ['sahkan_perangkat'],
     ];
 
     /**

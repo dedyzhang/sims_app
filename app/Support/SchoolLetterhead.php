@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\Guru;
 use App\Models\Setting;
 
 /**
@@ -79,15 +80,20 @@ final class SchoolLetterhead
         return $nama !== '' ? $nama : 'Sekolah';
     }
 
-    public static function kepalaSekolah(): string
+    /** Guru yang menjadi kepala sekolah; hanya kolom yang dicetak, tanpa data wajah. */
+    public static function guruKepala(): ?Guru
     {
-        $kepalaGuru = null;
         try {
-            if (class_exists(\App\Models\Guru::class)) {
-                $kepalaGuru = \App\Models\Guru::whereHas('user', fn ($q) => $q->where('access', 'kepala'))->first();
-            }
-        } catch (\Throwable $e) {
+            return Guru::whereHas('user', fn ($q) => $q->where('access', 'kepala'))->first(['uuid', 'id_login', 'nama', 'nik', 'nip', 'tanda_tangan']);
+        } catch (\Throwable) {
+            return null;
         }
+    }
+
+    /** $kepala = hasil guruKepala() bila sudah dibaca. */
+    public static function kepalaSekolah(Guru|false|null $kepala = false): string
+    {
+        $kepalaGuru = $kepala === false ? self::guruKepala() : $kepala;
 
         if ($kepalaGuru && ! empty($kepalaGuru->nama)) {
             return $kepalaGuru->nama;
@@ -98,15 +104,9 @@ final class SchoolLetterhead
         return $nama !== '' ? $nama : '[Nama Kepala Sekolah]';
     }
 
-    public static function nipKepala(): string
+    public static function nipKepala(Guru|false|null $kepala = false): string
     {
-        $kepalaGuru = null;
-        try {
-            if (class_exists(\App\Models\Guru::class)) {
-                $kepalaGuru = \App\Models\Guru::whereHas('user', fn ($q) => $q->where('access', 'kepala'))->first();
-            }
-        } catch (\Throwable $e) {
-        }
+        $kepalaGuru = $kepala === false ? self::guruKepala() : $kepala;
 
         if ($kepalaGuru && (! empty($kepalaGuru->nik) || ! empty($kepalaGuru->nip))) {
             return (string) ($kepalaGuru->nik ?: $kepalaGuru->nip);

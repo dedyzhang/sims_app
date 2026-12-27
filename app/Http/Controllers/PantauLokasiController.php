@@ -61,7 +61,7 @@ class PantauLokasiController extends Controller
 
         $query = Absensi::query()
             ->with(['siswa:uuid,nama,id_kelas', 'siswa.kelas:uuid,tingkat,kelas'])
-            ->whereDate('tanggal', $tanggal)
+            ->padaTanggal($tanggal)
             ->whereNotNull('geo_lat')
             ->whereNotNull('geo_lng');
 

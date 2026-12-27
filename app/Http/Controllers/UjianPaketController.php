@@ -14,13 +14,10 @@ use Illuminate\Routing\Controllers\Middleware;
  * "Folder" pengelompokan periode ujian formal (mis. "PAS Semester 1 2026/2027")
  * — menaungi ujian-ujian anggota (satu per mapel, tetap berdiri sendiri), lalu
  * dari sini guru/admin masuk ke pengaturan Ruangan & Jadwal (lihat
- * UjianRuanganController/UjianJadwalController). Otorisasi setara "pengelola
- * ujian" (admin/manage_ujian) atau pembuat paket — BUKAN per-mapel spt Ujian
- * biasa, krn paket menaungi banyak mapel sekaligus. Menu sidebar-nya sengaja
- * disembunyikan dari guru biasa (lihat layouts/app.blade.php) krn alur normal
- * guru sekarang cuma Ulangan Harian lepas — tapi kalau ada guru yg memang perlu
- * bikin paket sendiri (kasus khusus), akses backend ini TETAP dibuka lewat URL
- * langsung, bukan dicabut sepenuhnya.
+ * UjianRuanganController/UjianJadwalController). KHUSUS admin & peran berizin
+ * manage_ujian (keputusan FL 27-12-2026) — guru biasa ditolak walau lewat URL
+ * langsung, termasuk utk paket yg dulu dibuatnya sendiri. Aturan yg sama dipakai
+ * UjianRuanganPolicy::kelola() dan UjianJadwalController::bolehKelola().
  */
 class UjianPaketController extends Controller implements HasMiddleware
 {
@@ -28,8 +25,8 @@ class UjianPaketController extends Controller implements HasMiddleware
     {
         return [
             new Middleware(function ($request, $next) {
-                if ($request->user() && !($request->user()->isAdmin() || $request->user()->canAccess('manage_ujian') || $request->user()->guru)) {
-                    abort(403, 'Akses ditolak.');
+                if ($request->user() && !($request->user()->isAdmin() || $request->user()->canAccess('manage_ujian'))) {
+                    abort(403, 'Halaman Paket Ujian khusus admin atau pengelola ujian.');
                 }
                 return $next($request);
             }),
@@ -38,10 +35,7 @@ class UjianPaketController extends Controller implements HasMiddleware
 
     private function bolehKelola($user, ?UjianPaket $paket = null): bool
     {
-        if ($user->isAdmin() || $user->canAccess('manage_ujian')) {
-            return true;
-        }
-        return $paket && $paket->created_by === $user->uuid;
+        return $user->isAdmin() || $user->canAccess('manage_ujian');
     }
 
     /** Jumlah siswa yg SEDANG mengerjakan ujian mana pun di paket ini (utk konfirmasi ubah perangkat). */
@@ -119,10 +113,12 @@ class UjianPaketController extends Controller implements HasMiddleware
             ->when(!$this->bolehKelola($user, $paket), fn ($q) => $q->where('created_by', $user->uuid))
             ->orderByDesc('created_at')->get();
 
-        // Ditampilkan di modal Edit Paket: konfirmasi sebelum mengubah perangkat saat ujian berjalan.
-        $sedangMengerjakan = $this->jumlahSedangMengerjakan($paket);
+        // Per ujian: tombol Lepas/Tambah/Hapus dikunci selama ada siswa mengerjakan. Jumlah anggota
+        // juga dipakai modal Edit Paket (konfirmasi mengubah perangkat saat ujian berjalan).
+        $sedangPerUjian = Ujian::sedangMengerjakan($paket->ujian->pluck('uuid')->concat($calonUjian->pluck('uuid')));
+        $sedangMengerjakan = (int) $paket->ujian->sum(fn ($u) => (int) ($sedangPerUjian[$u->uuid] ?? 0));
 
-        return view('ujian.paket.show', compact('paket', 'calonUjian', 'sedangMengerjakan'));
+        return view('ujian.paket.show', compact('paket', 'calonUjian', 'sedangMengerjakan', 'sedangPerUjian'));
     }
 
     /** Tak ada halaman edit terpisah — form edit tampil sbg modal inline di show(), POST langsung ke update(). */
@@ -166,6 +162,9 @@ class UjianPaketController extends Controller implements HasMiddleware
     public function destroy(Request $request, UjianPaket $paket)
     {
         abort_unless($this->bolehKelola($request->user(), $paket), 403);
+        if ($alasan = Ujian::alasanTakBolehPindahPaket($paket->ujian()->pluck('uuid'))) {
+            return back()->with('error', $alasan);
+        }
         // Ujian anggota TIDAK ikut terhapus (id_ujian_paket nullOnDelete) — cuma folder-nya yg lenyap.
         $paket->delete();
 
@@ -179,6 +178,9 @@ class UjianPaketController extends Controller implements HasMiddleware
 
         $ujian = Ujian::whereNull('id_ujian_paket')->findOrFail($data['id_ujian']);
         abort_unless($this->bolehKelola($request->user(), $paket) || $ujian->created_by === $request->user()->uuid, 403);
+        if ($alasan = Ujian::alasanTakBolehPindahPaket([$ujian->uuid])) {
+            return back()->with('error', $alasan);
+        }
         $ujian->update(['id_ujian_paket' => $paket->uuid]);
 
         return back()->with('success', "Ujian \"{$ujian->judul}\" ditambahkan ke paket.");
@@ -188,6 +190,9 @@ class UjianPaketController extends Controller implements HasMiddleware
     {
         abort_unless($this->bolehKelola($request->user(), $paket), 403);
         abort_unless($ujian->id_ujian_paket === $paket->uuid, 404);
+        if ($alasan = Ujian::alasanTakBolehPindahPaket([$ujian->uuid])) {
+            return back()->with('error', $alasan);
+        }
 
         $idSesiList = $paket->jadwal()->where('id_ujian', $ujian->uuid)->pluck('id_sesi')->filter()->unique();
         $paket->jadwal()->where('id_ujian', $ujian->uuid)->delete();
