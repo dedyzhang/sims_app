@@ -16,9 +16,7 @@
     .edu-hero .sims-welcome::after{inset:0 0 auto;height:4px;background:linear-gradient(90deg,#1e3a8a 70%,#fbbc05 70%)}
     .sims-welcome .welcome-copy h1{font-size:clamp(20px,5.2cqw,30px)}
     .sims-welcome .welcome-quote blockquote{font-size:13.5px}
-    .sims-welcome .campus-scene{position:static;display:block;width:100%;height:auto;aspect-ratio:2/1;object-fit:cover;object-position:center;mask-image:linear-gradient(transparent,#000 22%)}
-    /* Jendela laptop yang disempitkan (pakai mouse) tetap rata kanan; HP di tengah. */
-    @media (hover:hover) and (pointer:fine){.sims-welcome .campus-scene{object-position:right center}}
+    .sims-welcome .campus-scene{position:static;display:block;width:100%;height:auto;aspect-ratio:2/1;object-fit:cover;object-position:right center;mask-image:linear-gradient(transparent,#000 22%)}
 }
 </style>
 @endpush
