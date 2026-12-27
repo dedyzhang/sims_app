@@ -795,4 +795,34 @@ class UjianHardeningTest extends TestCase
         $this->actingAs($this->siswaUser)->withHeader('X-Sims-Exam-Key', $key)->withHeader('User-Agent', 'okhttp/4.12.0')
             ->get(route('ujian.siswa.kerjakan', [$ujian, $att]))->assertOk()->assertSee('Soal dummy nomor 1');
     }
+
+    /**
+     * throttle tanpa prefix memakai SATU hitungan per user untuk semua rute: polling status/sinkron
+     * dulu menghabiskan jatah 10x/menit "Kumpulkan" & "Mulai", sehingga klik pertama siswa dijawab 429.
+     */
+    public function test_polling_ujian_tidak_menghabiskan_jatah_kumpulkan_dan_mulai(): void
+    {
+        [$ujian, $soal] = $this->buatUjian('bebas', 2);
+        $att = $this->attempt($ujian, $soal);
+        $this->actingAs($this->siswaUser);
+
+        for ($i = 0; $i < 12; $i++) {
+            $this->getJson(route('ujian.siswa.status', [$ujian, $att]))->assertOk();
+        }
+
+        $this->assertNotSame(429, $this->postJson(route('ujian.siswa.start', $ujian), ['token' => 'salah'])->status());
+        $this->assertNotSame(429, $this->postJson(route('ujian.siswa.submit', [$ujian, $att]))->status());
+    }
+
+    public function test_kumpulkan_tetap_dibatasi_sepuluh_kali_per_menit(): void
+    {
+        [$ujian, $soal] = $this->buatUjian('bebas', 2);
+        $att = $this->attempt($ujian, $soal);
+        $this->actingAs($this->siswaUser);
+
+        for ($i = 0; $i < 10; $i++) {
+            $this->assertNotSame(429, $this->postJson(route('ujian.siswa.submit', [$ujian, $att]))->status());
+        }
+        $this->postJson(route('ujian.siswa.submit', [$ujian, $att]))->assertStatus(429);
+    }
 }
