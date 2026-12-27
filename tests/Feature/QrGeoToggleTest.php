@@ -102,6 +102,19 @@ class QrGeoToggleTest extends TestCase
         }
     }
 
+    public function test_siswa_tanpa_wajah_tetap_mendapat_konfigurasi_lokasi_absen(): void
+    {
+        $this->setupQr();
+        Setting::set('wajib_daftar_wajah', '1');
+        [$user, $siswa] = $this->siswaUser();
+        $siswa->forceFill(['face_descriptor' => null])->save();
+
+        $this->actingAs($user->fresh())->get('/absen-qr')->assertOk();
+        $this->getJson(route('absen.qr.geoConfig'))->assertOk()->assertJsonPath('ok', true);
+        // Halaman lain tetap mewajibkan daftar wajah.
+        $this->get('/dashboard')->assertRedirect(route('face.self'));
+    }
+
     public function test_default_geo_wajib_aktif(): void
     {
         $this->assertTrue(Geofence::wajib());

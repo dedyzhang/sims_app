@@ -879,11 +879,12 @@
                 <div class="grid sm:grid-cols-3 gap-3">
                     <div>
                         <label class="form-label">Latitude (utama)</label>
-                        <input type="text" name="sekolah_lat" x-model="lat" class="form-input font-mono" placeholder="-0.917">
+                        <input type="text" name="sekolah_lat" x-model="lat" class="form-input font-mono" placeholder="Salin dari Google Maps">
+                        <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Tanda minus hanya untuk lokasi di selatan khatulistiwa.</p>
                     </div>
                     <div>
                         <label class="form-label">Longitude (utama)</label>
-                        <input type="text" name="sekolah_lng" x-model="lng" class="form-input font-mono" placeholder="104.46">
+                        <input type="text" name="sekolah_lng" x-model="lng" class="form-input font-mono" placeholder="Salin dari Google Maps">
                     </div>
                     <div>
                         <label class="form-label">Radius utama (meter)</label>
