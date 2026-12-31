@@ -14,9 +14,21 @@ use App\Models\UjianAttempt;
  */
 final class ExamKey
 {
-    /** play/kiosk = shell Android (handshake); seb = Safe Exam Browser (BEK terverifikasi). */
-    public const FLAVOR = ['play', 'kiosk', 'seb'];
+    /** play/kiosk = shell Android, ios = shell iPhone (handshake); seb = Safe Exam Browser (BEK terverifikasi). */
+    public const FLAVOR = ['play', 'kiosk', 'ios', 'seb'];
     public const FLAVOR_ANDROID = ['play', 'kiosk'];
+
+    /** Sakelar aplikasi ujian iPhone (config ujian_shell.ios_aktif, bawaan mati). */
+    public static function iosAktif(): bool
+    {
+        return (bool) config('ujian_shell.ios_aktif', false);
+    }
+
+    /** Nomor versi aplikasi Android dan iPhone berjalan sendiri-sendiri. */
+    public static function versiMinimum(string $flavor): int
+    {
+        return (int) config($flavor === 'ios' ? 'ujian_shell.versi_minimum_ios' : 'ujian_shell.versi_minimum', 1);
+    }
 
     public static function terbitkan(UjianAttempt $attempt, string $idPerangkat, int $versiApp, string $flavor): string
     {
@@ -47,7 +59,8 @@ final class ExamKey
             return null;
         }
         if (! in_array($flavor, self::FLAVOR, true)
-            || ($flavor !== 'seb' && (int) $versi < (int) config('ujian_shell.versi_minimum', 1))) {
+            || ($flavor === 'ios' && ! self::iosAktif())
+            || ($flavor !== 'seb' && (int) $versi < self::versiMinimum($flavor))) {
             return null;
         }
 

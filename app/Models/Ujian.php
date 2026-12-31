@@ -28,7 +28,7 @@ class Ujian extends Model
     public const KLIEN_SHELL_ANDROID = 'wajib_shell_android';
     public const KLIEN_KIOSK_ANDROID = 'wajib_kiosk_android';
     public const KLIEN_SEB_IOS = 'wajib_seb_ios';
-    /** Gabungan utk kelas campuran: Android SIMS (play/kiosk) ATAU SEB (iPhone/iPad). */
+    /** Gabungan utk kelas campuran: Android SIMS (play/kiosk), SEB, ATAU aplikasi SIMS iPhone bila dinyalakan. */
     public const KLIEN_TERKUNCI = 'wajib_klien_terkunci';
     public const KEBIJAKAN_KLIEN = [self::KLIEN_BEBAS, self::KLIEN_SHELL_ANDROID, self::KLIEN_KIOSK_ANDROID, self::KLIEN_SEB_IOS, self::KLIEN_TERKUNCI];
 
@@ -406,7 +406,7 @@ class Ujian extends Model
             self::KLIEN_SHELL_ANDROID => ['play', 'kiosk'],
             self::KLIEN_KIOSK_ANDROID => ['kiosk'],
             self::KLIEN_SEB_IOS       => ['seb'],
-            self::KLIEN_TERKUNCI      => ['play', 'kiosk', 'seb'],
+            self::KLIEN_TERKUNCI      => \App\Support\ExamKey::iosAktif() ? ['play', 'kiosk', 'ios', 'seb'] : ['play', 'kiosk', 'seb'],
             default                   => null,
         };
     }
