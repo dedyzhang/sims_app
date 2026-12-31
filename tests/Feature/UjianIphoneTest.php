@@ -146,6 +146,15 @@ class UjianIphoneTest extends TestCase
         }
     }
 
+    public function test_klien_disahkan_tidak_dicatat_tanpa_layar_penuh(): void
+    {
+        $attempt = $this->attempt();
+        $key = $this->handshake($attempt)->assertOk()->json('exam_key');
+        $this->buka($attempt, $key)->assertSee('klienTerkunci: true', false)
+            ->assertSee('this._tanpaFs = !this.fsDidukung && !cfg.klienTerkunci;', false)
+            ->assertSee('} else if (!window.SimsExamShell || cfg.klienTerkunci) {', false);
+    }
+
     public function test_flavor_harus_sesuai_penanda_dan_versi_iphone_dihitung_terpisah(): void
     {
         $attempt = $this->attempt();

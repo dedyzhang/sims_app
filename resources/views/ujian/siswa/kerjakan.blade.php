@@ -628,7 +628,7 @@ function ujianKerjakan(cfg) {
             const req = el.requestFullscreen || el.webkitRequestFullscreen;
             if (req) {
                 Promise.resolve(req.call(el)).then(() => { this.fsActive = true; }).catch(() => {});
-            } else {
+            } else if (!window.SimsExamShell || cfg.klienTerkunci) { // aplikasi ujian: tunggu Exam Key sah dulu
                 this.fsActive = true; // browser tanpa Fullscreen API (fallback jujur, bukan proteksi penuh)
             }
         },
@@ -1222,7 +1222,8 @@ function ujianKerjakan(cfg) {
 
         async heartbeat() {
             try {
-                const url = cfg.urlStatus + (this._tanpaFs ? '?tf=1' : '');
+                // Dicatat begitu soal benar2 terbuka tanpa layar penuh, bukan saat gerbang/handshake masih tampil.
+                const url = cfg.urlStatus + (this._tanpaFs && this.fsActive ? '?tf=1' : '');
                 const res = await fetch(url, {
                     headers: { 'Accept': 'application/json', 'X-Perangkat-Token': cfg.perangkatToken },
                 });
@@ -1258,7 +1259,8 @@ function ujianKerjakan(cfg) {
         },
 
         pasangDeteksiTambahan() {
-            this._tanpaFs = !this.fsDidukung;
+            // Klien terkunci yg disahkan server tak butuh layar penuh: jangan dicatat sbg pelanggaran info.
+            this._tanpaFs = !this.fsDidukung && !cfg.klienTerkunci;
             // Jendela kehilangan fokus (mis. aplikasi lain/split screen) — tunggu 1,5 dtk agar klik
             // elemen di dalam halaman tak terhitung.
             window.addEventListener('blur', () => {
