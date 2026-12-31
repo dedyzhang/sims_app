@@ -1094,17 +1094,20 @@ class UjianSiswaController extends Controller implements HasMiddleware
     private function tolakKlienSebelumMulai(Request $request, Ujian $ujian): ?array
     {
         $shell = $this->dariAplikasiUjianAndroid($request);
+        $ios = $this->dariAplikasiUjianIos($request);
         $seb = $this->dariSafeExamBrowser($request);
         $izin = $ujian->flavorKlienDiizinkan();
 
         if ($izin !== null && $izin !== []) {
             $bolehShell = array_intersect($izin, ExamKey::FLAVOR_ANDROID) !== [];
+            $bolehIos = in_array('ios', $izin, true);
             $bolehSeb = in_array('seb', $izin, true);
-            if (($bolehShell && $shell) || ($bolehSeb && $seb)) {
+            if (($bolehShell && $shell) || ($bolehIos && $ios) || ($bolehSeb && $seb)) {
                 return null;
             }
 
             $pesan = match (true) {
+                $bolehIos => 'Ujian ini hanya bisa dimulai dari aplikasi ujian SIMS (Android atau iPhone) atau Safe Exam Browser dengan profil ujian dari sekolah. Buka ujian dari salah satu aplikasi itu, atau hubungi pengawas.',
                 $bolehShell && $bolehSeb => 'Ujian ini hanya bisa dimulai dari aplikasi ujian SIMS (Android) atau Safe Exam Browser dengan profil ujian dari sekolah. Buka ujian dari salah satu aplikasi itu, atau hubungi pengawas.',
                 $bolehSeb => 'Ujian ini hanya bisa dimulai dari Safe Exam Browser dengan profil ujian dari sekolah. Buka ujian dari aplikasi tersebut, atau hubungi pengawas.',
                 default => 'Ujian ini hanya bisa dimulai dari aplikasi ujian SIMS (Android). Buka aplikasi, aktifkan Mode Ujian, lalu masukkan token di sana.',
@@ -1115,8 +1118,10 @@ class UjianSiswaController extends Controller implements HasMiddleware
 
         // Ujian bebas tetap wajib layar penuh (kerjakan.blade). Browser iPhone/iPod tak punya Fullscreen API
         // → gerbang tak pernah lolos; dulu attempt & timer tetap dibuat. iPadOS memakai UA desktop & mendukungnya.
-        if (! $shell && ! $seb && preg_match('/\b(iPhone|iPod)\b/', (string) $request->userAgent())) {
-            return ['Browser di iPhone tidak mendukung layar penuh, jadi ujian tidak bisa dimulai di sini. Gunakan laptop/komputer, aplikasi ujian SIMS (Android), atau Safe Exam Browser.', 'layar_penuh_tidak_didukung'];
+        if (! $shell && ! $ios && ! $seb && preg_match('/\b(iPhone|iPod)\b/', (string) $request->userAgent())) {
+            $aplikasi = ExamKey::iosAktif() ? 'aplikasi ujian SIMS (Android atau iPhone)' : 'aplikasi ujian SIMS (Android)';
+
+            return ["Browser di iPhone tidak mendukung layar penuh, jadi ujian tidak bisa dimulai di sini. Gunakan laptop/komputer, {$aplikasi}, atau Safe Exam Browser.", 'layar_penuh_tidak_didukung'];
         }
 
         return null;
@@ -1134,6 +1139,15 @@ class UjianSiswaController extends Controller implements HasMiddleware
     private function dariAplikasiUjianAndroid(Request $request): bool
     {
         return (bool) preg_match('#\bSIMS-[A-Z]+-Exam/\d+#', (string) $request->userAgent());
+    }
+
+    /**
+     * Penanda WebView aplikasi ujian SIMS di iPhone ("SIMS-SMP-ExamIOS/1"). Aplikasi memasangnya hanya
+     * saat Akses Terpandu aktif & hanya di halaman ujian. Selama sakelar mati selalu dianggap browser biasa.
+     */
+    private function dariAplikasiUjianIos(Request $request): bool
+    {
+        return ExamKey::iosAktif() && preg_match('#\bSIMS-[A-Z]+-ExamIOS/\d+#', (string) $request->userAgent());
     }
 
     /**
@@ -1158,15 +1172,17 @@ class UjianSiswaController extends Controller implements HasMiddleware
      * jadi cookie sims_ek yg diterbitkan di browser ujian (terkunci) ikut terkirim dari WebView
      * portal biasa (tanpa pin layar/Jangan Ganggu) → halaman soal terbuka di sana. Exam Key dari
      * COOKIE kini hanya sah bila permintaannya juga datang dari klien yg sesuai flavor-nya:
-     * play/kiosk = UA browser ujian "SIMS-*-Exam", seb = penanda Safe Exam Browser.
+     * play/kiosk = UA browser ujian "SIMS-*-Exam", ios = "SIMS-*-ExamIOS", seb = penanda Safe Exam Browser.
      * Exam Key dari HEADER tak disentuh: halaman di WebView portal tak bisa membaca cookie
      * HttpOnly utk menyalinnya ke header, dan laporan native shell memakai jalur header.
      */
     private function klienCocokFlavor(Request $request, string $flavor): bool
     {
-        return in_array($flavor, ExamKey::FLAVOR_ANDROID, true)
-            ? $this->dariAplikasiUjianAndroid($request)
-            : $this->dariSafeExamBrowser($request);
+        return match (true) {
+            in_array($flavor, ExamKey::FLAVOR_ANDROID, true) => $this->dariAplikasiUjianAndroid($request),
+            $flavor === 'ios'                                => $this->dariAplikasiUjianIos($request),
+            default                                          => $this->dariSafeExamBrowser($request),
+        };
     }
 
     /** @return array{perangkat: string, versi: int, flavor: string}|null */
@@ -1217,7 +1233,7 @@ class UjianSiswaController extends Controller implements HasMiddleware
     }
 
     /**
-     * Handshake shell Android: menukar identitas perangkat+versi dgn Exam Key (cookie HttpOnly
+     * Handshake shell Android/iPhone: menukar identitas perangkat+versi dgn Exam Key (cookie HttpOnly
      * sims_ek + body JSON). Hanya utk siswa pemilik attempt; versi di bawah minimum ditolak 426.
      */
     public function handshakeShell(Request $request, Ujian $ujian, UjianAttempt $attempt)
@@ -1228,14 +1244,16 @@ class UjianSiswaController extends Controller implements HasMiddleware
         abort_unless($attempt->status === UjianAttempt::STATUS_IN_PROGRESS, 422, 'Ujian ini sudah dikumpulkan.');
         // Laporan tim Android 13-12-2026: Exam Key hanya diterbitkan ke browser ujian (UA "SIMS-*-Exam"),
         // bukan ke WebView portal biasa di aplikasi yg sama.
-        if (! $this->dariAplikasiUjianAndroid($request)) {
+        $ios = $this->dariAplikasiUjianIos($request);
+        if (! $ios && ! $this->dariAplikasiUjianAndroid($request)) {
             return response()->json(['ok' => false, 'message' => 'Buka ujian dari browser ujian di aplikasi SIMS (Mode Ujian), bukan dari halaman portal biasa.'], 403);
         }
 
         $data = $request->validate([
             'device_id'   => ['required', 'string', 'min:8', 'max:64', 'regex:/^[A-Za-z0-9_\-]+$/'],
             'app_version' => 'required|integer|min:1',
-            'flavor'      => 'required|in:' . implode(',', ExamKey::FLAVOR_ANDROID),
+            // Flavor harus sesuai penanda User-Agent: iPhone tak bisa mengaku Android, atau sebaliknya.
+            'flavor'      => 'required|in:' . implode(',', $ios ? ['ios'] : ExamKey::FLAVOR_ANDROID),
             // Hasil cek lokal shell (root/emulator/USB debugging/opsi developer). Klaim klien —
             // lapisan tambahan saja; verifikasi kuat = Play Integrity (fitur-flag, belum aktif).
             'integritas'   => 'nullable|array|max:8',
@@ -1248,14 +1266,16 @@ class UjianSiswaController extends Controller implements HasMiddleware
                 'message' => 'Perangkat ini tidak memenuhi syarat ujian (' . implode(', ', $masalah) . '). Matikan USB debugging atau gunakan perangkat lain, lalu hubungi pengawas.',
             ], 403);
         }
-        if ($data['app_version'] < (int) config('ujian_shell.versi_minimum', 1)) {
+        if ($data['app_version'] < ExamKey::versiMinimum($data['flavor'])) {
             return response()->json(['ok' => false, 'message' => 'Versi aplikasi ujian terlalu lama. Perbarui aplikasi.'], 426);
         }
         $izin = $ujian->flavorKlienDiizinkan();
         if ($izin !== null && ! in_array($data['flavor'], $izin, true)) {
-            return response()->json(['ok' => false, 'message' => $ujian->kebijakanKlien() === Ujian::KLIEN_SEB_IOS
-                ? 'Ujian ini hanya bisa dikerjakan di Safe Exam Browser.'
-                : 'Ujian ini hanya untuk perangkat kiosk sekolah.'], 403);
+            return response()->json(['ok' => false, 'message' => match ($ujian->kebijakanKlien()) {
+                Ujian::KLIEN_SEB_IOS       => 'Ujian ini hanya bisa dikerjakan di Safe Exam Browser.',
+                Ujian::KLIEN_SHELL_ANDROID => 'Ujian ini hanya bisa dikerjakan di aplikasi ujian SIMS (Android).',
+                default                    => 'Ujian ini hanya untuk perangkat kiosk sekolah.',
+            }], 403);
         }
 
         $key = ExamKey::terbitkan($attempt, $data['device_id'], (int) $data['app_version'], $data['flavor']);

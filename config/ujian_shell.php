@@ -3,6 +3,10 @@
 return [
     // Versi minimum aplikasi ujian SIMS (versionCode) yang boleh memegang Exam Key.
     'versi_minimum' => (int) env('UJIAN_SHELL_VERSI_MINIMUM', 1),
+    // Aplikasi ujian SIMS di iPhone (Akses Terpandu). MATI secara bawaan: selama false, server menolak
+    // ujian dari iPhone persis seperti sebelumnya. Nyalakan setelah aplikasi iPhone dirilis & diuji.
+    'ios_aktif' => (bool) env('UJIAN_SHELL_IOS_AKTIF', false),
+    'versi_minimum_ios' => (int) env('UJIAN_SHELL_VERSI_MINIMUM_IOS', 1),
     // Umur Exam Key melewati batas waktu attempt (detik) — toleransi jam/sinkron.
     'toleransi_detik' => 900,
     // Play Integrity: fitur-flag; DIMATIKAN sampai proyek Google Cloud + kredensial tersedia.
