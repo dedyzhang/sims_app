@@ -217,6 +217,21 @@ class UjianLockoutTest extends TestCase
             ->assertOk()->assertDontSee('data-ujian-terkunci', false);
     }
 
+    public function test_halaman_terkunci_tanpa_token_perangkat_tahu_kunci_dibuka_lewat_status(): void
+    {
+        \App\Services\UjianHeartbeat::daftarkanPerangkat($this->attempt, 'browser-hp');
+        $status = route('ujian.siswa.status', [$this->ujian, $this->attempt]);
+
+        $this->attempt->update(['dikunci' => true]);
+        $this->actingAs($this->siswaUser)->get(route('ujian.siswa.kerjakan', [$this->ujian, $this->attempt]))
+            ->assertOk()->assertSee('data-ujian-terkunci', false)->assertSee($this->attempt->uuid . '\/status', false);
+        $this->getJson($status)->assertOk()->assertJson(['perangkat_aktif' => false, 'dikunci' => true, 'kunci_terbuka' => false]);
+
+        // Perangkat tanpa token tetap dianggap terkunci oleh halaman soal; hanya 'kunci_terbuka' yg berubah.
+        $this->attempt->update(['dikunci' => false]);
+        $this->getJson($status)->assertOk()->assertJson(['perangkat_aktif' => false, 'dikunci' => true, 'kunci_terbuka' => true]);
+    }
+
     public function test_mulai_ujian_bebas_dari_browser_biasa_tetap_boleh(): void
     {
         // setUp sudah memulai ujian kebijakan 'bebas' dari klien tanpa penanda aplikasi ujian.

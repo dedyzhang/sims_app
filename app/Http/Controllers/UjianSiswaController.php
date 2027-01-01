@@ -563,7 +563,12 @@ class UjianSiswaController extends Controller implements HasMiddleware
 
         // Perangkat lama (bukan perangkat aktif) diberi tahu; tak mencatat kehadirannya.
         if (! UjianHeartbeat::tokenCocok($hb['perangkat'], self::tokenPerangkat($request))) {
-            return response()->json(['perangkat_aktif' => false, 'status' => $info['status'], 'dikunci' => true]);
+            // 'kunci_terbuka' dipakai halaman Ujian Terkunci (sengaja tak diberi token perangkat) utk tahu
+            // pengawas sudah membuka kunci. Halaman soal tetap membaca 'dikunci' => true.
+            return response()->json([
+                'perangkat_aktif' => false, 'status' => $info['status'], 'dikunci' => true,
+                'kunci_terbuka' => ! $info['dikunci'],
+            ]);
         }
         UjianHeartbeat::tandaiTerlihatBilaPerlu($attempt, $hb['terlihat']);
 

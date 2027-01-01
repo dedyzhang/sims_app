@@ -50,12 +50,15 @@ class UjianRuanganMonitorController extends Controller
                 ->whereDate('tanggal', now()->toDateString())
                 ->pluck('id_ujian')->filter()->unique()->all();
 
-            $baUjianIds = UjianBeritaAcara::where('id_ruangan', $ruangan->uuid)
-                ->whereDate('tanggal', now()->toDateString())
-                ->with('ujianList')
-                ->get()
-                ->flatMap(fn ($ba) => $ba->ujianList->pluck('uuid'))
-                ->filter()
+            // ID-nya saja dlm satu query (dulu memuat semua BA + model ujiannya tiap poll).
+            $baUjianIds = UjianBeritaAcara::query()
+                ->join('ujian_berita_acara_ujian as isi', 'isi.id_berita_acara', '=', 'ujian_berita_acara.uuid')
+                ->join('ujians', 'ujians.uuid', '=', 'isi.id_ujian')
+                ->whereNull('ujians.deleted_at')
+                ->where('ujian_berita_acara.id_ruangan', $ruangan->uuid)
+                ->whereDate('ujian_berita_acara.tanggal', now()->toDateString())
+                ->distinct()
+                ->pluck('isi.id_ujian')
                 ->all();
 
             return array_values(array_unique(array_merge($jadwalIds, $baUjianIds)));
@@ -67,6 +70,21 @@ class UjianRuanganMonitorController extends Controller
     }
 
     /**
+     * Pasang relasi belongsTo dari model yg SUDAH dimuat ($dikenal) supaya baris yg sama tak
+     * di-query lagi; yg belum dikenal tetap dimuat sekali.
+     */
+    private function pakaiUlang(\Illuminate\Database\Eloquent\Collection $models, string $relasi, string $kolom, \Illuminate\Support\Collection $dikenal): void
+    {
+        $dikenal = $dikenal->filter()->keyBy('uuid');
+        foreach ($models as $model) {
+            if ($ada = $dikenal->get($model->{$kolom})) {
+                $model->setRelation($relasi, $ada);
+            }
+        }
+        $models->loadMissing($relasi);
+    }
+
+    /**
      * SEMUA mapel + token hari ini utk PAKET ini (bukan cuma kelas yg kebetulan jadi
      * peserta ruangan ini) — pengawas bisa bantu siswa tingkat/mapel apa pun yg ujian hari
      * itu tanpa perlu minta guru mapel/admin. Token dikelompokkan per tingkat (bukan
@@ -74,12 +92,12 @@ class UjianRuanganMonitorController extends Controller
      * UjianKelas) — digabung jadi satu string malah bikin pengawas salah kasih token ke
      * kelas yg salah.
      */
-    private function tokenHariIni(UjianRuangan $ruangan): \Illuminate\Support\Collection
+    private function tokenHariIni(UjianRuangan $ruangan, \Illuminate\Support\Collection $sesiHariIni): \Illuminate\Support\Collection
     {
         return \Illuminate\Support\Facades\Cache::remember(
             'ujian_ruangan_token_hari_ini_' . $ruangan->uuid . '_' . now()->toDateString(),
             60,
-            function () use ($ruangan) {
+            function () use ($ruangan, $sesiHariIni) {
                 $idUjianHariIni = $this->idUjianHariIni($ruangan);
                 if (empty($idUjianHariIni)) {
                     return collect();
@@ -90,9 +108,12 @@ class UjianRuanganMonitorController extends Controller
                 // Budi Pekerti dibagi Islam/Buddha/Kristen, mapel sama tapi judul beda — dipecah
                 // per varian & diberi nama variannya, supaya pengawas tahu token mana utk agama apa
                 // (dulu 5 kartu "Pendidikan Agama dan Budi Pekerti" tanpa beda). Lihat Ujian::namaVarian().
-                return UjianKelas::with(['ujian.pelajaran', 'kelas'])
-                    ->whereIn('id_ujian', $idUjianHariIni)
-                    ->get()
+                $ujianKelas = UjianKelas::whereIn('id_ujian', $idUjianHariIni)->get();
+                $this->pakaiUlang($ujianKelas, 'ujian', 'id_ujian', $sesiHariIni->flatMap(fn ($s) => $s->jadwal->pluck('ujian')));
+                $ujianKelas->loadMissing('ujian.pelajaran');
+                $this->pakaiUlang($ujianKelas, 'kelas', 'id_kelas', $ruangan->peserta->pluck('siswa.kelas'));
+
+                return $ujianKelas
                     ->filter(fn ($uk) => $uk->ujian)
                     ->groupBy(fn ($uk) => $uk->ujian->id_pelajaran ?: 'ujian:' . $uk->id_ujian)
                     ->flatMap(function ($grpMapel) {
@@ -252,8 +273,7 @@ class UjianRuanganMonitorController extends Controller
     {
         return $this->retryOnDbBusy(function () use ($ruangan) {
             $this->authorize('awasi', $ruangan);
-            // 'paket.ujian.pelajaran' ikut di-eager-load supaya $pilihanMapel di bawah tak lazy-load per baris.
-            $ruangan->load(['paket.ujian.pelajaran', 'peserta.siswa.kelas']);
+            $ruangan->load(['paket', 'peserta.siswa.kelas']);
             activity('ujian_ruangan')
                 ->causedBy(request()->user())
                 ->performedOn($ruangan)
@@ -262,11 +282,16 @@ class UjianRuanganMonitorController extends Controller
 
             $sesiHariIni = $this->sesiHariIni($ruangan);
             // Token per mapel/tingkat (UjianKelas::token_masuk). Token ruangan dicabut FL 13-12-2026.
-            $tokenHariIni = $this->tokenHariIni($ruangan);
+            $tokenHariIni = $this->tokenHariIni($ruangan, $sesiHariIni);
             $adaJadwalHariIni = $sesiHariIni->isNotEmpty();
             $guruList = \Illuminate\Support\Facades\Cache::remember('guru_list_ordered', 300, fn () => Guru::orderBy('nama')->get());
             $baAdhocList = $this->baAdhocHariIni($ruangan);
-            $pilihanMapel = $baAdhocList->isNotEmpty() ? $this->pilihanMapelRuangan($ruangan, $baAdhocList) : collect();
+            $pilihanMapel = collect();
+            if ($baAdhocList->isNotEmpty()) {
+                // Hanya dipakai dropdown mapel BA manual lama — tak perlu dimuat di ruangan tanpa BA itu.
+                $ruangan->loadMissing('paket.ujian.pelajaran');
+                $pilihanMapel = $this->pilihanMapelRuangan($ruangan, $baAdhocList);
+            }
 
             // Satu daftar gabungan terurut jam — tampilan TAK BOLEH bedakan "sesi terjadwal" vs
             // "berita acara manual" (FL: tak mau ada konsep "ad-hoc" lagi). $sesiHariIni/
@@ -458,9 +483,10 @@ class UjianRuanganMonitorController extends Controller
 
             $ujianKelasHariIni = collect();
             if (!empty($idUjianHariIni)) {
-                $ujianKelasHariIni = UjianKelas::with(['ujian.pelajaran', 'kelas'])
+                $ujianKelasHariIni = UjianKelas::with('ujian.pelajaran')
                     ->whereIn('id_ujian', $idUjianHariIni)
                     ->get();
+                $this->pakaiUlang($ujianKelasHariIni, 'kelas', 'id_kelas', $peserta->pluck('siswa.kelas'));
             }
             $ujianKelasByUuid = $ujianKelasHariIni->keyBy('uuid');
 
@@ -471,14 +497,16 @@ class UjianRuanganMonitorController extends Controller
             $attempts = collect();
             if ($allCandidateIds->isNotEmpty()) {
                 $attemptQuery = UjianAttempt::whereIn('id_siswa', $allCandidateIds)
-                    ->where('status', '!=', UjianAttempt::STATUS_DIBATALKAN)
-                    ->with(['ujianKelas.ujian.pelajaran', 'ujianKelas.kelas']);
+                    ->where('status', '!=', UjianAttempt::STATUS_DIBATALKAN);
 
                 if ($ujianKelasHariIni->isNotEmpty()) {
+                    // Semua attempt di sini milik $ujianKelasHariIni — relasinya dipasang di bawah.
                     $attemptQuery->whereIn('id_ujian_kelas', $ujianKelasHariIni->pluck('uuid'));
                 }
 
                 $attempts = $attemptQuery->get(['uuid', 'id_ujian_kelas', 'id_siswa', 'status', 'dikunci', 'batas_waktu_pada']);
+                $this->pakaiUlang($attempts, 'ujianKelas', 'id_ujian_kelas', $ujianKelasHariIni);
+                $attempts->loadMissing(['ujianKelas.ujian.pelajaran', 'ujianKelas.kelas']);
             }
             $attemptsBySiswa = $attempts->groupBy('id_siswa');
 
