@@ -53,16 +53,19 @@ document.addEventListener('DOMContentLoaded', function () {
 
     bunyikanAlarm();
 
-    // Lanjut otomatis setelah pengawas membuka kunci (temuan uji shell 05-12-2026): cek ulang
-    // URL halaman ini dgn jeda 20-30 dtk (acak, agar siswa terkunci tak serempak), hanya saat
-    // halaman terlihat. Begitu respons bukan lagi halaman terkunci, pindah ke sana.
+    // Lanjut otomatis setelah pengawas membuka kunci (temuan uji shell 05-12-2026): cek status
+    // dgn jeda 20-30 dtk (acak, agar siswa terkunci tak serempak), hanya saat halaman terlihat.
+    // Yg ditanya endpoint /status (dari cache), bukan halaman penuh; begitu kunci terbuka,
+    // halaman ini dimuat SEKALI. perangkat_aktif false wajar di sini: halaman ini tak memegang
+    // token perangkat, jadi yg dibaca 'kunci_terbuka'.
     function cekBukaKunci() {
         if (document.hidden) { return jadwalkan(); }
-        fetch(window.location.href, { credentials: 'same-origin', cache: 'no-store', headers: { 'Accept': 'text/html' } })
+        fetch({{ Js::from(route('ujian.siswa.status', [$ujian, $attempt])) }}, { credentials: 'same-origin', cache: 'no-store', headers: { 'Accept': 'application/json' } })
             .then(function (res) {
                 if (!res.ok) { return jadwalkan(); }
-                return res.text().then(function (html) {
-                    if (html.indexOf('data-ujian-terkunci') === -1) { window.location.href = res.url || window.location.href; return; }
+                return res.json().then(function (d) {
+                    const terbuka = d.perangkat_aktif === false ? d.kunci_terbuka === true : d.dikunci === false;
+                    if (terbuka) { window.location.href = window.location.href; return; }
                     jadwalkan();
                 });
             })

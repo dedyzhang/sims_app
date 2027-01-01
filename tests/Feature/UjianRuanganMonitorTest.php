@@ -196,6 +196,26 @@ class UjianRuanganMonitorTest extends TestCase
         }
     }
 
+    /** Query yg sama persis (SQL + binding) tak boleh berulang dlm satu permintaan, termasuk saat cache kosong. */
+    public function test_monitor_dan_poll_tanpa_query_berulang(): void
+    {
+        UjianBeritaAcara::create(['id_ruangan' => $this->ruangan->uuid, 'id_sesi' => $this->sesi->uuid, 'tanggal' => now()->toDateString()])
+            ->ujianList()->attach($this->ujian->uuid);
+        $sql = [];
+        \Illuminate\Support\Facades\DB::listen(function ($q) use (&$sql) {
+            $sql[] = $q->sql . ' | ' . json_encode($q->bindings);
+        });
+
+        foreach (['monitor', 'poll', 'monitor', 'poll'] as $i => $halaman) {
+            if ($i === 0) { // cache token kosong (klaim pengawas hasil scan tetap ada)
+                \Illuminate\Support\Facades\Cache::forget('ujian_ruangan_token_hari_ini_' . $this->ruangan->uuid . '_' . now()->toDateString());
+            }
+            $sql = [];
+            $this->actingAs($this->guruBebas)->get(route('ujian.ruangan.' . $halaman, $this->ruangan))->assertOk();
+            $this->assertSame([], array_keys(array_filter(array_count_values($sql), fn ($n) => $n > 1)), "{$halaman} ke-{$i}");
+        }
+    }
+
     public function test_guru_bebas_bisa_simpan_daftar_hadir(): void
     {
         $siswa = Siswa::where('id_login', $this->siswaUser->uuid)->firstOrFail();

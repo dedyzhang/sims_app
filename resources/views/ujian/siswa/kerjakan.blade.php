@@ -575,12 +575,13 @@ function ujianKerjakan(cfg) {
             document.addEventListener('fullscreenchange', syncFs);
             document.addEventListener('webkitfullscreenchange', syncFs);
             document.addEventListener('visibilitychange', () => {
-                if (document.hidden && !this.intentional && this.fsActive) {
-                    this.laporKeluar('ganti_tab');
-                }
-                // Kirim jawaban tertunda di background saat tab diminimalkan
+                // Kirim jawaban tertunda di background saat tab diminimalkan — SEBELUM laporKeluar():
+                // setelah terkunci server menolaknya (403).
                 if (document.hidden && Object.keys(this._dirtyQueue).length > 0) {
                     this.flushPendingAnswersBeacon();
+                }
+                if (document.hidden && !this.intentional && this.fsActive) {
+                    this.laporKeluar('ganti_tab');
                 }
             });
 
@@ -982,12 +983,18 @@ function ujianKerjakan(cfg) {
                 // Jangan menembak saat server sudah menolak final / sedang dalam jeda "sibuk"
                 // (tiap ganti aplikasi/layar mati memicu ini — di HP yg sedang diblokir hosting,
                 // tembakan tambahan cuma memperpanjang blokirnya).
-                if (this._sinkronDitutup || Date.now() < this._syncJedaSampai) return;
+                // Terkunci: pasti ditolak 403; jawaban tetap di perangkat & dikirim setelah kunci dibuka.
+                if (this.terkunci || this._sinkronDitutup || Date.now() < this._syncJedaSampai) return;
                 const keys = Object.keys(this._dirtyQueue);
                 if (keys.length === 0) return;
                 const items = keys.map(k => this.payloadKirim(this._dirtyQueue[k]));
                 const payload = JSON.stringify({ jawaban: items, perangkat_token: cfg.perangkatToken });
-                
+                // Meninggalkan halaman memicu beforeunload, pagehide & visibilitychange berurutan:
+                // isi yg sama cukup dikirim sekali.
+                if (payload === this._beaconTerakhir && Date.now() - this._beaconPada < 2000) return;
+                this._beaconTerakhir = payload;
+                this._beaconPada = Date.now();
+
                 fetch(cfg.urlSinkronBatch, {
                     method: 'POST',
                     keepalive: true,
