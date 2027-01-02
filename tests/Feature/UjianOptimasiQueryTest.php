@@ -182,12 +182,47 @@ class UjianOptimasiQueryTest extends TestCase
         $daftar = $this->rekamQuery(fn () => $this->actingAs($siswa)->withHeaders($h)
             ->postJson(route('ujian.siswa.submit', [$this->ujian, $attempt]))->assertOk());
 
-        // Sebelum: 17 query (attempt 4x, ujian_kelas/ujian 3x). Sisa duplikat ada di UjianGrader (penilaian, tak diubah).
-        $this->assertLessThanOrEqual(14, count($daftar));
-        $this->assertSame(2, $this->hitung($daftar, '/from "ujian_kelas"/'));
+        // Attempt dibaca 2x: route binding + row lock (wajib). Jawaban & ujian_kelas cukup sekali.
+        $this->assertLessThanOrEqual(10, count($daftar));
+        $this->assertSame(2, $this->hitung($daftar, '/from "ujian_attempts"/'));
+        $this->assertSame(1, $this->hitung($daftar, '/from "ujian_jawaban"/'));
+        $this->assertSame(1, $this->hitung($daftar, '/from "ujian_kelas"/'));
         $segar = $attempt->fresh();
         $this->assertSame(UjianAttempt::STATUS_DINILAI, $segar->status);
         $this->assertEquals(100, (float) $segar->total_skor);
+    }
+
+    /** Kumpul (data di memori) & nilai ulang (baca ulang DB) wajib memberi nilai yg sama, termasuk skor berdesimal. */
+    public function test_nilai_kumpul_dan_kumpul_otomatis_sama_dengan_nilai_ulang(): void
+    {
+        $this->soal->update(['poin' => 3, 'meta' => ['poin_salah' => -0.335]]);
+        $soal2 = UjianSoal::create(['id_ujian' => $this->ujian->uuid, 'tipe' => 'match', 'teks_soal' => 'pasangkan', 'poin' => 2, 'urutan' => 2, 'skor_mode' => 'proporsional',
+            'meta' => ['pairs' => [['left' => 'a', 'right' => '1'], ['left' => 'b', 'right' => '2']], 'poin_salah' => -0.125]]);
+        $salah = UjianSoalOpsi::where('id_soal', $this->soal->uuid)->where('is_benar', false)->value('uuid');
+
+        foreach (['manual', 'otomatis'] as $cara) {
+            [$siswa, $attempt, $h] = $this->mulai('siswa_' . $cara);
+            \App\Models\UjianJawaban::create(['id_attempt' => $attempt->uuid, 'id_soal' => $this->soal->uuid, 'id_opsi_dipilih' => $salah]);
+            \App\Models\UjianJawaban::create(['id_attempt' => $attempt->uuid, 'id_soal' => $soal2->uuid, 'jawaban_pasangan' => ['a' => '1', 'b' => 'x']]);
+
+            if ($cara === 'manual') {
+                $this->actingAs($siswa)->withHeaders($h)->postJson(route('ujian.siswa.submit', [$this->ujian, $attempt]))->assertOk();
+            } else {
+                $daftar = $this->rekamQuery(fn () => app(\App\Services\UjianGrader::class)->autoSubmitKarenaWaktuHabis($attempt));
+                $this->assertSame(1, $this->hitung($daftar, '/from "ujian_attempts"/'));
+                $this->assertSame(1, $this->hitung($daftar, '/from "ujian_jawaban"/'));
+            }
+
+            $kumpul = $attempt->fresh();
+            $this->assertSame(UjianAttempt::STATUS_DINILAI, $kumpul->status);
+            $this->assertSame($cara === 'otomatis', $kumpul->auto_submit);
+            // (-0,34 + 1,88) dari 7 poin.
+            $this->assertSame('22.00', $kumpul->total_skor);
+
+            app(\App\Services\UjianGrader::class)->finalisasiObjektif($attempt->fresh());
+            $ulang = $attempt->fresh();
+            $this->assertSame([$kumpul->skor_objektif, $kumpul->total_skor, $kumpul->status], [$ulang->skor_objektif, $ulang->total_skor, $ulang->status]);
+        }
     }
 
     public function test_halaman_ujian_siswa_melewati_query_layout_yang_tak_dipakai(): void

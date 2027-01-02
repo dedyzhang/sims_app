@@ -960,7 +960,7 @@ class UjianSiswaController extends Controller implements HasMiddleware
                     // Baris terkunci yg baru di-update sudah segar (dulu fresh() = baca ulang); relasi
                     // ujian_kelas→ujian dipasang dari model yg sudah dimuat (dulu di-query ulang grader).
                     $attempt->setRelation('ujianKelas', $ujianKelas->setRelation('ujian', $ujian));
-                    app(\App\Services\UjianGrader::class)->finalisasiObjektif($attempt);
+                    app(\App\Services\UjianGrader::class)->finalisasiObjektif($attempt, terkunci: true);
                 }
             });
 
