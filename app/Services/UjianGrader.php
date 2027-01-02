@@ -141,8 +141,14 @@ class UjianGrader
      * Nilai semua jawaban non-esai pada attempt, tandai butuh_penilaian_manual kalau
      * ada esai. Kalau TIDAK ada esai sama sekali, langsung final (status='dinilai')
      * dan transfer ke Nilai PTS/PAS/Sumatif otomatis lewat UjianNilaiTransfer.
+     *
+     * @param  bool  $terkunci  true HANYA bila pemanggil membaca $attempt dgn lockForUpdate() di
+     *                          transaksi yg sama & baru memindahkannya dari in_progress (kumpul manual/
+     *                          otomatis): tak ada yg bisa mengubah attempt/jawabannya, jadi total
+     *                          dihitung dari data yg baru dinilai tanpa membaca ulang. Hitung massal &
+     *                          nilai ulang tetap membaca ulang — guru bisa sedang menilai esai.
      */
-    public function finalisasiObjektif(UjianAttempt $attempt): void
+    public function finalisasiObjektif(UjianAttempt $attempt, bool $terkunci = false): void
     {
         $ujian = $attempt->ujianKelas?->ujian;
         $soalById = $ujian?->getCachedSoalDanOpsi()?->keyBy('uuid')
@@ -189,7 +195,11 @@ class UjianGrader
 
         if (!$adaEsaiBelumDinilai) {
             $attempt->update($update);
-            $this->finalisasi($attempt->fresh(), $soalById);
+            if ($terkunci) {
+                $this->finalisasi($attempt, $soalById, $jawabanList);
+            } else {
+                $this->finalisasi($attempt->fresh(), $soalById);
+            }
             return;
         }
 
@@ -313,7 +323,7 @@ class UjianGrader
                 'selesai_pada' => $locked->batas_waktu_pada ?? now(),
                 'auto_submit'  => true,
             ]);
-            $this->finalisasiObjektif($locked->fresh());
+            $this->finalisasiObjektif($locked, terkunci: true);
         });
     }
 
